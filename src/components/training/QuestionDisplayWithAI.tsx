@@ -964,7 +964,8 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
 
                 return (
                   <AmbossAnswer
-                    key={letter}
+                    // Per question, or an unanswered question's open comments carry over to the next.
+                    key={`${currentQuestion.id}-${letter}`}
                     optionLetter={letter}
                     optionText={text}
                     isCorrect={isCorrectOption}

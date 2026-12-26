@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { fakeSupabase, PASSWORD, USER, type Tables } from './fakeSupabase';
 
 const now = '2026-01-01T00:00:00Z';
@@ -40,8 +40,8 @@ const seed = (): Tables => ({
   session_question_progress: [],
 });
 
-test('login, continue a session, answer, finish', async ({ page }) => {
-  const tables = seed();
+/** Log in and continue the seeded session at its first question. */
+const openSession = async (page: Page, tables: Tables) => {
   await fakeSupabase(page, tables);
   // The first visit redirects to the tutorial; this user has seen it.
   await page.addInitScript((id) => localStorage.setItem(`hasSeenTutorial_${id}`, 'true'), USER.id);
@@ -55,6 +55,11 @@ test('login, continue a session, answer, finish', async ({ page }) => {
   await page.goto('/training/sessions');
   await page.getByRole('button', { name: 'Fortsetzen' }).click();
   await expect(page.getByRole('heading', { name: 'Frage 1 von 2' })).toBeVisible();
+};
+
+test('login, continue a session, answer, finish', async ({ page }) => {
+  const tables = seed();
+  await openSession(page, tables);
 
   const next = page.getByRole('button', { name: 'Weiter' });
   const progress = (id: string) =>
@@ -99,6 +104,41 @@ test('login, continue a session, answer, finish', async ({ page }) => {
   await page.getByRole('button', { name: 'Fertig' }).click();
   await expect(page).toHaveURL('/training/session/s1/analytics');
   expect(tables.training_sessions[0].status).toBe('completed');
+});
+
+test('ignoring a question leaves the AI comments of the next one closed', async ({ page }) => {
+  const tables = seed();
+  tables.ai_answer_comments = ['q1', 'q2'].map((id) => ({
+    id: `c-${id}`,
+    question_id: id,
+    processing_status: 'completed',
+    chatgpt_chosen_answer: 'A',
+    chatgpt_general_comment: `Allgemein ${id}`,
+    chatgpt_comment_a: `Kommentar A ${id}`,
+    chatgpt_comment_b: `Kommentar B ${id}`,
+  }));
+  await openSession(page, tables);
+
+  // A wrong answer opens its comment without revealing the solution.
+  await page.getByRole('button', { name: 'Antwort B: Beta' }).click();
+  await expect(page.getByText('Kommentar B q1')).toBeVisible();
+
+  const comments = page.waitForResponse((response) =>
+    /ai_answer_comments.*q2/.test(response.url()),
+  );
+  await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 2' })).toBeVisible();
+  expect(tables.user_ignored_questions).toMatchObject([{ user_id: USER.id, question_id: 'q1' }]);
+  await comments;
+
+  // The chevron state exists only once the comments of q2 have arrived.
+  const answerB = page.getByRole('button', { name: 'Antwort B: Beta' });
+  await expect(answerB).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('Kommentar B q2')).toBeHidden();
+
+  // It still opens on the first answer, by keyboard as well.
+  await page.keyboard.press('2');
+  await expect(page.getByText('Kommentar B q2')).toBeVisible();
 });
 
 test('a wrong password stays on the login page', async ({ page }) => {
