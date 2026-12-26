@@ -155,10 +155,10 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
   });
 
   // After "Weiter", focus moves to the new question so screen readers start there.
-  const previousQuestionId = useRef(questionData.id);
+  const shownQuestionId = useRef(questionData.id);
   useEffect(() => {
-    if (previousQuestionId.current !== questionData.id) {
-      previousQuestionId.current = questionData.id;
+    if (shownQuestionId.current !== questionData.id) {
+      shownQuestionId.current = questionData.id;
       headingRef.current?.focus({ preventScroll: true });
     }
   }, [questionData.id]);
@@ -368,6 +368,9 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
     }
   };
 
+  // True when another question came up while a handler of this one was waiting for the server.
+  const questionChanged = () => shownQuestionId.current !== currentQuestion.id;
+
   const handleAnswerClick = async (answer: string) => {
     const answerLetter = answer.charAt(0).toUpperCase() as 'A' | 'B' | 'C' | 'D' | 'E';
 
@@ -406,6 +409,17 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
     const isFirstAttemptSnapshot =
       wrongAnswers.length === 0 && !firstWrongAnswer && !isSolutionViewed;
 
+    // Save to database in the background (non-blocking), passing in the
+    // precomputed "first attempt" flag so we don't rely on closure state.
+    // IMPORTANT: Any caller of saveAnswerProgress must compute isFirstAttempt
+    // synchronously before scheduling state updates and pass it explicitly here.
+    const saveInBackground = () => {
+      saveAnswerProgress(answer, isAnswerCorrect, false, isFirstAttemptSnapshot).catch((error) => {
+        console.error('Error saving answer progress:', error);
+        // Don't show error toast for background saves to avoid disrupting flow
+      });
+    };
+
     // Track which answer was selected
     setSelectedAnswer(answer);
 
@@ -424,6 +438,12 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
           console.log('AI comment usage incremented for selecting answer');
           usageSuccess = true;
         });
+        if (questionChanged()) {
+          // The answer still counts, but must not show up on the next question.
+          onAnswer(answer, isFirstAttemptSnapshot, false);
+          saveInBackground();
+          return;
+        }
         if (usageSuccess) {
           setUsageIncrementedForQuestion(currentQuestion.id);
           // After incrementing, check if they still have access (might have hit limit)
@@ -464,14 +484,7 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
       // No toast needed - AI comments show immediately
     }
 
-    // Save to database in the background (non-blocking), passing in the
-    // precomputed "first attempt" flag so we don't rely on closure state.
-    // IMPORTANT: Any caller of saveAnswerProgress must compute isFirstAttempt
-    // synchronously before scheduling state updates and pass it explicitly here.
-    saveAnswerProgress(answer, isAnswerCorrect, false, isFirstAttemptSnapshot).catch((error) => {
-      console.error('Error saving answer progress:', error);
-      // Don't show error toast for background saves to avoid disrupting flow
-    });
+    saveInBackground();
   };
 
   const handleNext = () => {
@@ -584,9 +597,8 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
 
       toast.success('Frage ignoriert und übersprungen');
 
-      setTimeout(() => {
-        handleNext();
-      }, 1000);
+      // At once: a delayed step would clear whatever was answered in the meantime.
+      if (!questionChanged()) handleNext();
     } catch (error) {
       console.error('Error ignoring question:', error);
       toast.error('Fehler beim Ignorieren der Frage');
@@ -602,6 +614,10 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
           console.log('AI comment usage incremented for showing solution');
           usageSuccess = true;
         });
+        if (questionChanged()) {
+          // Left before the solution was shown, so it was not viewed.
+          return;
+        }
         if (usageSuccess) {
           setUsageIncrementedForQuestion(currentQuestion.id);
           // After incrementing, check if they still have access
@@ -773,7 +789,8 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
       <Button
         variant="ghost"
         size="sm"
-        onClick={handleIgnoreQuestion}
+        // The second click of a double click would hit the next question.
+        onClick={(event) => event.detail <= 1 && handleIgnoreQuestion()}
         className="text-danger-strong hover:bg-danger-subtle hover:text-danger-strong"
         disabled={unclearLoading}
       >
@@ -964,7 +981,8 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
 
                 return (
                   <AmbossAnswer
-                    key={letter}
+                    // Per question, or an unanswered question's open comments carry over to the next.
+                    key={`${currentQuestion.id}-${letter}`}
                     optionLetter={letter}
                     optionText={text}
                     isCorrect={isCorrectOption}

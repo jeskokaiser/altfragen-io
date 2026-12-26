@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { fakeSupabase, PASSWORD, USER, type Tables } from './fakeSupabase';
 
 const now = '2026-01-01T00:00:00Z';
@@ -40,8 +40,8 @@ const seed = (): Tables => ({
   session_question_progress: [],
 });
 
-test('login, continue a session, answer, finish', async ({ page }) => {
-  const tables = seed();
+/** Log in and continue the seeded session at its first question. */
+const openSession = async (page: Page, tables: Tables) => {
   await fakeSupabase(page, tables);
   // The first visit redirects to the tutorial; this user has seen it.
   await page.addInitScript((id) => localStorage.setItem(`hasSeenTutorial_${id}`, 'true'), USER.id);
@@ -54,7 +54,12 @@ test('login, continue a session, answer, finish', async ({ page }) => {
 
   await page.goto('/training/sessions');
   await page.getByRole('button', { name: 'Fortsetzen' }).click();
-  await expect(page.getByRole('heading', { name: 'Frage 1 von 2' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Frage 1 von/ })).toBeVisible();
+};
+
+test('login, continue a session, answer, finish', async ({ page }) => {
+  const tables = seed();
+  await openSession(page, tables);
 
   const next = page.getByRole('button', { name: 'Weiter' });
   const progress = (id: string) =>
@@ -100,6 +105,123 @@ test('login, continue a session, answer, finish', async ({ page }) => {
   await expect(page).toHaveURL('/training/session/s1/analytics');
   expect(tables.training_sessions[0].status).toBe('completed');
 });
+
+test('ignoring a question leaves the AI comments of the next one closed', async ({ page }) => {
+  const tables = seed();
+  tables.ai_answer_comments = ['q1', 'q2'].map((id) => ({
+    id: `c-${id}`,
+    question_id: id,
+    processing_status: 'completed',
+    chatgpt_chosen_answer: 'A',
+    chatgpt_general_comment: `Allgemein ${id}`,
+    chatgpt_comment_a: `Kommentar A ${id}`,
+    chatgpt_comment_b: `Kommentar B ${id}`,
+  }));
+  await openSession(page, tables);
+
+  // A wrong answer opens its comment without revealing the solution.
+  await page.getByRole('button', { name: 'Antwort B: Beta' }).click();
+  await expect(page.getByText('Kommentar B q1')).toBeVisible();
+
+  const comments = page.waitForResponse((response) =>
+    /ai_answer_comments.*q2/.test(response.url()),
+  );
+  await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 2' })).toBeVisible();
+  expect(tables.user_ignored_questions).toMatchObject([{ user_id: USER.id, question_id: 'q1' }]);
+  await comments;
+
+  // The chevron state exists only once the comments of q2 have arrived.
+  const answerB = page.getByRole('button', { name: 'Antwort B: Beta' });
+  await expect(answerB).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('Kommentar B q2')).toBeHidden();
+
+  // It still opens on the first answer, by keyboard as well.
+  await page.keyboard.press('2');
+  await expect(page.getByText('Kommentar B q2')).toBeVisible();
+});
+
+test('ignoring questions quickly never jumps back or skips one', async ({ page }) => {
+  const tables = seed();
+  tables.questions.push(question('q3', 'Dritte Frage?', 'B'), question('q4', 'Vierte Frage?', 'D'));
+  Object.assign(tables.training_sessions[0], {
+    question_ids: ['q1', 'q2', 'q3', 'q4'],
+    total_questions: 4,
+  });
+  await openSession(page, tables);
+  // The stored index arrives late, and every update changes the session's timestamp.
+  let updates = 0;
+  await page.route('**/rest/v1/training_sessions*', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      tables.training_sessions[0].updated_at = `2026-01-01T00:00:0${++updates}Z`;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.fallback();
+  });
+
+  const headings: string[] = [];
+  await page.exposeFunction('recordHeading', (text: string) => headings.push(text));
+  // As a string: the specs are type-checked without the DOM library.
+  await page.evaluate(`{
+    const heading = () => document.body.innerText.match(/Frage \\d von 4/)?.[0];
+    let last = heading();
+    new MutationObserver(() => {
+      const text = heading();
+      if (text && text !== last) recordHeading((last = text));
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }`);
+
+  const ignore = page.getByRole('button', { name: 'Frage ignorieren' });
+  await ignore.dblclick({ delay: 80 });
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 4' })).toBeVisible();
+  await page.waitForTimeout(400);
+  await ignore.click();
+  await expect(page.getByRole('heading', { name: 'Frage 3 von 4' })).toBeVisible();
+  await page.waitForTimeout(1500);
+
+  expect(headings).toEqual(['Frage 2 von 4', 'Frage 3 von 4']);
+  expect(tables.user_ignored_questions.map((row) => row.question_id)).toEqual(['q1', 'q2']);
+});
+
+for (const { action, button, saved } of [
+  { action: 'asking for the solution', button: 'Lösung anzeigen', saved: [] },
+  {
+    action: 'a right answer',
+    button: 'Antwort A: Alpha',
+    saved: [{ question_id: 'q1', is_correct: true }],
+  },
+]) {
+  test(`free user: ${action} never reveals the next question`, async ({ page }) => {
+    const tables = seed();
+    tables.subscribers = [];
+    await openSession(page, tables);
+
+    // Free users wait for the usage count before anything is shown; hold it back.
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/rpc/increment_ai_comment_usage', async (route) => {
+      if (route.request().method() === 'POST') await released;
+      await route.fallback();
+    });
+
+    const counting = page.waitForRequest('**/rpc/increment_ai_comment_usage');
+    await page.getByRole('button', { name: button }).click();
+    await counting;
+    await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+    await expect(page.getByRole('heading', { name: 'Frage 2 von 2' })).toBeVisible();
+
+    const counted = page.waitForResponse('**/rpc/increment_ai_comment_usage');
+    release();
+    await counted;
+    // Let the page handle the late answer before looking at the question.
+    await page.waitForTimeout(500);
+    expect(tables.session_question_progress).toMatchObject(saved);
+    await expect(page.getByText('Protokollierte Antwort')).toBeHidden();
+    await expect(
+      page.getByRole('button', { name: /^Antwort .*, (richtig|falsch|gewählt)$/ }),
+    ).toHaveCount(0);
+  });
+}
 
 test('a wrong password stays on the login page', async ({ page }) => {
   await fakeSupabase(page, seed());
