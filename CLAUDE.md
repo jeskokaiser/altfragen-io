@@ -20,7 +20,8 @@ building blocks, accessibility rules.
 npm ci               # install (not npm install -- see Lock file below)
 npm run dev          # vite dev server on :8080
 npm run test         # vitest; specs live next to the code as *.test.ts
-npm run verify       # the whole gate: typecheck, test, lint, colours, format, build
+npm run test:e2e     # playwright, e2e/*.spec.ts; once: npx playwright install chromium
+npm run verify       # the whole gate: typecheck, test, lint, colours, format, build, e2e
 ```
 
 Run `npm run verify` before proposing a change. It is the same gate as
@@ -212,9 +213,11 @@ and `broadcast_logs` tables.
   statistics pages, the exam cohort comparison, the AI credit reads, and the
   dashboard's question list -- those through the
   Supabase double in
-  `src/test/supabaseDouble.ts`. React and Stripe itself are uncovered, and so
-  are the writes of `TrainingSessionService` (`recordAttempt`), which matter
-  most. Say what a change was actually verified against rather
+  `src/test/supabaseDouble.ts`. One browser test (`e2e/training.spec.ts`) goes
+  from login through a session to its analytics page and checks what
+  `recordAttempt` writes; it runs against `e2e/fakeSupabase.ts`, which has no
+  RLS and never reaches live data. The rest of React and Stripe itself are
+  uncovered. Say what a change was actually verified against rather
   than assuming a green run means correct -- "How a slice is verified" in
   `docs/modernisation.md` lists the checks the migration slices have used.
 - **Some files are very large**: `ExamCohortComparisonSection.tsx` (~1200

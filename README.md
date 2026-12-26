@@ -68,7 +68,7 @@ recognisable in the dashboard.
 ```bash
 npm ci        # not npm install -- the lock file is authoritative
 npm run dev   # http://localhost:8080
-npm run verify   # typecheck, test, lint, format check, build
+npm run verify   # typecheck, test, lint, format check, build, browser test
 ```
 
 `npm run verify` is exactly what CI runs, so a green run locally means a green

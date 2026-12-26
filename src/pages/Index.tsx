@@ -249,7 +249,9 @@ function DemoQuiz() {
         <div key={index} className="duration-300 animate-in fade-in-0">
           <div className="p-4 md:p-6">
             <p className="mb-4 font-mono text-xs text-muted-foreground">{q.subject}</p>
-            <p className="max-w-[70ch] text-base leading-relaxed md:text-lg md:leading-[1.6]">{q.text}</p>
+            <p className="max-w-[70ch] text-base leading-relaxed md:text-lg md:leading-[1.6]">
+              {q.text}
+            </p>
           </div>
           <div role="group" aria-label="Antwortmöglichkeiten" className="border-t">
             {q.options.map((text, i) => {

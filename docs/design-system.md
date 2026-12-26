@@ -53,7 +53,7 @@ buttons), **subtle** (surface), **border**, **strong** (text on the surface).
 | `success`                  | right, active, done      | `#1F7A4A` `#E7F5EC` `#9ED2B3` `#17603A` | `#4CC283` `#12291D` `#25573B` `#7DDCA6` |
 | `danger` (= `destructive`) | wrong, delete, error     | `#C4321F` `#FCEBE8` `#F0B4AA` `#A3261A` | `#F2705F` `#33191A` `#6B2C27` `#FF9A8C` |
 | `warning`                  | limits, pausing, notices | `#B45F06` `#FDF3E1` `#F0C98A` `#8A4A05` | `#E9A23B` `#2E2413` `#684A18` `#F4C274` |
-| `premium`                  | crown, premium badges    | = `primary`, border `#B9C5EA` | = `primary`, border `#2D3A66` |
+| `premium`                  | crown, premium badges    | = `primary`, border `#B9C5EA`           | = `primary`, border `#2D3A66`           |
 
 **Text uses `-strong`, not the solid step,** for `warning`: its
 solid value falls below 4.5:1 on light surfaces (4.2:1 on paper). Solid is for icons, bars and filled buttons. `success` and

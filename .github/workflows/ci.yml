@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   verify:
-    name: typecheck, test, lint, format, build
+    name: typecheck, test, lint, format, build, browser
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -52,3 +52,9 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # Login to finished session in a real browser, against a fake Supabase.
+      - name: Browser
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
