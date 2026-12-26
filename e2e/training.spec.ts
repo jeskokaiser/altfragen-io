@@ -110,3 +110,24 @@ test('a wrong password stays on the login page', async ({ page }) => {
   await expect(page.getByText('Ungültige Anmeldedaten')).toBeVisible();
   await expect(page).toHaveURL('/auth');
 });
+
+test('a select inside a dialog opens above it', async ({ page }) => {
+  const tables = seed();
+  await fakeSupabase(page, tables);
+  await page.addInitScript((id) => localStorage.setItem(`hasSeenTutorial_${id}`, 'true'), USER.id);
+
+  await page.goto('/auth');
+  await page.getByLabel('E-Mail').fill(USER.email);
+  await page.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await expect(page).toHaveURL('/dashboard');
+
+  await page.goto('/training/session/s1');
+  await page.getByRole('button', { name: 'Bearbeiten' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox').filter({ hasText: '3' }).click();
+  // Playwright refuses to click an option the dialog covers.
+  await page.getByRole('option', { name: '5' }).click();
+  await dialog.getByRole('button', { name: 'Speichern' }).click();
+  await expect.poll(() => tables.questions[0].difficulty).toBe(5);
+});

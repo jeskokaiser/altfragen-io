@@ -90,7 +90,7 @@ tabular-nums`, keys `font-mono text-xs`.
 - Cards have a border and no shadow. Shadows only on menus, dialogs, toasts and
   the floating comment panel.
 - Layers, lowest first: content, `z-bar` (SessionBar, ActionBar), `z-nav`,
-  `z-panel` (comment panel), `z-menu`, `z-dialog`, `z-toast`. Do not write
+  `z-panel` (comment panel), `z-dialog`, `z-menu`, `z-toast`. Do not write
   `z-50`.
 - Heights use `dvh`, never `100vh`.
 - Touch targets: `touch:` variant (coarse pointer) raises buttons to 44 px;

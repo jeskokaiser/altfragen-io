@@ -97,8 +97,9 @@ export default {
         bar: '10',
         nav: '20',
         panel: '30',
-        menu: '40',
-        dialog: '50',
+        dialog: '40',
+        // above dialog: selects open inside dialogs
+        menu: '50',
         toast: '60',
       },
       maxWidth: {
