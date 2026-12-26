@@ -54,7 +54,7 @@ const openSession = async (page: Page, tables: Tables) => {
 
   await page.goto('/training/sessions');
   await page.getByRole('button', { name: 'Fortsetzen' }).click();
-  await expect(page.getByRole('heading', { name: 'Frage 1 von 2' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Frage 1 von/ })).toBeVisible();
 };
 
 test('login, continue a session, answer, finish', async ({ page }) => {
@@ -141,9 +141,55 @@ test('ignoring a question leaves the AI comments of the next one closed', async 
   await expect(page.getByText('Kommentar B q2')).toBeVisible();
 });
 
-for (const { action, button } of [
-  { action: 'asking for the solution', button: 'Lösung anzeigen' },
-  { action: 'a right answer', button: 'Antwort A: Alpha' },
+test('ignoring questions quickly never jumps back or skips one', async ({ page }) => {
+  const tables = seed();
+  tables.questions.push(question('q3', 'Dritte Frage?', 'B'), question('q4', 'Vierte Frage?', 'D'));
+  Object.assign(tables.training_sessions[0], {
+    question_ids: ['q1', 'q2', 'q3', 'q4'],
+    total_questions: 4,
+  });
+  await openSession(page, tables);
+  // The stored index arrives late, and every update changes the session's timestamp.
+  let updates = 0;
+  await page.route('**/rest/v1/training_sessions*', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      tables.training_sessions[0].updated_at = `2026-01-01T00:00:0${++updates}Z`;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.fallback();
+  });
+
+  const headings: string[] = [];
+  await page.exposeFunction('recordHeading', (text: string) => headings.push(text));
+  // As a string: the specs are type-checked without the DOM library.
+  await page.evaluate(`{
+    const heading = () => document.body.innerText.match(/Frage \\d von 4/)?.[0];
+    let last = heading();
+    new MutationObserver(() => {
+      const text = heading();
+      if (text && text !== last) recordHeading((last = text));
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }`);
+
+  const ignore = page.getByRole('button', { name: 'Frage ignorieren' });
+  await ignore.dblclick({ delay: 80 });
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 4' })).toBeVisible();
+  await page.waitForTimeout(400);
+  await ignore.click();
+  await expect(page.getByRole('heading', { name: 'Frage 3 von 4' })).toBeVisible();
+  await page.waitForTimeout(1500);
+
+  expect(headings).toEqual(['Frage 2 von 4', 'Frage 3 von 4']);
+  expect(tables.user_ignored_questions.map((row) => row.question_id)).toEqual(['q1', 'q2']);
+});
+
+for (const { action, button, saved } of [
+  { action: 'asking for the solution', button: 'Lösung anzeigen', saved: [] },
+  {
+    action: 'a right answer',
+    button: 'Antwort A: Alpha',
+    saved: [{ question_id: 'q1', is_correct: true }],
+  },
 ]) {
   test(`free user: ${action} never reveals the next question`, async ({ page }) => {
     const tables = seed();
@@ -169,11 +215,11 @@ for (const { action, button } of [
     await counted;
     // Let the page handle the late answer before looking at the question.
     await page.waitForTimeout(500);
+    expect(tables.session_question_progress).toMatchObject(saved);
     await expect(page.getByText('Protokollierte Antwort')).toBeHidden();
     await expect(
       page.getByRole('button', { name: /^Antwort .*, (richtig|falsch|gewählt)$/ }),
     ).toHaveCount(0);
-    expect(tables.session_question_progress.map((row) => row.question_id)).not.toContain('q2');
   });
 }
 

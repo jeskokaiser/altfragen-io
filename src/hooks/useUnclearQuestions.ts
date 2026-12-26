@@ -7,17 +7,18 @@ export const useUnclearQuestions = (questionId?: string) => {
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-    if (questionId) {
-      checkUnclearStatus();
-    }
-  }, [questionId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const checkUnclearStatus = async () => {
+    // Never the previous question's status, or toggling would remove instead of add.
+    setIsUnclear(false);
     if (!questionId) return;
 
-    const unclear = await UnclearQuestionsService.isQuestionUnclearForUser(questionId);
-    setIsUnclear(unclear);
-  };
+    let isCurrent = true;
+    UnclearQuestionsService.isQuestionUnclearForUser(questionId).then((unclear) => {
+      if (isCurrent) setIsUnclear(unclear);
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [questionId]);
 
   const toggleUnclear = async () => {
     if (!questionId) return;
