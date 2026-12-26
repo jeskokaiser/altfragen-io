@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { Page, PageHeader } from '@/components/ds/PageHeader';
+import AppearanceSection from '@/components/settings/AppearanceSection';
 import { useUserPreferences } from '@/contexts/UserPreferencesContext';
 import type { EnhancedAIVersion } from '@/services/UserPreferencesService';
 import { useAuth } from '@/contexts/AuthContext';
@@ -21,6 +23,7 @@ import { updateUsername } from '@/services/AccountService';
 import DeleteAccountSection from '@/components/settings/DeleteAccountSection';
 import KeyboardBindingsSettings from '@/components/settings/KeyboardBindingsSettings';
 import IgnoredQuestionsSection from '@/components/settings/IgnoredQuestionsSection';
+import { LoadingState } from '@/components/ds/States';
 
 const Settings = () => {
   const { preferences, updatePreferences, isLoading } = useUserPreferences();
@@ -93,16 +96,16 @@ const Settings = () => {
     { key: 'new-claude', label: 'Claude' },
     { key: 'mistral', label: 'Mistral' },
     { key: 'perplexity', label: 'Perplexity' },
-    { key: 'deepseek', label: 'DeepSeek' },
+    { key: 'deepseek', label: 'DeepSeek (ältere Kommentare)' },
   ];
 
   if (isLoading) {
-    return <div className="container mx-auto py-8">Loading...</div>;
+    return <LoadingState />;
   }
 
   return (
-    <div className="container mx-auto py-8 space-y-6">
-      <h1 className="text-3xl font-bold">Einstellungen</h1>
+    <Page width="reading" className="space-y-6">
+      <PageHeader title="Einstellungen" className="mb-0 md:mb-0" />
 
       <Card className="p-6">
         <h2 className="text-xl font-semibold mb-4">Profil</h2>
@@ -111,8 +114,8 @@ const Settings = () => {
           <div className="space-y-2">
             <Label htmlFor="username">Benutzername</Label>
             <p className="text-sm text-muted-foreground">
-              Dieser Name wird in öffentlichen Kommentaren angezeigt. Wenn leer, wird deine
-              E-Mail-Adresse verwendet.
+              Dieser Name wird in öffentlichen Kommentaren angezeigt. Ohne Namen steht dort
+              „Unbekannt“; deine E-Mail-Adresse wird nie angezeigt.
             </p>
             <div className="flex gap-2">
               <Input
@@ -130,7 +133,7 @@ const Settings = () => {
                 {isSavingUsername ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Speichern...
+                    Speichern …
                   </>
                 ) : (
                   'Speichern'
@@ -146,7 +149,7 @@ const Settings = () => {
 
         <div className="flex items-center justify-between mb-6">
           <div className="space-y-1">
-            <Label htmlFor="immediate-feedback">Immediate Feedback Mode</Label>
+            <Label htmlFor="immediate-feedback">Sofortiges Feedback</Label>
             <p className="text-sm text-muted-foreground">
               Wenn aktiviert, wird die richtige Antwort sofort nach einem falschen Versuch
               angezeigt, ohne erneute Versuche.
@@ -215,12 +218,14 @@ const Settings = () => {
         </div>
       </Card>
 
+      <AppearanceSection />
+
       <KeyboardBindingsSettings />
 
       <IgnoredQuestionsSection />
 
       <DeleteAccountSection />
-    </div>
+    </Page>
   );
 };
 

@@ -7,10 +7,11 @@ import { useAuth } from '@/contexts/AuthContext';
 import CampaignBanner from '@/components/campaigns/CampaignBanner';
 import CampaignToast from '@/components/campaigns/CampaignToast';
 import CheckoutStatusNotification from '@/components/subscription/CheckoutStatusNotification';
+import { SkipLink } from '@/components/ds/SkipLink';
+import { LoadingState } from '@/components/ds/States';
 
 // Import pages
 import DashboardPage from '@/pages/Dashboard';
-import TrainingPage from '@/pages/Training';
 import SettingsPage from '@/pages/Settings';
 import SubscriptionPage from '@/pages/Subscription';
 import UnclearQuestionsPage from '@/pages/UnclearQuestions';
@@ -22,15 +23,19 @@ import TrainingSessionOneOffPage from '@/pages/TrainingSessionOneOff';
 import ExamAnalyticsPage from '@/pages/ExamAnalytics';
 import TrainingSessionAnalyticsPage from '@/pages/TrainingSessionAnalytics';
 import QuestionSearchPage from '@/pages/QuestionSearch';
+import NotFoundPage from '@/pages/NotFound';
+import PublicHeader from '@/components/layout/PublicHeader';
+import { isProtectedRoute } from '@/lib/seo';
 
 const MainLayout: React.FC = () => {
   const { isReady, isAuthenticated } = useAuthGuard();
   const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const protectedPath = isProtectedRoute(location.pathname);
 
   useEffect(() => {
-    if (isAuthenticated && user && location.pathname !== '/tutorial') {
+    if (protectedPath && isAuthenticated && user && location.pathname !== '/tutorial') {
       const hasSeenTutorialKey = `hasSeenTutorial_${user.id}`;
       const hasSeenTutorial = localStorage.getItem(hasSeenTutorialKey);
 
@@ -39,10 +44,23 @@ const MainLayout: React.FC = () => {
         navigate('/tutorial', { replace: true });
       }
     }
-  }, [isAuthenticated, user, navigate, location.pathname]);
+  }, [protectedPath, isAuthenticated, user, navigate, location.pathname]);
+
+  if (!protectedPath && !isAuthenticated) {
+    return (
+      <div className="flex min-h-dvh flex-col">
+        <SkipLink />
+        <PublicHeader />
+        <main id="main" tabIndex={-1} className="flex-1 focus:outline-none">
+          <NotFoundPage />
+        </main>
+        <Footer />
+      </div>
+    );
+  }
 
   if (!isReady) {
-    return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
+    return <LoadingState className="min-h-dvh" />;
   }
 
   if (!isAuthenticated) {
@@ -50,15 +68,16 @@ const MainLayout: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex min-h-dvh flex-col">
+      <SkipLink />
       <Navbar />
       <CampaignBanner />
       <CampaignToast />
       <CheckoutStatusNotification />
-      <main className="flex-1">
+      <main id="main" tabIndex={-1} className="flex-1 focus:outline-none">
         <Routes>
           <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/training" element={<TrainingPage />} />
+          <Route path="/training" element={<Navigate to="/training/sessions" replace />} />
           <Route path="/training/sessions" element={<TrainingSessionsPage />} />
           <Route path="/training/session/:sessionId" element={<TrainingSessionRunnerPage />} />
           <Route
@@ -73,7 +92,7 @@ const MainLayout: React.FC = () => {
           <Route path="/ai-commentary" element={<AICommentaryAdminPage />} />
           <Route path="/tutorial" element={<TutorialPage />} />
           <Route path="/search" element={<QuestionSearchPage />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
       <Footer />

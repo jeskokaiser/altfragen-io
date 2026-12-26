@@ -10,11 +10,14 @@ email
 node_modules
 dist
 dist-ssr
+test-results
+playwright-report
 *.local
 
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
+.claude/skills/*
 .idea
 .DS_Store
 *.suo

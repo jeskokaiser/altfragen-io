@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   pull_request:
   workflow_dispatch:
 
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   verify:
-    name: typecheck, test, lint, format, build
+    name: typecheck, test, lint, format, build, browser
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -43,8 +43,18 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Palette colours (bg-red-500 …) instead of design-system tokens; see docs/design-system.md.
+      - name: Colours
+        run: npm run check:colors
+
       - name: Format
         run: npm run format:check
 
       - name: Build
         run: npm run build
+
+      # Login to finished session in a real browser, against a fake Supabase.
+      - name: Browser
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e

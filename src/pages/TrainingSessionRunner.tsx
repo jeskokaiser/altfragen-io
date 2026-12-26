@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTrainingSession } from '@/hooks/useTrainingSessions';
@@ -18,6 +18,8 @@ const TrainingSessionRunnerPage: React.FC = () => {
 
   const [questions, setQuestions] = useState<Question[]>([]);
   const [localCurrentIndex, setLocalCurrentIndex] = useState<number | null>(null);
+  // The session the user has moved in: from then on the local index leads the stored one.
+  const movedInSession = useRef<string | null>(null);
   const [questionProgress, setQuestionProgress] = useState<Map<string, AnswerState>>(new Map());
 
   // Use local index if set, otherwise fall back to session index
@@ -33,8 +35,10 @@ const TrainingSessionRunnerPage: React.FC = () => {
       // Keep session order
       const map = new Map(full.map((q) => [q.id, q]));
       setQuestions(questionIds.map((id) => map.get(id)).filter(Boolean) as Question[]);
-      // Initialize local index from session
-      setLocalCurrentIndex(session.current_index ?? 0);
+      // A reload after a move can still carry an older index, which would jump back.
+      if (movedInSession.current !== session.id) {
+        setLocalCurrentIndex(session.current_index ?? 0);
+      }
     };
     load();
   }, [sessionId, session?.updated_at]);
@@ -114,6 +118,7 @@ const TrainingSessionRunnerPage: React.FC = () => {
       return;
     }
     // Update UI immediately
+    movedInSession.current = session.id;
     setLocalCurrentIndex(nextIndex);
     // Sync to database in background
     setIndex(nextIndex).catch((error) => {
@@ -125,6 +130,7 @@ const TrainingSessionRunnerPage: React.FC = () => {
     if (!session) return;
     const prevIndex = Math.max(0, currentIndex - 1);
     // Update UI immediately
+    movedInSession.current = session.id;
     setLocalCurrentIndex(prevIndex);
     // Sync to database in background
     setIndex(prevIndex).catch((error) => {
@@ -176,7 +182,7 @@ const TrainingSessionRunnerPage: React.FC = () => {
   const currentAnswerState = currentQuestion ? questionProgress.get(currentQuestion.id) : undefined;
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-background">
+    <div className="min-h-dvh bg-background pt-2">
       <div className="py-8">
         <QuestionDisplayWithAI
           questionData={currentQuestion}

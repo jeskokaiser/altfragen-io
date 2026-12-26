@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { LoadingState } from '@/components/ds/States';
+import { SessionStatusBadge } from '@/components/ds/StatusBadge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -37,7 +39,12 @@ interface SessionWithExam {
   examDaysLeft?: number;
 }
 
-const TrainingSessionsList: React.FC = () => {
+interface TrainingSessionsListProps {
+  /** Shown in the empty state, e.g. the page's "Neue Session" button. */
+  emptyAction?: React.ReactNode;
+}
+
+const TrainingSessionsList: React.FC<TrainingSessionsListProps> = ({ emptyAction }) => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { subscribed } = useSubscription();
@@ -110,7 +117,7 @@ const TrainingSessionsList: React.FC = () => {
   };
 
   if (isLoading) {
-    return <div className="flex items-center justify-center py-8">Sessions werden geladen…</div>;
+    return <LoadingState label="Sessions werden geladen …" variant="skeleton" />;
   }
 
   const totalSessions = sessions?.length || 0;
@@ -143,7 +150,7 @@ const TrainingSessionsList: React.FC = () => {
             {hasReachedLimit ? (
               <div>
                 <p className="mb-2">
-                  Du hast das kostenlose Limit von {maxFreeSessions} Trainingssessions erreicht.
+                  Du hast das kostenlose Limit von {maxFreeSessions} Trainings-Sessions erreicht.
                   Lösche eine Session oder upgrade zu Premium für unbegrenzte Sessions.
                 </p>
                 <Button size="sm" variant="default" onClick={() => navigate('/subscription')}>
@@ -153,7 +160,7 @@ const TrainingSessionsList: React.FC = () => {
               </div>
             ) : (
               <div>
-                <p className="mb-2">Mit Premium erhältst du unbegrenzte Trainingssessions.</p>
+                <p className="mb-2">Mit Premium erhältst du unbegrenzte Trainings-Sessions.</p>
                 <Button size="sm" variant="outline" onClick={() => navigate('/subscription')}>
                   <Crown className="h-4 w-4 mr-2" />
                   Mehr erfahren
@@ -173,7 +180,7 @@ const TrainingSessionsList: React.FC = () => {
           </div>
           <div className="grid gap-4">
             {examSessions.map(({ session, exam, examDaysLeft }) => (
-              <Card key={session.id} className="hover:shadow-md transition-shadow">
+              <Card key={session.id} className="transition-colors hover:border-input">
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex-1 min-w-0">
@@ -198,7 +205,7 @@ const TrainingSessionsList: React.FC = () => {
                               <span
                                 className={
                                   examDaysLeft <= 3
-                                    ? 'text-destructive font-semibold'
+                                    ? 'font-semibold text-warning-strong'
                                     : 'text-muted-foreground'
                                 }
                               >
@@ -212,25 +219,9 @@ const TrainingSessionsList: React.FC = () => {
                       )}
                     </div>
                     <div className="flex flex-col items-end gap-1">
-                      <Badge
-                        variant={
-                          session.status === 'completed'
-                            ? 'secondary'
-                            : session.status === 'active'
-                              ? 'default'
-                              : 'outline'
-                        }
-                      >
-                        {session.status === 'completed'
-                          ? 'Abgeschlossen'
-                          : session.status === 'active'
-                            ? 'Aktiv'
-                            : 'Pausiert'}
-                      </Badge>
+                      <SessionStatusBadge status={session.status} />
                       {examDaysLeft !== undefined && examDaysLeft <= 3 && (
-                        <Badge variant="destructive" className="text-xs">
-                          Dringend
-                        </Badge>
+                        <Badge variant="warning">Dringend</Badge>
                       )}
                     </div>
                   </div>
@@ -266,6 +257,7 @@ const TrainingSessionsList: React.FC = () => {
                         size="sm"
                         variant="ghost"
                         disabled={deletingId === session.id}
+                        aria-label={`Session ${session.title} löschen`}
                         onClick={() => setSessionToDelete({ id: session.id, title: session.title })}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -290,7 +282,7 @@ const TrainingSessionsList: React.FC = () => {
             {generalSessions.map(({ session }) => {
               const fs = session.filter_settings as any;
               return (
-                <Card key={session.id} className="hover:shadow-md transition-shadow">
+                <Card key={session.id} className="transition-colors hover:border-input">
                   <CardHeader className="pb-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
@@ -340,21 +332,7 @@ const TrainingSessionsList: React.FC = () => {
                           )}
                         </div>
                       </div>
-                      <Badge
-                        variant={
-                          session.status === 'completed'
-                            ? 'secondary'
-                            : session.status === 'active'
-                              ? 'default'
-                              : 'outline'
-                        }
-                      >
-                        {session.status === 'completed'
-                          ? 'Abgeschlossen'
-                          : session.status === 'active'
-                            ? 'Aktiv'
-                            : 'Pausiert'}
-                      </Badge>
+                      <SessionStatusBadge status={session.status} />
                     </div>
                   </CardHeader>
                   <CardContent className="pt-0">
@@ -388,6 +366,7 @@ const TrainingSessionsList: React.FC = () => {
                           size="sm"
                           variant="ghost"
                           disabled={deletingId === session.id}
+                          aria-label={`Session ${session.title} löschen`}
                           onClick={() =>
                             setSessionToDelete({ id: session.id, title: session.title })
                           }
@@ -412,6 +391,7 @@ const TrainingSessionsList: React.FC = () => {
             <p className="text-xs text-muted-foreground mt-1">
               Erstelle eine neue Session, um zu starten.
             </p>
+            {emptyAction && <div className="mt-4">{emptyAction}</div>}
           </CardContent>
         </Card>
       )}
@@ -427,7 +407,7 @@ const TrainingSessionsList: React.FC = () => {
             <AlertDialogDescription>
               Möchtest du die Session "
               <span className="font-semibold">{sessionToDelete?.title}</span>" wirklich löschen?
-              Dadurch wird auch der dazugehörige Lernfortschitt gelöscht. Diese Aktion kann nicht
+              Dadurch wird auch der dazugehörige Lernfortschritt gelöscht. Diese Aktion kann nicht
               rückgängig gemacht werden.
             </AlertDialogDescription>
           </AlertDialogHeader>

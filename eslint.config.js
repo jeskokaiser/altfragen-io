@@ -31,7 +31,7 @@ const ENFORCED = {
 };
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules', 'supabase/.temp'] },
+  { ignores: ['dist', 'node_modules', 'supabase/.temp', 'test-results'] },
 
   // Browser app code.
   {
@@ -67,10 +67,10 @@ export default tseslint.config(
     rules: { ...RATCHET, ...ENFORCED },
   },
 
-  // Build configuration runs in Node.
+  // Build configuration and the browser tests run in Node.
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
-    files: ['*.{ts,js}'],
+    files: ['*.{ts,js}', 'e2e/**/*.ts'],
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.node,
