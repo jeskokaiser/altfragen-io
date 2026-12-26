@@ -141,6 +141,42 @@ test('ignoring a question leaves the AI comments of the next one closed', async 
   await expect(page.getByText('Kommentar B q2')).toBeVisible();
 });
 
+for (const { action, button } of [
+  { action: 'asking for the solution', button: 'Lösung anzeigen' },
+  { action: 'a right answer', button: 'Antwort A: Alpha' },
+]) {
+  test(`free user: ${action} never reveals the next question`, async ({ page }) => {
+    const tables = seed();
+    tables.subscribers = [];
+    await openSession(page, tables);
+
+    // Free users wait for the usage count before anything is shown; hold it back.
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/rpc/increment_ai_comment_usage', async (route) => {
+      if (route.request().method() === 'POST') await released;
+      await route.fallback();
+    });
+
+    const counting = page.waitForRequest('**/rpc/increment_ai_comment_usage');
+    await page.getByRole('button', { name: button }).click();
+    await counting;
+    await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+    await expect(page.getByRole('heading', { name: 'Frage 2 von 2' })).toBeVisible();
+
+    const counted = page.waitForResponse('**/rpc/increment_ai_comment_usage');
+    release();
+    await counted;
+    // Let the page handle the late answer before looking at the question.
+    await page.waitForTimeout(500);
+    await expect(page.getByText('Protokollierte Antwort')).toBeHidden();
+    await expect(
+      page.getByRole('button', { name: /^Antwort .*, (richtig|falsch|gewählt)$/ }),
+    ).toHaveCount(0);
+    expect(tables.session_question_progress.map((row) => row.question_id)).not.toContain('q2');
+  });
+}
+
 test('a wrong password stays on the login page', async ({ page }) => {
   await fakeSupabase(page, seed());
   await page.goto('/auth');
