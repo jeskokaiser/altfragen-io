@@ -535,7 +535,7 @@ session never reaches `completed`. ~~Its load effect also refetches on every
 `updated_at` change and resets the index from a stale value, so quick clicks
 on "Weiter" can jump back~~ — done: a step writes the index into the cached
 session instead of reading it back, and the questions load again only when the
-session's list changes or a question is missing from it.
+session's list changes; a question missing from it is retried on its own.
 
 **Rating a question's difficulty counts as answering it.** It inserts a
 `user_progress` row with `attempts_count: 0` (`UserProgressService.ts:424`),
