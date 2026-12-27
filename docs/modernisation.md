@@ -198,8 +198,7 @@ revokes it (CLAUDE.md says so). Changing the defaults instead would close
 that for good, at the cost of a grant for every function the client calls.
 
 **The database enforces who may read and change what.** The review of
-2026-10-04 found four rules that only the client kept. All four now hold on the
-server:
+2026-10-04 found four gaps in what the server enforces. All four are closed:
 
 - **Profiles** (migration `restrict_profile_writes`). A user can no longer pick
   a university, mark themselves verified, or delete and re-create their
@@ -231,7 +230,10 @@ can read with a predicate written separately.
 `assign-subjects` and `reassign-subjects` take the user from the verified
 token, and `reassign-subjects` is for admins only;
 `dispatch-next-ai-commentary-batch` and `reconcile-stuck-ai-commentary-jobs`
-refuse a call without the cron secret.
+refuse a call without the cron secret. The backend's routes behind them
+require a token as well (C1/C2, step 3): the parser and OCR take the user from it
+and the university from `profiles`, the AI routes and the subject worker compare
+a shared one in constant time.
 
 **The API row cap is handled where it bites.** The API returns at most 20,000
 rows per response and cuts the rest off without an error. That had been
@@ -414,34 +416,9 @@ is readable by every signed-in user**~~, ~~**Edge Functions that act for whoever
 calls them**~~ — done, see "The database enforces who may read and change what"
 and "Edge Functions check who calls them" above.
 
-**The backend's own endpoints are open as well** (_backend review_).
-Authenticating the Edge Functions is not enough, because the backend can be
-called directly, and its repository is public on GitHub and documents the
-endpoints:
-
-- **Uploads:** `POST /parser/upload` and `POST /ocr-service/process` have no
-  authentication. They take the user id, `university_id` and `visibility`
-  from the form and insert questions with a privileged key. Anyone can plant
-  questions in any account, any university's pool, or the public pool. OCR
-  also costs one or more Mistral calls per request, and it answers on
-  plain-HTTP port 8002 as well.
-- **AI runs:** `/ai/submit`, `/ai/run` and `/ai/consume` need no credential.
-  Each call starts another background run, nothing stops runs from
-  overlapping, and `/submit` and `/run` claim questions outside the queue.
-- **Subject worker:** it does whatever a `subject_jobs` row says. A job with
-  `university_id` null or `"all"` spans every university, private questions
-  included, and `available_subjects[0]` is written verbatim whenever the
-  model's answer is invalid.
-
-The fix spans both sides:
-
-- **Backend:** verify the Supabase JWT and take the user from it and the
-  university from `profiles`; require a token or secret on the `/ai/*` and
-  worker routes, compared in constant time, with a run lock; accept reassign
-  jobs only from admins.
-- **App:** `OCRUpload` and `process-pdf` send the user's token; pg_cron sends
-  its token from Vault.
-- **First step:** make the backend repository private until this ships.
+~~**The backend's own endpoints are open as well**~~ — done, see above. Left in
+the subject worker: `available_subjects[0]` is written whenever the model's
+answer is invalid.
 
 **No Content-Security-Policy.** ~~Lovable's editor script ran on every page~~ —
 done, it is gone from `index.html`. There is still no Content-Security-Policy
@@ -493,7 +470,7 @@ check runs only in the browser and fails open (`Auth.tsx:179-210`). Edge
 Functions return raw error messages and log e-mail addresses. Admin-set
 campaign URLs are opened without a scheme check (`CampaignBanner.tsx:93`).
 Legacy anon JWTs are in the git history; they are public by design, but they
-are what keeps the functions above callable until the legacy keys go.
+still pass the platform's `verify_jwt` gate until the legacy keys go.
 
 ### 2. Behaviour that is broken or loses data
 
@@ -572,10 +549,9 @@ constraint — `(visibility = 'university') = (university_id is not null)` —
 would make the rule hold for every writer. One question violates it today
 (shared, without a university, from before the editor fix); it has to be
 repaired or set back to private before the constraint can be added.
-`process-pdf` can create more: it forwards `visibility = 'university'` without
-a university when the profile lookup fails (`process-pdf/index.ts:75-81`). Who
-may change the two fields is enforced (`guard_question_ownership`); that they
-match is not.
+Uploads no longer add to it: the parser and OCR refuse `university` without a
+university. Who may change the two fields is enforced
+(`guard_question_ownership`); that they match is not.
 
 **`getFilterOptions` runs into the row cap.** `QuestionSearchService` builds
 the search filters' subject and exam-name lists from full reads of the
@@ -610,8 +586,8 @@ whatever comments exist), and the backend accepts a claimed batch and skips it
 while the flag is off, leaving the jobs leased. Progress:
 `ai_commentary_pipeline_status`. Still open from the list below: backend
 failure paths that leave questions `processing` (a priority entry stuck there
-shows as `in_arbeit` and is never retried), and the reconciler, which still
-has no cron job. The state before the restart (2026-10-03, counts only):
+shows as `in_arbeit` and is never retried). The reconciler has had a cron job
+since 2026-11-11 and checks status and lease on its updates. The state before the restart (2026-10-03, counts only):
 
 - The dispatcher's cron job, `Process AI Comments` (every 10 minutes, calls
   `dispatch-next-ai-commentary-batch`), is inactive. Its last run, the last AI
@@ -624,7 +600,7 @@ has no cron job. The state before the restart (2026-10-03, counts only):
   question's `processing` full job as used, with no time limit. 313 such jobs,
   from 12 December to 16 May, all with expired leases, count against 9 users
   for as long as they stay stuck. Recovering them is the reconciler's job
-  (`reconcile-stuck-ai-commentary-jobs`), but no cron job calls it.
+  (`reconcile-stuck-ai-commentary-jobs`), but no cron job called it then.
 - **Why jobs get stuck** (_backend review_; the link to the 313 is
   inferred): the backend answers `/process-batch` with 202 before doing any
   work. So the dispatcher's rollback on a non-2xx reply only ever catches
@@ -634,14 +610,12 @@ has no cron job. The state before the restart (2026-10-03, counts only):
   or `TIMEOUT_EXCEEDED`, or a model answers with an error. Every failure path
   in the backend has to reset the job, the quota count should count only
   live leases, and a one-off update has to release today's stuck rows.
-- The reconciler's updates have no status or lease predicate, so a job
-  re-claimed between its read and its write is reset and runs twice.
 - A second cron job, `AI comments comsume` (every 7 minutes), is active: it
-  posts to `https://api.altfragen.io/ai/consume`, without authentication and
-  with a 1-second timeout, and gets 200 or 202. It polls open provider
+  posts to `https://api.altfragen.io/ai/consume`, with a token since 2026-11-08
+  and with a 1-second timeout, and gets 200 or 202. It polls open provider
   batches and writes their results: comments, statuses and quota
   (_backend review_). It answers 202 at once, so the timeout is harmless. It
-  must keep running while any batch is open, but with a token.
+  must keep running while any batch is open.
 - `ai_commentary_batch_jobs.status` mixes the providers' own vocabularies
   (`completed`, `failed`, `FAILED`, `JOB_STATE_FAILED`, `SUCCESS`,
   `TIMEOUT_EXCEEDED`, `expired`), so a status check against one of them misses
@@ -658,9 +632,7 @@ has no cron job. The state before the restart (2026-10-03, counts only):
   - The backend never writes `ai_commentary_summaries`. Its 19k rows come
     from elsewhere or from the past.
 - `ai_commentary_claim_next_batch` is executable by the service role only
-  (see Done). That is proven in the database, not by a live run, because the
-  dispatcher has not run since. Both pipeline functions now refuse a call
-  without the cron secret (see Done).
+  (see Done).
 
 **Decide whether the free AI-comment allowance should be enforced.** Today it
 is a courtesy gate in the browser. The count is correct now, but its owner may
@@ -727,10 +699,8 @@ what `USER_UPDATED` must still refresh.
 
 ### 4. Lovable leftovers and maintainability
 
-**Lovable artefacts.** The `gptengineer.js` script (security, above) and the
-`lovable-tagger` dev plugin (`vite.config.ts:4,13`). The manifest and
-`index.html` reference images that do not exist (`/Screenshot_*.png`,
-`/og-image.png`).
+**Lovable artefacts.** The `lovable-tagger` dev plugin (`vite.config.ts:4,13`).
+~~The `gptengineer.js` script and references to missing images~~ — gone.
 
 **Dead code.**
 
@@ -741,6 +711,9 @@ what `USER_UPDATED` must still refresh.
   function that does not exist), `getProcessingStats`,
   `updateQuestionVisibility`, and the Edge Function
   `ai-comment-credits-status`, which has no caller.
+- **Always refused:** `ProfileService.setEmailVerified`, called from
+  `AuthContext` and `Auth.tsx`. The database keeps `is_email_verified`; both
+  callers only log the error.
 - **Legacy writes:** the webhook still writes the legacy
   `user_private_ai_quota` counter.
 
