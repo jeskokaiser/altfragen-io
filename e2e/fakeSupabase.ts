@@ -92,7 +92,17 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
         tables[table] = rows.filter((row) => !result.includes(row));
       }
 
-      if (!request.headers().accept?.includes('vnd.pgrst.object')) return json(route, 200, result);
+      if (!request.headers().accept?.includes('vnd.pgrst.object')) {
+        return route.fulfill({
+          json: result,
+          headers: {
+            'access-control-allow-origin': '*',
+            // The total that `select(..., { count: 'exact' })` reads.
+            'access-control-expose-headers': 'content-range',
+            'content-range': `${result.length ? `0-${result.length - 1}` : '*'}/${result.length}`,
+          },
+        });
+      }
       return result.length === 1
         ? json(route, 200, result[0])
         : json(route, 406, {

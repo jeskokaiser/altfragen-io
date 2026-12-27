@@ -251,6 +251,18 @@ const OCRUpload: React.FC<OCRUploadProps> = ({
           });
         }
 
+        // Absent while the backend is older than this page.
+        const skipped: number = data.questions_skipped ?? 0;
+        if (skipped > 0) {
+          showToast.info(
+            skipped === 1 ? '1 Frage übersprungen' : `${skipped} Fragen übersprungen`,
+            {
+              description: 'Der Fragetext fehlte oder es gab weniger als zwei Antworten.',
+              duration: 15000,
+            },
+          );
+        }
+
         onQuestionsLoaded(savedQuestions);
 
         // Reset form
