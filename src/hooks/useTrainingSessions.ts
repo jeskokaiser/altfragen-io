@@ -71,7 +71,13 @@ export const useTrainingSession = (sessionId: string | undefined, userId: string
     onError: (_error, { id }) => {
       queryClient.invalidateQueries({ queryKey: ['training-session', id, userId] });
     },
-    onSuccess: () => {
+    onSuccess: (_data, { id }) => {
+      // Another read may have fetched the older index while this was being stored,
+      // so the next visit checks. `none`: nothing is read during the session.
+      queryClient.invalidateQueries({
+        queryKey: ['training-session', id, userId],
+        refetchType: 'none',
+      });
       // Also invalidate the list to update progress indicators
       queryClient.invalidateQueries({ queryKey: ['training-sessions', userId] });
     },
