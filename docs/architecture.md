@@ -59,7 +59,8 @@ worker, which also polls every 60 s and writes `questions.subject`.
 failed queries of the SPA to GlitchTip, through Sentry's browser SDK, which
 GlitchTip speaks. `cleanEvent` keeps out what the privacy policy does not
 name: sending more means changing `Privacy.tsx` first. Errors a component
-catches itself are not reported, nor are Edge Functions and the backend yet.
+catches itself are reported only where it calls `reportError`, as saving an
+answer does; Edge Functions and the backend do not report yet.
 It is configured in Netlify, for the production context only:
 `VITE_GLITCHTIP_DSN` (without it nothing is sent), and for readable stack
 traces `SENTRY_URL`, `SENTRY_ORG`, `SENTRY_PROJECT` and the secret
