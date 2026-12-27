@@ -183,6 +183,147 @@ test('ignoring questions quickly never jumps back or skips one', async ({ page }
   expect(tables.user_ignored_questions.map((row) => row.question_id)).toEqual(['q1', 'q2']);
 });
 
+test('a step loads neither the session nor its questions again', async ({ page }) => {
+  const tables = seed();
+  tables.questions.push(question('q3', 'Dritte Frage?', 'B'));
+  Object.assign(tables.training_sessions[0], {
+    question_ids: ['q1', 'q2', 'q3'],
+    total_questions: 3,
+  });
+  await openSession(page, tables);
+
+  // As in the database, every update changes the session's timestamp.
+  let updates = 0;
+  await page.route('**/rest/v1/training_sessions*', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      tables.training_sessions[0].updated_at = `2026-01-01T00:00:0${++updates}Z`;
+    }
+    await route.fallback();
+  });
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    const table = new URL(request.url()).pathname.match(/\/(training_sessions|questions)$/)?.[1];
+    if (table && request.method() === 'GET') reads.push(table);
+  });
+
+  // An edit shows at once ...
+  await page.getByRole('button', { name: 'Bearbeiten' }).click();
+  await page.getByRole('dialog').getByLabel('Frage', { exact: true }).fill('Geänderte Frage?');
+  await page.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Geänderte Frage?')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Antwort A: Alpha' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 3' })).toBeVisible();
+  await expect(page.getByText('Zweite Frage?')).toBeVisible();
+  await expect.poll(() => tables.training_sessions[0].current_index).toBe(1);
+
+  // ... and is still there after going back.
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 1 von 3' })).toBeVisible();
+  await expect(page.getByText('Geänderte Frage?')).toBeVisible();
+  await expect.poll(() => tables.training_sessions[0].current_index).toBe(0);
+  // Time for a reload that should not come.
+  await page.waitForTimeout(500);
+  expect(reads).toEqual([]);
+
+  // Leaving and coming back within the app continues at the same question.
+  await page.getByRole('button', { name: 'Antwort A: Alpha' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect.poll(() => tables.training_sessions[0].current_index).toBe(1);
+  await page.goBack();
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 3' })).toBeVisible();
+});
+
+const seedFour = () => {
+  const tables = seed();
+  tables.questions.push(question('q3', 'Dritte Frage?', 'B'), question('q4', 'Vierte Frage?', 'D'));
+  Object.assign(tables.training_sessions[0], {
+    question_ids: ['q1', 'q2', 'q3', 'q4'],
+    total_questions: 4,
+  });
+  return tables;
+};
+
+test('a session continued elsewhere resumes at the newer question', async ({ page }) => {
+  const tables = seedFour();
+  await page.clock.install();
+  await openSession(page, tables);
+  await page.goBack();
+  await expect(page.getByRole('button', { name: 'Fortsetzen' })).toBeVisible();
+
+  // Another device moves on while this one's copy goes stale.
+  Object.assign(tables.training_sessions[0], {
+    current_index: 2,
+    updated_at: '2026-01-01T00:10:00Z',
+  });
+  await page.clock.fastForward('06:00');
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 3 von 4' })).toBeVisible();
+  await expect(page.getByText('Dritte Frage?')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+  await expect.poll(() => tables.training_sessions[0].current_index).toBe(3);
+});
+
+test('a late answer to an earlier step does not move the session back', async ({ page }) => {
+  const tables = seedFour();
+  await openSession(page, tables);
+
+  // The first step is stored at once, but its response arrives after the second one's.
+  let first = true;
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/rest/v1/training_sessions*', async (route) => {
+    if (route.request().method() !== 'PATCH' || !first) return route.fallback();
+    first = false;
+    Object.assign(tables.training_sessions[0], route.request().postDataJSON());
+    await released;
+    await route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+  });
+
+  const ignore = page.getByRole('button', { name: 'Frage ignorieren' });
+  await ignore.click();
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 4' })).toBeVisible();
+  await ignore.click();
+  await expect(page.getByRole('heading', { name: 'Frage 3 von 4' })).toBeVisible();
+  await expect.poll(() => tables.training_sessions[0].current_index).toBe(2);
+  const late = page.waitForResponse((response) => response.status() === 204);
+  release();
+  await late;
+  await page.waitForTimeout(300);
+
+  await page.goBack();
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 3 von 4' })).toBeVisible();
+});
+
+test('a step loads questions again that are missing', async ({ page }) => {
+  const tables = seed();
+  tables.questions[1] = question('q3', 'Dritte Frage?', 'B');
+  Object.assign(tables.training_sessions[0], {
+    question_ids: ['q1', 'q3', 'q2'],
+    total_questions: 3,
+  });
+  await openSession(page, tables);
+
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/questions') && request.method() === 'GET') {
+      reads.push(url.searchParams.get('id') ?? '');
+    }
+  });
+  tables.questions.push(question('q2', 'Zweite Frage?', 'C'));
+  await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+  await expect(page.getByText('Dritte Frage?')).toBeVisible();
+  await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+  await expect(page.getByText('Zweite Frage?')).toBeVisible();
+  // Only the missing one, and only until it is there.
+  expect(reads).toEqual(['in.(q2)']);
+});
+
 for (const { action, button, saved } of [
   { action: 'asking for the solution', button: 'Lösung anzeigen', saved: [] },
   {

@@ -197,6 +197,44 @@ Default privileges still grant `EXECUTE` on every new function in `public` to
 revokes it (CLAUDE.md says so). Changing the defaults instead would close
 that for good, at the cost of a grant for every function the client calls.
 
+**The database enforces who may read and change what.** The review of
+2026-10-04 found four gaps in what the server enforces. All four are closed:
+
+- **Profiles** (migration `restrict_profile_writes`). A user can no longer pick
+  a university, mark themselves verified, or delete and re-create their
+  profile: `authenticated` may update `username`, `marketing_consent` and
+  `marketing_consent_at`, and nothing else. The update policy no longer reads
+  `profiles` in its own check, which had made every update fail with "infinite
+  recursion detected in policy", so saving a username works.
+- **Shared questions** (migration `guard_question_ownership`). Members still
+  edit the content of questions shared with their university. Deleting is for
+  the owner, and for admins of that university. Only the owner changes who a
+  question is shared with, and nobody changes its owner. A policy cannot
+  compare the old row with the new one, so a trigger does.
+- **AI commentary** (migration `ai_commentary_read_follows_question`).
+  `ai_answer_comments` and `ai_commentary_summaries` are readable exactly when
+  their question is, so commentary on a private question is for its owner only.
+  The policies ask `questions` and so inherit its read policy: changing that
+  one changes who reads commentary as well.
+- **Uploaded PDFs.** The `questions` bucket is private and empty. OCR hands PDFs
+  on by a short-lived signed URL and deletes them afterwards.
+
+Each migration was tried in a rolled-back transaction first and checked again on
+the live version, always with calls that must be refused. The commentary check
+ran as owner, member, member of another university, unverified user, admin,
+signed-out visitor and service role, and compared every row the signed-in ones
+can read with a predicate written separately.
+
+**Edge Functions check who calls them** (contract C1–C4 in
+`docs/cross-repo-plan.md`). `process-pdf`, `check-pdf-status`,
+`assign-subjects` and `reassign-subjects` take the user from the verified
+token, and `reassign-subjects` is for admins only;
+`dispatch-next-ai-commentary-batch` and `reconcile-stuck-ai-commentary-jobs`
+refuse a call without the cron secret. The backend's routes behind them
+require a token as well (C1/C2, step 3): the parser and OCR take the user from it
+and the university from `profiles`, the AI routes and the subject worker compare
+a shared one in constant time.
+
 **The API row cap is handled where it bites.** The API returns at most 20,000
 rows per response and cuts the rest off without an error. That had been
 losing data: the dashboard's question list read each of its three sets in one
@@ -372,97 +410,24 @@ this repository and the backend's, and the contract between the two, is in
 
 ### 1. Security
 
-**Anyone can make themselves a member of any university** (verified). The
-`profiles` policies let a user delete their own row and insert a new one, and
-the insert check pins only `is_admin` and `is_premium` — so `university_id`
-and `is_email_verified` are the user's to choose. In a rolled-back test, a user
-of another university deleted and re-inserted their profile as a verified
-member of the largest one. The `questions` policies then give them what every
-member has: read, update and **delete** on all 23,600 of its shared questions,
-and the same for the university's comments. The fix is in the database: drop
-the user INSERT and DELETE policies on `profiles` (`handle_new_user` creates
-the row; account deletion runs in the `delete-account` Edge Function), and keep
-`university_id` and `is_email_verified` out of the user's reach — a trigger
-that derives them from `auth.users`, or column grants. Independently of that,
-a member should not be able to delete or take over other people's shared
-questions: delete for the owner (and moderators), and an update check that
-keeps `user_id`, `visibility` and `university_id` as they are for non-owners.
-This extends the visibility item in section 2.
+~~**Anyone can make themselves a member of any university**~~, ~~**members can
+delete or take over shared questions**~~, ~~**AI commentary on private questions
+is readable by every signed-in user**~~, ~~**Edge Functions that act for whoever
+calls them**~~ — done, see "The database enforces who may read and change what"
+and "Edge Functions check who calls them" above.
 
-**AI commentary on private questions is readable by every signed-in user**
-(verified). `ai_answer_comments` and `ai_commentary_summaries` have a `true`
-read policy. 9,218 comments and 2,653 summaries belong to private questions,
-and 4,534 of those comments carry a regenerated copy of the private question
-text. The read policy should follow the question's own visibility (the
-`questions` predicate, through the foreign key). This is separate from the
-allowance question further down: that one is about free users, this one is
-about other people's private content.
+~~**The backend's own endpoints are open as well**~~ — done, see above. Left in
+the subject worker: `available_subjects[0]` is written whenever the model's
+answer is invalid.
 
-**Edge Functions that act for whoever calls them.** Six never verify the
-caller (`getUser` appears in none of them), and the publishable key — public
-by design — is enough to pass the platform's `verify_jwt` gate:
-
-- `dispatch-next-ai-commentary-batch` and `reconcile-stuck-ai-commentary-jobs`:
-  anyone can trigger paid AI batches (100 jobs per call, leases up to 24 h) or
-  dead-letter jobs. Both list an `x-cron-secret` header in CORS and never read
-  it (`dispatch:9`, `reconcile:9`).
-- `process-pdf`: takes `userId` and `visibility` from the form
-  (`process-pdf/index.ts:52`), so anyone can put questions into another user's
-  account and university pool. `OCRUpload.tsx:158-181` posts the same ids
-  straight to `api.altfragen.io` with no credential at all.
-- `assign-subjects` and `reassign-subjects`: unauthenticated job creation with
-  the service key, attributed to any user id; reassign is the admin panel's
-  action and rewrites subjects across a university.
-- `check-pdf-status`: an unencoded task id is put into the upstream URL
-  (`:64,92`), reaching other paths on `api.altfragen.io`.
-  Each needs the caller from the verified token (and `is_admin` for reassign),
-  and the cron-called two a shared secret. This is the per-function
-  authorization the API key migration needs anyway (last item).
-
-**The backend's own endpoints are open as well** (_backend review_).
-Authenticating the Edge Functions is not enough, because the backend can be
-called directly, and its repository is public on GitHub and documents the
-endpoints:
-
-- **Uploads:** `POST /parser/upload` and `POST /ocr-service/process` have no
-  authentication. They take the user id, `university_id` and `visibility`
-  from the form and insert questions with a privileged key. Anyone can plant
-  questions in any account, any university's pool, or the public pool. OCR
-  also costs one or more Mistral calls per request, and it answers on
-  plain-HTTP port 8002 as well.
-- **AI runs:** `/ai/submit`, `/ai/run` and `/ai/consume` need no credential.
-  Each call starts another background run, nothing stops runs from
-  overlapping, and `/submit` and `/run` claim questions outside the queue.
-- **Subject worker:** it does whatever a `subject_jobs` row says. A job with
-  `university_id` null or `"all"` spans every university, private questions
-  included, and `available_subjects[0]` is written verbatim whenever the
-  model's answer is invalid.
-
-The fix spans both sides:
-
-- **Backend:** verify the Supabase JWT and take the user from it and the
-  university from `profiles`; require a token or secret on the `/ai/*` and
-  worker routes, compared in constant time, with a run lock; accept reassign
-  jobs only from admins.
-- **App:** `OCRUpload` and `process-pdf` send the user's token; pg_cron sends
-  its token from Vault.
-- **First step:** make the backend repository private until this ships.
-
-**A third-party script runs on every page.** `index.html:53` loads
-`https://cdn.gpteng.co/gptengineer.js` — Lovable's editor script — in
-production, unpinned, with no integrity hash. It can read the Supabase session
-from `localStorage`. There is no Content-Security-Policy and no
-`frame-ancestors`, so the app can also be framed. Remove the script; add
-`public/_headers`.
+**No Content-Security-Policy.** ~~Lovable's editor script ran on every page~~ —
+done, it is gone from `index.html`. There is still no Content-Security-Policy
+and no `frame-ancestors`, so the app can be framed; add `public/_headers`.
 
 **Storage.** (verified)
 
-- The `questions` bucket is **public** and holds 43 uploaded exam PDFs. OCR
-  stores each one there to hand Mistral a URL, and never deletes it. 42 are
-  named `ocr_temp_` plus 64 random bits, so they cannot be guessed, but any
-  URL that leaks downloads (_backend review_). Nothing needs the bucket
-  public: give Mistral a short-lived signed URL or the file inline, delete
-  the file after OCR, make the bucket private, and remove the stored PDFs.
+- ~~The `questions` bucket is public and keeps every uploaded PDF~~ — done, see
+  above.
 - `exam-images` (2,161 images, ~800 MB): any signed-in user may upload any
   file of any size and type, and read every image, including those of private
   questions.
@@ -505,18 +470,13 @@ check runs only in the browser and fails open (`Auth.tsx:179-210`). Edge
 Functions return raw error messages and log e-mail addresses. Admin-set
 campaign URLs are opened without a scheme check (`CampaignBanner.tsx:93`).
 Legacy anon JWTs are in the git history; they are public by design, but they
-are what keeps the functions above callable until the legacy keys go.
+still pass the platform's `verify_jwt` gate until the legacy keys go.
 
 ### 2. Behaviour that is broken or loses data
 
-**Profile updates have never worked** (verified). The `profiles` UPDATE policy
-reads `profiles` in its own check, and Postgres rejects every update with
-"infinite recursion detected in policy". So the browser's writes of
-`is_email_verified` fail (harmlessly — a trigger keeps it), and so does the
-sign-up form's marketing consent: since February, 64 of 516 new users ticked
-it, and not one profile records it — it survives only in the sign-up
-metadata, without a timestamp. Fix the policy (with the first security item),
-then backfill from the metadata.
+**Marketing consent is missing from older profiles.** ~~Every profile update
+failed~~ — done, see above. While it did, the consent ticked at sign-up reached
+only the sign-up metadata, without a timestamp. Backfill it from there.
 
 **Answers in saved sessions can be lost.** `recordAttempt`
 (`TrainingSessionService.ts:241-327`) reads the row, then inserts or updates
@@ -531,9 +491,11 @@ CLAUDE.md already calls the one that matters most and has no spec.
 they never reject, so the 30% failure rule is dead and a failed batch drops up
 to 300 questions with a log line. The runner indexes `question_ids` but
 renders the loaded list, so after a gap it shows the wrong question and the
-session never reaches `completed`. Its load effect also refetches on every
+session never reaches `completed`. ~~Its load effect also refetches on every
 `updated_at` change and resets the index from a stale value, so quick clicks
-on "Weiter" can jump back (`TrainingSessionRunner.tsx:28-40`).
+on "Weiter" can jump back~~ — done: a step writes the index into the cached
+session instead of reading it back, and the questions load again only when the
+session's list changes; a question missing from it is retried on its own.
 
 **Rating a question's difficulty counts as answering it.** It inserts a
 `user_progress` row with `attempts_count: 0` (`UserProgressService.ts:424`),
@@ -587,9 +549,9 @@ constraint — `(visibility = 'university') = (university_id is not null)` —
 would make the rule hold for every writer. One question violates it today
 (shared, without a university, from before the editor fix); it has to be
 repaired or set back to private before the constraint can be added.
-`process-pdf` can create more: it forwards `visibility = 'university'` without
-a university when the profile lookup fails (`process-pdf/index.ts:75-81`). The
-update policy's gap is now part of the first security item.
+Uploads no longer add to it: the parser and OCR refuse `university` without a
+university. Who may change the two fields is enforced
+(`guard_question_ownership`); that they match is not.
 
 **`getFilterOptions` runs into the row cap.** `QuestionSearchService` builds
 the search filters' subject and exam-name lists from full reads of the
@@ -624,8 +586,8 @@ whatever comments exist), and the backend accepts a claimed batch and skips it
 while the flag is off, leaving the jobs leased. Progress:
 `ai_commentary_pipeline_status`. Still open from the list below: backend
 failure paths that leave questions `processing` (a priority entry stuck there
-shows as `in_arbeit` and is never retried), and the reconciler, which still
-has no cron job. The state before the restart (2026-10-03, counts only):
+shows as `in_arbeit` and is never retried). The reconciler has had a cron job
+since 2026-11-11 and checks status and lease on its updates. The state before the restart (2026-10-03, counts only):
 
 - The dispatcher's cron job, `Process AI Comments` (every 10 minutes, calls
   `dispatch-next-ai-commentary-batch`), is inactive. Its last run, the last AI
@@ -638,7 +600,7 @@ has no cron job. The state before the restart (2026-10-03, counts only):
   question's `processing` full job as used, with no time limit. 313 such jobs,
   from 12 December to 16 May, all with expired leases, count against 9 users
   for as long as they stay stuck. Recovering them is the reconciler's job
-  (`reconcile-stuck-ai-commentary-jobs`), but no cron job calls it.
+  (`reconcile-stuck-ai-commentary-jobs`), but no cron job called it then.
 - **Why jobs get stuck** (_backend review_; the link to the 313 is
   inferred): the backend answers `/process-batch` with 202 before doing any
   work. So the dispatcher's rollback on a non-2xx reply only ever catches
@@ -648,14 +610,12 @@ has no cron job. The state before the restart (2026-10-03, counts only):
   or `TIMEOUT_EXCEEDED`, or a model answers with an error. Every failure path
   in the backend has to reset the job, the quota count should count only
   live leases, and a one-off update has to release today's stuck rows.
-- The reconciler's updates have no status or lease predicate, so a job
-  re-claimed between its read and its write is reset and runs twice.
 - A second cron job, `AI comments comsume` (every 7 minutes), is active: it
-  posts to `https://api.altfragen.io/ai/consume`, without authentication and
-  with a 1-second timeout, and gets 200 or 202. It polls open provider
+  posts to `https://api.altfragen.io/ai/consume`, with a token since 2026-11-08
+  and with a 1-second timeout, and gets 200 or 202. It polls open provider
   batches and writes their results: comments, statuses and quota
   (_backend review_). It answers 202 at once, so the timeout is harmless. It
-  must keep running while any batch is open, but with a token.
+  must keep running while any batch is open.
 - `ai_commentary_batch_jobs.status` mixes the providers' own vocabularies
   (`completed`, `failed`, `FAILED`, `JOB_STATE_FAILED`, `SUCCESS`,
   `TIMEOUT_EXCEEDED`, `expired`), so a status check against one of them misses
@@ -672,14 +632,12 @@ has no cron job. The state before the restart (2026-10-03, counts only):
   - The backend never writes `ai_commentary_summaries`. Its 19k rows come
     from elsewhere or from the past.
 - `ai_commentary_claim_next_batch` is executable by the service role only
-  (see Done). That is proven in the database, not by a live run, because the
-  dispatcher has not run since. Both pipeline functions are callable by anyone
-  (section 1).
+  (see Done).
 
 **Decide whether the free AI-comment allowance should be enforced.** Today it
 is a courtesy gate in the browser. The count is correct now, but its owner may
 still write it — RLS lets a user insert and update their own usage rows — and
-the comments it gates are readable by every signed-in user anyway. Enforcing
+the comments it gates are readable by everyone who can read the question. Enforcing
 the limit would mean revoking those writes, leaving
 `increment_ai_comment_usage` as the only way to count, and serving the comments
 through something that checks the count. That changes what free users get, so
@@ -741,10 +699,8 @@ what `USER_UPDATED` must still refresh.
 
 ### 4. Lovable leftovers and maintainability
 
-**Lovable artefacts.** The `gptengineer.js` script (security, above) and the
-`lovable-tagger` dev plugin (`vite.config.ts:4,13`). The manifest and
-`index.html` reference images that do not exist (`/Screenshot_*.png`,
-`/og-image.png`).
+**Lovable artefacts.** The `lovable-tagger` dev plugin (`vite.config.ts:4,13`).
+~~The `gptengineer.js` script and references to missing images~~ — gone.
 
 **Dead code.**
 
@@ -755,6 +711,9 @@ what `USER_UPDATED` must still refresh.
   function that does not exist), `getProcessingStats`,
   `updateQuestionVisibility`, and the Edge Function
   `ai-comment-credits-status`, which has no caller.
+- **Always refused:** `ProfileService.setEmailVerified`, called from
+  `AuthContext` and `Auth.tsx`. The database keeps `is_email_verified`; both
+  callers only log the error.
 - **Legacy writes:** the webhook still writes the legacy
   `user_private_ai_quota` counter.
 
@@ -811,8 +770,8 @@ Edge Function is still the platform's `verify_jwt` gate, which understands
 legacy JWTs only, so the legacy keys cannot be disabled yet. Doing so means
 `verify_jwt = false` plus per-function authorization — Supabase's
 `@supabase/server` SDK is built for this. It touches the checkout and webhook
-endpoints, so tests should come first. Section 1's unauthenticated functions
-are the same work.
+endpoints, so tests should come first. The functions that check their caller
+already (see Done) are the first part of it.
 
 ## How the lint ratchet works
 
