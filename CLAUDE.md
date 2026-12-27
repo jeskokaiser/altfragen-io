@@ -155,10 +155,11 @@ and merge conflicts an agent can resolve, which the binary one does not.
 **Question visibility** is `private | university | public`. `university_id` is
 set only when visibility is `university`, and cleared otherwise -- the two
 fields must stay consistent, or a question ends up shared with no one, or with
-the wrong university. Nothing on the server enforces this: no constraint, no
-trigger, and the update policy checks who writes, not what. The client keeps
-them in step -- change visibility through `updateQuestion`, which sets
-`university_id` with it.
+the wrong university. Nothing on the server enforces that they match; the client
+keeps them in step -- change visibility through `updateQuestion`, which sets
+`university_id` with it. Who may change them is enforced: the trigger
+`guard_question_ownership` refuses anyone but the owner, and nobody changes a
+question's owner through the API.
 
 **Universities** come from the user's profile (`AuthContext` exposes
 `universityId`). Shared questions and public comments are scoped to it.
@@ -184,6 +185,8 @@ are queued (`ai_commentary_job_queue`), dispatched to providers in batches
 (`dispatch-next-ai-commentary-batch`), and a reconciler
 (`reconcile-stuck-ai-commentary-jobs`) recovers jobs that hang. Results land in
 `ai_answer_comments` / `ai_commentary_summaries`. Multiple models per question.
+Both are readable exactly when their question is: their policies ask
+`questions`, so a change to its read policy changes who reads commentary too.
 
 **Monetisation** is Stripe: subscription, lifetime, and consumable AI credits,
 with `stripe-webhook` as the source of truth for entitlements. The browser reads
