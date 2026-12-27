@@ -738,10 +738,12 @@ section 2 are of the kind `strictNullChecks` reports — a field read from a
 response that may be null, an error that is never looked at. Turn it on per
 directory, services first, with the same ratchet as lint.
 
-**No safety nets.** No error boundary, so one render error blanks the app.
-Unknown routes silently redirect to the dashboard. No global query error
-handler. About 20 components still fetch in `useEffect` instead of TanStack
-Query.
+**No safety nets.** No error boundary, so one render error blanks the app. When
+adding one, call `captureException` in it: React no longer passes the error on
+to the handler that reports it to GlitchTip. ~~No global query error handler~~
+— done, failed queries are reported (`App.tsx`), but the user still sees only
+what each page shows. Unknown routes silently redirect to the dashboard. About
+20 components still fetch in `useEffect` instead of TanStack Query.
 
 **Edge Functions on old foundations.** `supabase-js@2.7.1`, `std@0.168.0` and
 an `xhr` polyfill in `assign-subjects`, `reassign-subjects` and `process-pdf`;

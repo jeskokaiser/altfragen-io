@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { captureException } from '@sentry/browser';
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { UserPreferencesProvider } from '@/contexts/UserPreferencesContext';
 import { SubscriptionProvider } from '@/contexts/SubscriptionContext';
@@ -21,6 +22,15 @@ import PublicLayout from '@/components/layout/PublicLayout';
 import { RouteMeta } from '@/lib/seo';
 
 const queryClient = new QueryClient({
+  // React Query catches what a query or mutation throws, so it never reaches the global handlers.
+  queryCache: new QueryCache({
+    onError: (error, { queryKey }) => {
+      const query = String(queryKey[0]);
+      // Otherwise two queries failing with the same message (a timeout, say) count as one error.
+      captureException(error, { tags: { query }, fingerprint: ['{{ default }}', query] });
+    },
+  }),
+  mutationCache: new MutationCache({ onError: (error) => captureException(error) }),
   defaultOptions: {
     queries: {
       // Cache data for 5 minutes
