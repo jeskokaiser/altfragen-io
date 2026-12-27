@@ -15,7 +15,7 @@ map; details live in the documents it links to. Written 2026-10-31.
 
 External services: Stripe (payments), OpenAI, Google Gemini, Anthropic
 Claude, Mistral and Perplexity (AI commentary), Mistral OCR, OpenAI (subject
-assignment).
+assignment), GlitchTip (error reports).
 
 Merging is not deploying: each row deploys on its own, and only the owner
 deploys the backend and the Edge Functions.
@@ -54,6 +54,16 @@ worker, which also polls every 60 s and writes `questions.subject`.
 4. pg_cron calls `POST /ai/consume` every 7 minutes; results land in
    `ai_answer_comments` and `ai_commentary_summaries`.
 5. `reconcile-stuck-ai-commentary-jobs` returns jobs whose lease expired.
+
+**Error reports.** `src/lib/errorReporting.ts` sends uncaught errors and
+failed queries of the SPA to GlitchTip, through Sentry's browser SDK, which
+GlitchTip speaks. `cleanEvent` keeps out what the privacy policy does not
+name: sending more means changing `Privacy.tsx` first. Errors a component
+catches itself are not reported, nor are Edge Functions and the backend yet.
+It is configured in Netlify, for the production context only:
+`VITE_GLITCHTIP_DSN` (without it nothing is sent), and for readable stack
+traces `SENTRY_URL`, `SENTRY_ORG`, `SENTRY_PROJECT` and the secret
+`SENTRY_AUTH_TOKEN` (without it no source maps are uploaded).
 
 **Payments.** `create-checkout` (monthly, semester), `create-lifetime-checkout`
 and `create-ai-credits-checkout` open Stripe Checkout; `customer-portal` opens

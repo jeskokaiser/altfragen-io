@@ -77,6 +77,12 @@ const Privacy = () => {
                   (Abschnitt 5).
                 </li>
                 <li>
+                  <strong>Fehlerberichte:</strong> Tritt in der App ein technischer Fehler auf,
+                  übermittelt sie Fehlermeldung, Programmstelle, Zeitpunkt, aufgerufene Seite und
+                  Angaben zu Ihrem Browser an GlitchTip (Abschnitt 5). Ihr Name, Ihre E-Mail-Adresse
+                  und Ihre Nutzerkennung gehören nicht dazu.
+                </li>
+                <li>
                   <strong>Wenn Sie uns schreiben:</strong> Ihre E-Mail-Adresse und der Inhalt Ihrer
                   Nachricht.
                 </li>
@@ -157,6 +163,18 @@ const Privacy = () => {
                   api.altfragen.io. Verarbeitet die technischen Daten beim Aufruf.
                 </li>
                 <li>
+                  <strong>GlitchTip</strong> (Burke Software and Consulting LLC, USA; Server in
+                  Frankfurt am Main): Erfassung technischer Fehler in der App. Verarbeitet
+                  Fehlerberichte (Abschnitt 3) und Ihre IP-Adresse, die im Fehlerbericht nur gekürzt
+                  gespeichert wird.{' '}
+                  <a
+                    href="https://glitchtip.com/legal/privacy"
+                    className="text-primary hover:underline"
+                  >
+                    Datenschutzerklärung von GlitchTip
+                  </a>
+                </li>
+                <li>
                   <strong>Stripe</strong> (Stripe Payments Europe, Limited, Dublin, Irland;
                   Konzernmutter in den USA): Zahlungsabwicklung. Verarbeitet E-Mail-Adresse, ggf.
                   Name, Zahlungsdaten und Käufe. Stripe verarbeitet Zahlungsdaten teilweise in
@@ -196,12 +214,12 @@ const Privacy = () => {
             <section className="space-y-2">
               <h2 className="text-xl font-semibold">6. Übermittlung in Länder außerhalb der EU</h2>
               <p>
-                Netlify, Supabase, Cloudflare, Stripe (Konzernmutter), OpenAI, Google, Anthropic und
-                Perplexity sitzen in den USA oder gehören zu Unternehmen mit Sitz in den USA. Für
-                Übermittlungen in die USA stützen wir uns auf den Angemessenheitsbeschluss der
-                EU-Kommission zum EU-US Data Privacy Framework (Art. 45 DSGVO), soweit der Anbieter
-                danach zertifiziert ist, und im Übrigen auf Standardvertragsklauseln der
-                EU-Kommission (Art. 46 Abs. 2 lit. c DSGVO).
+                Netlify, Supabase, Cloudflare, GlitchTip, Stripe (Konzernmutter), OpenAI, Google,
+                Anthropic und Perplexity sitzen in den USA oder gehören zu Unternehmen mit Sitz in
+                den USA. Für Übermittlungen in die USA stützen wir uns auf den
+                Angemessenheitsbeschluss der EU-Kommission zum EU-US Data Privacy Framework (Art. 45
+                DSGVO), soweit der Anbieter danach zertifiziert ist, und im Übrigen auf
+                Standardvertragsklauseln der EU-Kommission (Art. 46 Abs. 2 lit. c DSGVO).
               </p>
               <p>
                 Eine Kopie der Standardvertragsklauseln erhalten Sie auf Anfrage an
@@ -282,6 +300,10 @@ const Privacy = () => {
                   Technische Daten beim Aufruf speichern die Hosting-Anbieter nur so lange, wie es
                   für Betrieb und Sicherheit nötig ist.
                 </li>
+                <li>
+                  Fehlerberichte werden nach spätestens 90 Tagen gelöscht, Kopien in
+                  Datensicherungen nach weiteren 35 Tagen.
+                </li>
               </ul>
             </section>
 
@@ -337,7 +359,7 @@ const Privacy = () => {
                 Wir passen diese Datenschutzerklärung an, wenn sich unsere Verarbeitung oder die
                 Rechtslage ändert. Die aktuelle Version finden Sie stets auf dieser Seite.
               </p>
-              <p>Stand: November 2026</p>
+              <p>Stand: Dezember 2026</p>
             </section>
           </CardContent>
         </Card>
