@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTrainingSession } from '@/hooks/useTrainingSessions';
@@ -17,31 +17,36 @@ const TrainingSessionRunnerPage: React.FC = () => {
   const { session, isLoading, setIndex, setStatus } = useTrainingSession(sessionId, user?.id);
 
   const [questions, setQuestions] = useState<Question[]>([]);
-  const [localCurrentIndex, setLocalCurrentIndex] = useState<number | null>(null);
-  // The session the user has moved in: from then on the local index leads the stored one.
-  const movedInSession = useRef<string | null>(null);
+  // Where the user has moved to: from then on this leads the stored index.
+  const [moved, setMoved] = useState<{ sessionId: string; index: number } | null>(null);
   const [questionProgress, setQuestionProgress] = useState<Map<string, AnswerState>>(new Map());
 
-  // Use local index if set, otherwise fall back to session index
-  const currentIndex = localCurrentIndex ?? session?.current_index ?? 0;
+  const currentIndex =
+    moved && moved.sessionId === session?.id ? moved.index : (session?.current_index ?? 0);
   const totalQuestions = session?.total_questions ?? 0;
   const questionIds = session?.question_ids ?? [];
 
-  useEffect(() => {
-    const load = async () => {
-      if (!session) return;
-      if (!questionIds.length) return;
-      const full = await fetchQuestionDetails(questionIds);
+  const loadQuestions = async (ids: string[]) => {
+    if (!ids.length) return;
+    const loaded = await fetchQuestionDetails(ids);
+    setQuestions((prev) => {
+      const byId = new Map([...prev, ...loaded].map((q) => [q.id, q]));
       // Keep session order
-      const map = new Map(full.map((q) => [q.id, q]));
-      setQuestions(questionIds.map((id) => map.get(id)).filter(Boolean) as Question[]);
-      // A reload after a move can still carry an older index, which would jump back.
-      if (movedInSession.current !== session.id) {
-        setLocalCurrentIndex(session.current_index ?? 0);
-      }
-    };
-    load();
-  }, [sessionId, session?.updated_at]);
+      return questionIds.map((id) => byId.get(id)).filter(Boolean) as Question[];
+    });
+  };
+
+  // Only when the list itself changes: a step or a new status must not load every
+  // question again. TanStack Query keeps the array's identity while it is equal.
+  useEffect(() => {
+    loadQuestions(questionIds);
+  }, [session?.id, session?.question_ids]);
+
+  // A failed batch leaves a gap in the list, so the next step tries those again.
+  const loadMissingQuestions = () => {
+    const present = new Set(questions.map((q) => q.id));
+    loadQuestions(questionIds.filter((id) => !present.has(id)));
+  };
 
   const currentQuestion = useMemo(() => questions[currentIndex], [questions, currentIndex]);
 
@@ -118,24 +123,24 @@ const TrainingSessionRunnerPage: React.FC = () => {
       return;
     }
     // Update UI immediately
-    movedInSession.current = session.id;
-    setLocalCurrentIndex(nextIndex);
+    setMoved({ sessionId: session.id, index: nextIndex });
     // Sync to database in background
     setIndex(nextIndex).catch((error) => {
       console.error('Error updating session index:', error);
     });
+    loadMissingQuestions();
   };
 
   const handlePrevious = async () => {
     if (!session) return;
     const prevIndex = Math.max(0, currentIndex - 1);
     // Update UI immediately
-    movedInSession.current = session.id;
-    setLocalCurrentIndex(prevIndex);
+    setMoved({ sessionId: session.id, index: prevIndex });
     // Sync to database in background
     setIndex(prevIndex).catch((error) => {
       console.error('Error updating session index:', error);
     });
+    loadMissingQuestions();
   };
 
   const handleQuit = async () => {
@@ -169,6 +174,14 @@ const TrainingSessionRunnerPage: React.FC = () => {
     }
   };
 
+  // Nothing loads the edited question again, so going back to it needs the new version here.
+  const handleQuestionUpdate = (updatedQuestion: Question) => {
+    // Merged, because the saved version comes without the answer statistics.
+    setQuestions((prev) =>
+      prev.map((q) => (q.id === updatedQuestion.id ? { ...q, ...updatedQuestion } : q)),
+    );
+  };
+
   if (isLoading || !session) {
     return <div className="flex items-center justify-center min-h-[50vh]">Lade Session…</div>;
   }
@@ -193,6 +206,7 @@ const TrainingSessionRunnerPage: React.FC = () => {
           onAnswer={handleAnswer}
           userAnswerState={currentAnswerState}
           onQuit={handleQuit}
+          onQuestionUpdate={handleQuestionUpdate}
           onSessionRecordAttempt={async (answer, isCorrect, viewedSolution, isFirstAttempt) => {
             if (!session || !user || !currentQuestion) return;
 

@@ -51,11 +51,33 @@ export const useTrainingSession = (sessionId: string | undefined, userId: string
     enabled: !!sessionId && !!userId,
   });
 
+  // The session travels with the mutation: a pending one gets the hook's newest
+  // options, which may belong to another session by then.
   const updateIndex = useMutation({
-    mutationFn: (currentIndex: number) =>
-      TrainingSessionService.updateIndex(sessionId!, currentIndex),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['training-session', sessionId, userId] });
+    mutationFn: ({ id, index }: { id: string; index: number }) =>
+      TrainingSessionService.updateIndex(id, index),
+    // The index is the only change, so the cached session takes it over. Reading
+    // the session back would fetch its whole question list on every step. Done
+    // before the request, because responses can overtake each other.
+    onMutate: async ({ id, index }) => {
+      const queryKey = ['training-session', id, userId];
+      // A read under way would put the older index back.
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<TrainingSession | null>(
+        queryKey,
+        (session) => session && { ...session, current_index: index },
+      );
+    },
+    onError: (_error, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ['training-session', id, userId] });
+    },
+    onSuccess: (_data, { id }) => {
+      // Another read may have fetched the older index while this was being stored,
+      // so the next visit checks. `none`: nothing is read during the session.
+      queryClient.invalidateQueries({
+        queryKey: ['training-session', id, userId],
+        refetchType: 'none',
+      });
       // Also invalidate the list to update progress indicators
       queryClient.invalidateQueries({ queryKey: ['training-sessions', userId] });
     },
@@ -77,7 +99,7 @@ export const useTrainingSession = (sessionId: string | undefined, userId: string
     error: sessionQuery.error,
     refresh: () =>
       queryClient.invalidateQueries({ queryKey: ['training-session', sessionId, userId] }),
-    setIndex: updateIndex.mutateAsync,
+    setIndex: (index: number) => updateIndex.mutateAsync({ id: sessionId!, index }),
     setStatus: updateStatus.mutateAsync,
   };
 };
