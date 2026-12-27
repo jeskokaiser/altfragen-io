@@ -198,7 +198,7 @@ revokes it (CLAUDE.md says so). Changing the defaults instead would close
 that for good, at the cost of a grant for every function the client calls.
 
 **The database enforces who may read and change what.** The review of
-2026-10-04 found four gaps in what the server enforces. All four are closed:
+2026-10-04 found gaps in what the server enforces. These are closed:
 
 - **Profiles** (migration `restrict_profile_writes`). A user can no longer pick
   a university, mark themselves verified, or delete and re-create their
@@ -216,6 +216,14 @@ that for good, at the cost of a grant for every function the client calls.
   their question is, so commentary on a private question is for its owner only.
   The policies ask `questions` and so inherit its read policy: changing that
   one changes who reads commentary as well.
+- **Question images** (migration `exam_images_read_follows_question`). An image
+  in the `exam-images` bucket is readable exactly when a question that shows it
+  is; its uploader can read it too, because the admin editor uploads before the
+  question points to the file. Uploading from the browser is for admins, and the
+  bucket takes PNG, JPEG, GIF and WebP up to 10 MB — that limit holds for the
+  parser as well, which still saves the question when an image is refused. Since `image_key` now decides who reads an image, the trigger
+  `guard_question_image_key` lets a client set it only to an image it can
+  already read.
 - **Uploaded PDFs.** The `questions` bucket is private and empty. OCR hands PDFs
   on by a short-lived signed URL and deletes them afterwards.
 
@@ -223,7 +231,9 @@ Each migration was tried in a rolled-back transaction first and checked again on
 the live version, always with calls that must be refused. The commentary check
 ran as owner, member, member of another university, unverified user, admin,
 signed-out visitor and service role, and compared every row the signed-in ones
-can read with a predicate written separately.
+can read with a predicate written separately. The image check compared counts
+the same way, and ran list, sign and upload through the Storage API of the test
+project.
 
 **Edge Functions check who calls them** (contract C1–C4 in
 `docs/cross-repo-plan.md`). `process-pdf`, `check-pdf-status`,
@@ -428,9 +438,7 @@ and no `frame-ancestors`, so the app can be framed; add `public/_headers`.
 
 - ~~The `questions` bucket is public and keeps every uploaded PDF~~ — done, see
   above.
-- `exam-images` (2,161 images, ~800 MB): any signed-in user may upload any
-  file of any size and type, and read every image, including those of private
-  questions.
+- ~~`exam-images` is open to every signed-in user~~ — done, see above.
 - Policies grant public read and any upload on `question_attachments` and
   `question_images`, buckets that do not exist — they would apply the moment
   one is created. Drop them.

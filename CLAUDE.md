@@ -161,6 +161,11 @@ keeps them in step -- change visibility through `updateQuestion`, which sets
 `guard_question_ownership` refuses anyone but the owner, and nobody changes a
 question's owner through the API.
 
+**Question images** live in the private bucket `exam-images`. Its read policy
+asks `questions` through `image_key`, so a change to the read policy of
+`questions` changes who sees images too. A client may set `image_key` only to an image it can already
+read (trigger `guard_question_image_key`): upload first, then update the question.
+
 **Universities** come from the user's profile (`AuthContext` exposes
 `universityId`). Shared questions and public comments are scoped to it.
 `ProfileService` and `UniversityService` own the two tables. A university is
