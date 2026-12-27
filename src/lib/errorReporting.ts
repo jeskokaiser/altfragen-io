@@ -1,4 +1,5 @@
 import {
+  captureException,
   dedupeIntegration,
   eventFiltersIntegration,
   globalHandlersIntegration,
@@ -61,3 +62,10 @@ export const startErrorReporting = () =>
     dataCollection: { userInfo: false },
     beforeSend: cleanEvent,
   });
+
+/**
+ * Reports an error the app catches itself. `action` says what failed, and keeps
+ * two actions failing with the same message (a timeout, say) apart.
+ */
+export const reportError = (error: unknown, action: string) =>
+  captureException(error, { tags: { action }, fingerprint: ['{{ default }}', action] });

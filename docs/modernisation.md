@@ -739,7 +739,7 @@ response that may be null, an error that is never looked at. Turn it on per
 directory, services first, with the same ratchet as lint.
 
 **No safety nets.** No error boundary, so one render error blanks the app. When
-adding one, call `captureException` in it: React no longer passes the error on
+adding one, call `reportError` in it: React no longer passes the error on
 to the handler that reports it to GlitchTip. ~~No global query error handler~~
 — done, failed queries are reported (`App.tsx`), but the user still sees only
 what each page shows. Unknown routes silently redirect to the dashboard. About
