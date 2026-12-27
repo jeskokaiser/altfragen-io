@@ -425,8 +425,8 @@ export const fetchQuestionsByExamName = async (
  * Writes the given fields of a question and returns it as stored.
  *
  * A change of `visibility` brings `university_id` with it: the university's
- * when the question is shared with one, none otherwise. Nothing on the server
- * keeps the two in step. Pass `visibility` with the editing user's
+ * when the question is shared with one, none otherwise. The database refuses a
+ * change that breaks this rule. Pass `visibility` with the editing user's
  * `universityId`, and only when it changes or the question is the user's own
  * -- passing it unchanged for someone else's question would move another
  * university's question to the editor's.

@@ -211,6 +211,14 @@ that for good, at the cost of a grant for every function the client calls.
   the owner, and for admins of that university. Only the owner changes who a
   question is shared with, and nobody changes its owner. A policy cannot
   compare the old row with the new one, so a trigger does.
+- **Where a question is shared** (migration
+  `share_questions_only_with_own_university`). A signed-in user creates private
+  questions without a university, questions for the university in their own
+  profile, or public ones without a university; the last two need a university
+  and a confirmed email in the profile. The insert policy checks new rows,
+  `guard_question_ownership` checks a change of `visibility` or
+  `university_id`. Rows from before that break the rule stay editable as long
+  as those two columns do not change.
 - **AI commentary** (migration `ai_commentary_read_follows_question`).
   `ai_answer_comments` and `ai_commentary_summaries` are readable exactly when
   their question is, so commentary on a private question is for its owner only.
@@ -551,15 +559,12 @@ entitlement survives a sign-out until the next read lands
 - `/training/sessions` loads the whole dashboard data set for a dialog that
   never opens.
 
-**Enforce visibility and `university_id` in the database.** Nothing on the
-server keeps them consistent; `updateQuestion` does it in the client. A check
+**Enforce visibility and `university_id` for every writer.** The insert policy
+and `guard_question_ownership` hold signed-in users to the rule. A check
 constraint — `(visibility = 'university') = (university_id is not null)` —
-would make the rule hold for every writer. One question violates it today
+would keep the two columns in step for every other writer too. One question violates it today
 (shared, without a university, from before the editor fix); it has to be
 repaired or set back to private before the constraint can be added.
-Uploads no longer add to it: the parser and OCR refuse `university` without a
-university. Who may change the two fields is enforced
-(`guard_question_ownership`); that they match is not.
 
 **`getFilterOptions` runs into the row cap.** `QuestionSearchService` builds
 the search filters' subject and exam-name lists from full reads of the
