@@ -155,11 +155,13 @@ and merge conflicts an agent can resolve, which the binary one does not.
 **Question visibility** is `private | university | public`. `university_id` is
 set only when visibility is `university`, and cleared otherwise -- the two
 fields must stay consistent, or a question ends up shared with no one, or with
-the wrong university. Nothing on the server enforces that they match; the client
-keeps them in step -- change visibility through `updateQuestion`, which sets
-`university_id` with it. Who may change them is enforced: the trigger
-`guard_question_ownership` refuses anyone but the owner, and nobody changes a
-question's owner through the API.
+the wrong university. Change visibility through `updateQuestion`, which sets
+`university_id` with it. For writes with a user's own token the database
+enforces the rule: they share only with the university in their own profile or publicly, both only
+with a university and a confirmed email there. The insert policy on `questions`
+checks new rows, the trigger `guard_question_ownership` checks changes -- edit
+the two together. The trigger also refuses anyone but the owner, and nobody
+changes a question's owner through the API.
 
 **Question images** live in the private bucket `exam-images`. Its read policy
 asks `questions` through `image_key`, so a change to the read policy of
