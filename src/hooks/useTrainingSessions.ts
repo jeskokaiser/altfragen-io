@@ -54,8 +54,13 @@ export const useTrainingSession = (sessionId: string | undefined, userId: string
   const updateIndex = useMutation({
     mutationFn: (currentIndex: number) =>
       TrainingSessionService.updateIndex(sessionId!, currentIndex),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['training-session', sessionId, userId] });
+    onSuccess: (_, currentIndex) => {
+      // The index is the only change, so the cached session takes it over. Reading
+      // the session back would fetch its whole question list on every step.
+      queryClient.setQueryData<TrainingSession | null>(
+        ['training-session', sessionId, userId],
+        (session) => session && { ...session, current_index: currentIndex },
+      );
       // Also invalidate the list to update progress indicators
       queryClient.invalidateQueries({ queryKey: ['training-sessions', userId] });
     },

@@ -27,21 +27,29 @@ const TrainingSessionRunnerPage: React.FC = () => {
   const totalQuestions = session?.total_questions ?? 0;
   const questionIds = session?.question_ids ?? [];
 
+  const loadQuestions = async () => {
+    if (!session) return;
+    if (!questionIds.length) return;
+    const full = await fetchQuestionDetails(questionIds);
+    // Keep session order
+    const map = new Map(full.map((q) => [q.id, q]));
+    setQuestions(questionIds.map((id) => map.get(id)).filter(Boolean) as Question[]);
+    // A reload after a move can still carry an older index, which would jump back.
+    if (movedInSession.current !== session.id) {
+      setLocalCurrentIndex(session.current_index ?? 0);
+    }
+  };
+
+  // Only when the list itself changes: a step or a new status must not load every
+  // question again. TanStack Query keeps the array's identity while it is equal.
   useEffect(() => {
-    const load = async () => {
-      if (!session) return;
-      if (!questionIds.length) return;
-      const full = await fetchQuestionDetails(questionIds);
-      // Keep session order
-      const map = new Map(full.map((q) => [q.id, q]));
-      setQuestions(questionIds.map((id) => map.get(id)).filter(Boolean) as Question[]);
-      // A reload after a move can still carry an older index, which would jump back.
-      if (movedInSession.current !== session.id) {
-        setLocalCurrentIndex(session.current_index ?? 0);
-      }
-    };
-    load();
-  }, [sessionId, session?.updated_at]);
+    loadQuestions();
+  }, [session?.id, session?.question_ids]);
+
+  // A failed batch leaves a gap in the list, so the next step tries again.
+  const reloadMissingQuestions = () => {
+    if (questions.length < questionIds.length) loadQuestions();
+  };
 
   const currentQuestion = useMemo(() => questions[currentIndex], [questions, currentIndex]);
 
@@ -124,6 +132,7 @@ const TrainingSessionRunnerPage: React.FC = () => {
     setIndex(nextIndex).catch((error) => {
       console.error('Error updating session index:', error);
     });
+    reloadMissingQuestions();
   };
 
   const handlePrevious = async () => {
@@ -136,6 +145,7 @@ const TrainingSessionRunnerPage: React.FC = () => {
     setIndex(prevIndex).catch((error) => {
       console.error('Error updating session index:', error);
     });
+    reloadMissingQuestions();
   };
 
   const handleQuit = async () => {
@@ -169,6 +179,11 @@ const TrainingSessionRunnerPage: React.FC = () => {
     }
   };
 
+  // Nothing loads the edited question again, so going back to it needs the new version here.
+  const handleQuestionUpdate = (updatedQuestion: Question) => {
+    setQuestions((prev) => prev.map((q) => (q.id === updatedQuestion.id ? updatedQuestion : q)));
+  };
+
   if (isLoading || !session) {
     return <div className="flex items-center justify-center min-h-[50vh]">Lade Session…</div>;
   }
@@ -193,6 +208,7 @@ const TrainingSessionRunnerPage: React.FC = () => {
           onAnswer={handleAnswer}
           userAnswerState={currentAnswerState}
           onQuit={handleQuit}
+          onQuestionUpdate={handleQuestionUpdate}
           onSessionRecordAttempt={async (answer, isCorrect, viewedSolution, isFirstAttempt) => {
             if (!session || !user || !currentQuestion) return;
 
