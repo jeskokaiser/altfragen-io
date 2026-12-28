@@ -55,16 +55,16 @@ worker, which also polls every 60 s and writes `questions.subject`.
    `ai_answer_comments` and `ai_commentary_summaries`.
 5. `reconcile-stuck-ai-commentary-jobs` returns jobs whose lease expired.
 
-**Error reports.** `src/lib/errorReporting.ts` sends uncaught errors and
-failed queries of the SPA to GlitchTip, through Sentry's browser SDK, which
-GlitchTip speaks. `cleanEvent` keeps out what the privacy policy does not
-name: sending more means changing `Privacy.tsx` first. Errors a component
-catches itself are reported only where it calls `reportError`, as saving an
-answer does; Edge Functions and the backend do not report yet.
-It is configured in Netlify, for the production context only:
-`VITE_GLITCHTIP_DSN` (without it nothing is sent), and for readable stack
-traces `SENTRY_URL`, `SENTRY_ORG`, `SENTRY_PROJECT` and the secret
-`SENTRY_AUTH_TOKEN` (without it no source maps are uploaded).
+**Error reports.** `src/lib/errorReporting.ts` sends uncaught errors, render
+errors (`ErrorBoundary.tsx`) and failed queries of the SPA to GlitchTip,
+through Sentry's browser SDK, which GlitchTip speaks. `cleanEvent` keeps out
+what the privacy policy does not name: sending more means changing
+`Privacy.tsx` first. Errors a component catches itself are reported only where
+it calls `reportError`, as saving an answer does; Edge Functions and the
+backend do not report yet. It is configured in Netlify, for the production
+context only: `VITE_GLITCHTIP_DSN` (without it nothing is sent), and for
+readable stack traces `SENTRY_URL`, `SENTRY_ORG`, `SENTRY_PROJECT` and the
+secret `SENTRY_AUTH_TOKEN` (without it no source maps are uploaded).
 
 **Payments.** `create-checkout` (monthly, semester), `create-lifetime-checkout`
 and `create-ai-credits-checkout` open Stripe Checkout; `customer-portal` opens
