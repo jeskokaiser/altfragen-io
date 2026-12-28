@@ -6,6 +6,7 @@
 | `seed.sql`               | Artificial accounts, questions and answers, for a local database or the test project.      |
 | `cron.sql`               | The live pg_cron jobs. Not a migration: they call the live system. Never run it elsewhere. |
 | `schema-fingerprint.sql` | Read-only query that shows whether two databases have the same schema.                     |
+| `compare-answers.sql`    | Read-only query that shows whether the old and the new answer tables agree.                |
 | `functions/`             | Edge Functions (Deno). They deploy one by one, see `docs/architecture.md`.                 |
 | `config.toml`            | `verify_jwt` per function, and the Postgres version for a local database.                  |
 
@@ -104,7 +105,9 @@ the version of the last one and is therefore already "applied" there.
 
 Cron jobs are the exception. Apply them the same way, but record them in
 `cron.sql` only: a file in `migrations/` that calls `cron.schedule()` would make
-every other database built from here call the live system.
+every other database built from here call the live system. `copy_old_answers` may
+do it: its job stays inside the database, removes itself when it is done, and is
+not scheduled where there is nothing to copy.
 
 ## Check for drift
 

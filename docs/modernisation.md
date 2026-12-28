@@ -262,12 +262,13 @@ had the same count and the same hash. The baseline records what is there, dead
 parts included: the exam reconstruction's functions, for one, name tables that
 no longer exist.
 
-**Answers move to one table, steps 1 and 2 of 4.** `answer_attempts`
+**Answers move to one table, steps 1 to 3 of 4.** `answer_attempts`
 will replace `user_progress` and `session_question_progress`, and
 `question_difficulty_ratings` the rating that sits in `user_progress` today
 (migration `create_answer_attempts`). Since 2026-12-28 triggers mirror what the
-old path writes into them (migration `mirror_answers`); older rows are not copied
-yet. Nothing reads them, and no API role may write. One row is one answer; its id
+old path writes into them (migration `mirror_answers`), and the older rows have
+been copied (migration `copy_old_answers`). Nothing reads them yet, and no API
+role may write. One row is one answer; its id
 comes from the client, so an answer sent twice after a network error is stored
 once. `is_correct` is the outcome as `recordAttempt` works it out — a second
 answer does not count — and cannot be recomputed from the letter.
@@ -275,7 +276,7 @@ answer does not count — and cannot be recomputed from the letter.
 attempts: sum it, do not count rows. The schema `api` is where the functions go that the browser will call instead of
 tables; it is empty and not exposed yet.
 
-How an old row maps, in the trigger as in the copy to come:
+How an old row maps, in the trigger as in the copy:
 
 - One attempt becomes one row with the old id, `created_at`, the **last** answer
   and the result. Not the initial answer: some old rows have none.
@@ -309,19 +310,38 @@ The mirror, the triggers `mirror_answer` on the two old tables:
 - A lock on the new tables or on `profiles` now holds up answers. Change those
   tables with a short `lock_timeout` and build indexes `concurrently`.
 
-Next: copy the old rows, compare, then switch. What the later steps have to
-respect:
+The copy, a pg_cron job that has removed itself:
 
-- **Copy.** It calls `store_legacy_answer()`, which holds the mapping, with
-  `p_overwrite` false, so what the mirror has written stays. Keep each batch well
-  under a second, because the mirror waits no longer for a row the copy has just
-  written; 2,000 rows took 0.16 s locally. Ratings are copied separately, with
-  `on conflict do nothing`. Rows of accounts without a profile and rows with
-  attempts but no answer are left out without a word: count them before, and look
-  for values the new tables refuse. With several attempts, the time of the last
-  answer in `user_progress` may really be that of a rating.
-- **Compare.** In both directions, contents included: an old row deleted through
-  the API leaves its copy behind.
+- It read both old tables in the order of user and question, about 1,000 rows
+  every two seconds, each batch in a transaction of its own that gives way before
+  the mirror would. What the mirror had written stayed (`p_overwrite` false).
+- `backup.answer_copy_progress` says how far it came and how many rows belong to
+  accounts without a profile. Those are left out, by the owner's decision.
+- With several attempts, the time of the last answer in `user_progress` may really
+  be that of a rating.
+- After 20 failures in a row it pauses itself without an alarm; `last_error` says
+  why. It goes on where it stopped after `cron.alter_job(jobid, active := true)`.
+- To run it again once it has finished, replace the row in that table by a fresh
+  one (`insert ... default values`) and run the last statement of the migration.
+
+`supabase/compare-answers.sql` compares old and new in both directions, contents
+included. Right after the copy it found no difference at all. These have to be zero, or a repair is due: `missing`, `id_taken`,
+`outcome_differs`, `ratings_missing`, `ratings_differ` and `without_answer` (old
+rows with attempts but no answer, which the mapping skips without a word). These
+may be above zero, but have to be explained:
+
+- `extra`, `ratings_extra`: the old row was deleted through the API, or the rating
+  taken back.
+- `first_differs`: the first answer is not the one the old row still names. Where
+  the old row names none, as in all of `user_progress`, nothing is counted.
+- `time_differs`: something other than an answer, usually a rating, moved the old
+  `updated_at`.
+
+Next: the functions in `api`, then switch. What they have to respect:
+
+- **Compare again** right before the switch. An account that gets a profile only
+  now is missing its older answers, and an answer the mirror gave up on is out of
+  date.
 - **Repair.** The same function with `p_overwrite` true, but only for rows whose
   answer, result or number of attempts differs. On a row that is right it would
   replace the time of the answer by that of a later rating. Ratings need their own
