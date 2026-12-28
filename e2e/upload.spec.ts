@@ -1,0 +1,215 @@
+import { expect, test, type Page } from '@playwright/test';
+import { fakeFunction, login, USER, type Tables } from './fakeSupabase';
+
+const seed = (): Tables => ({
+  profiles: [{ id: USER.id, university_id: 'u1', is_email_verified: true, username: 'e2e' }],
+  universities: [{ id: 'u1', name: 'Testuni', email_domain: 'example.com' }],
+  subscribers: [],
+  questions: [],
+});
+
+/** Log in and wait for the university: its arrival rebuilds the upload area. */
+const openUpload = async (page: Page, tables: Tables) => {
+  await login(page, tables);
+  await expect(page.getByText(/Universität Testuni/)).toBeVisible();
+};
+
+const upload = (page: Page, tab: string) =>
+  page.getByRole('tabpanel', { name: tab }).locator('input[type=file]');
+
+test('a CSV upload saves its questions and skips incomplete rows', async ({ page }) => {
+  const tables = seed();
+  await openUpload(page, tables);
+
+  await upload(page, 'CSV-Datei').setInputFiles({
+    name: 'anatomie.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      [
+        'Frage,A,B,C,D,E,Fach,Antwort,Kommentar,Jahr,Semester',
+        '"Welcher Knochen, genau?",Femur,Tibia,Fibula,Talus,Patella,Anatomie,B,Merken,2024,WS',
+        'Ohne Lösung?,Eins,Zwei,Drei,Vier,Fünf,Anatomie,,,2024,WS',
+        'Zweite Frage?,Eins,Zwei,Drei,Vier,Fünf,Anatomie,E,,,',
+      ].join('\n'),
+    ),
+  });
+
+  await expect(page.getByText('2 Fragen aus "anatomie.csv" geladen')).toBeVisible();
+  expect(tables.questions).toMatchObject([
+    {
+      user_id: USER.id,
+      question: 'Welcher Knochen, genau?',
+      option_a: 'Femur',
+      option_e: 'Patella',
+      correct_answer: 'B',
+      subject: 'Anatomie',
+      comment: 'Merken',
+      exam_year: '2024',
+      exam_semester: 'WS',
+      filename: 'anatomie.csv',
+      visibility: 'private',
+      university_id: null,
+    },
+    { question: 'Zweite Frage?', correct_answer: 'E', exam_year: null, exam_semester: null },
+  ]);
+});
+
+test('a CSV without the required columns saves nothing', async ({ page }) => {
+  const tables = seed();
+  await openUpload(page, tables);
+
+  await upload(page, 'CSV-Datei').setInputFiles({
+    name: 'falsch.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Frage,A,B\nWas?,Eins,Zwei'),
+  });
+
+  await expect(page.getByRole('alert').getByText(/^Fehlende Spalten: C, D, E/)).toBeVisible();
+  expect(tables.questions).toEqual([]);
+});
+
+const taskId = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+
+/**
+ * Plays `process-pdf`, `check-pdf-status` and the parser behind them. A task is
+ * still running at its first status check; at the second it has written its
+ * question, or failed when the file's name says so.
+ */
+const fakeParser = async (page: Page, tables: Tables) => {
+  const uploads: Record<string, string>[] = [];
+  const checks: string[] = [];
+  await fakeFunction(page, 'process-pdf', (request) => {
+    const body = request.postDataBuffer()?.toString('latin1') ?? '';
+    const fields = Object.fromEntries(
+      [...body.matchAll(/name="(\w+)"\r\n\r\n(.*?)\r\n--/g)].map(([, name, value]) => [
+        name,
+        value,
+      ]),
+    );
+    uploads.push({ ...fields, filename: body.match(/filename="(.*?)"/)?.[1] ?? '' });
+    return { status: 202, json: { success: true, task_id: taskId(uploads.length) } };
+  });
+  await fakeFunction(page, 'check-pdf-status', (request) => {
+    const task = new URL(request.url()).searchParams.get('task_id') ?? '';
+    checks.push(task);
+    if (checks.filter((check) => check === task).length === 1) {
+      return { json: { success: true, status: 'processing' } };
+    }
+    const file = uploads[Number(task.slice(-1)) - 1];
+    if (file.filename.startsWith('kaputt')) {
+      return { status: 400, json: { success: false, status: 'failed', error: 'Datei defekt' } };
+    }
+    tables.questions.push({
+      id: `q-${task}`,
+      question: `Frage aus ${file.filename}`,
+      option_a: 'Alpha',
+      option_b: 'Beta',
+      option_c: 'Gamma',
+      option_d: 'Delta',
+      option_e: 'Epsilon',
+      correct_answer: 'A',
+      subject: 'Anatomie',
+      difficulty: 3,
+      comment: '',
+      filename: file.filename,
+      user_id: USER.id,
+      visibility: file.visibility,
+      university_id: file.visibility === 'university' ? 'u1' : null,
+      exam_name: file.examName,
+      exam_year: file.examYear,
+      exam_semester: file.examSemester,
+      created_at: '2026-01-01T00:00:00Z',
+    });
+    return { json: { success: true, status: 'completed', data: {} } };
+  });
+  return { uploads, checks };
+};
+
+/**
+ * Lets the page's ten seconds between two checks pass. In small steps, because
+ * the page may start the wait only after the first check has been counted, and
+ * in one big step a message would be gone again.
+ */
+const passWait = (page: Page, checks: string[], task: string) =>
+  expect(async () => {
+    await page.clock.runFor(2_000);
+    expect(checks.filter((check) => check === task)).toHaveLength(2);
+  }).toPass({ intervals: [50] });
+
+const PDF = 'application/pdf';
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const file = (name: string, mimeType: string) => ({ name, mimeType, buffer: Buffer.from('test') });
+
+test('documents are parsed, reviewed and saved for the own university', async ({ page }) => {
+  const tables = seed();
+  await page.clock.install();
+  await openUpload(page, tables);
+  const { uploads, checks } = await fakeParser(page, tables);
+
+  await page.getByRole('tab', { name: 'Batch Dokumente' }).click();
+  const panel = page.getByRole('tabpanel', { name: 'Batch Dokumente' });
+  await panel.getByRole('combobox').click();
+  await page.getByRole('option', { name: /^Universität/ }).click();
+  await upload(page, 'Batch Dokumente').setInputFiles([
+    file('Anatomie_WS21.pdf', PDF),
+    file('Anatomie_SS2024.docx', DOCX),
+  ]);
+  // Semester and year come from the file names, the exam's name does not.
+  const start = panel.getByRole('button', { name: 'Alle Dokumente verarbeiten' });
+  await expect(start).toBeDisabled();
+  await panel.getByPlaceholder('z.B. Anatomie Klausur').first().fill('Anatomie');
+  await panel.getByRole('button', { name: 'Auf alle anwenden' }).click();
+  await start.click();
+
+  // The page asks again every ten seconds.
+  await passWait(page, checks, taskId(1));
+  await passWait(page, checks, taskId(2));
+  await expect(page.getByText('Überprüfe extrahierte Fragen')).toBeVisible();
+  expect(checks).toEqual([taskId(1), taskId(1), taskId(2), taskId(2)]);
+  const common = { visibility: 'university', examName: 'Anatomie', userId: USER.id };
+  expect(uploads).toEqual([
+    { ...common, filename: 'Anatomie_WS21.pdf', examSemester: 'WS', examYear: '2021' },
+    { ...common, filename: 'Anatomie_SS2024.docx', examSemester: 'SS', examYear: '2024' },
+  ]);
+
+  await expect(page.getByLabel('Frage', { exact: true })).toHaveValue(
+    'Frage aus Anatomie_WS21.pdf',
+  );
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await page.getByLabel('Frage', { exact: true }).fill('Korrigierte Frage?');
+  await page.getByRole('radio', { name: 'C', exact: true }).click();
+  await page.getByRole('button', { name: 'Alle speichern' }).click();
+  await page.clock.runFor(1_000);
+
+  await expect(page.getByText('2 Fragen erfolgreich aktualisiert')).toBeVisible();
+  const shared = { visibility: 'university', university_id: 'u1', exam_name: 'Anatomie' };
+  expect(tables.questions).toMatchObject([
+    { ...shared, question: 'Frage aus Anatomie_WS21.pdf', correct_answer: 'A', exam_year: '2021' },
+    { ...shared, question: 'Korrigierte Frage?', correct_answer: 'C', exam_year: '2024' },
+  ]);
+});
+
+test('a document that fails does not stop the next one', async ({ page }) => {
+  const tables = seed();
+  await page.clock.install();
+  await openUpload(page, tables);
+  const { checks } = await fakeParser(page, tables);
+
+  await page.getByRole('tab', { name: 'Batch Dokumente' }).click();
+  const panel = page.getByRole('tabpanel', { name: 'Batch Dokumente' });
+  await upload(page, 'Batch Dokumente').setInputFiles([
+    file('kaputt_WS21.pdf', PDF),
+    file('heil_WS21.pdf', PDF),
+  ]);
+  await panel.getByPlaceholder('z.B. Anatomie Klausur').first().fill('Anatomie');
+  await panel.getByRole('button', { name: 'Auf alle anwenden' }).click();
+  await panel.getByRole('button', { name: 'Alle Dokumente verarbeiten' }).click();
+
+  await passWait(page, checks, taskId(1));
+  await expect(page.getByText('Fehler bei kaputt_WS21.pdf')).toBeVisible();
+  await passWait(page, checks, taskId(2));
+
+  await expect(page.getByText('Überprüfe extrahierte Fragen')).toBeVisible();
+  await expect(page.getByLabel('Frage', { exact: true })).toHaveValue('Frage aus heil_WS21.pdf');
+  expect(tables.questions).toHaveLength(1);
+});

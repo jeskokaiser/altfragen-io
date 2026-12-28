@@ -1,6 +1,6 @@
 import { truncate, writeFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { fakeSupabase, PASSWORD, USER, type Tables } from './fakeSupabase';
+import { login, USER, type Tables } from './fakeSupabase';
 
 const FILE = 'klausur.pdf';
 
@@ -29,13 +29,7 @@ const seed = (): Tables => ({
 });
 
 async function openOcrUpload(page: Page) {
-  await page.addInitScript((id) => localStorage.setItem(`hasSeenTutorial_${id}`, 'true'), USER.id);
-
-  await page.goto('/auth');
-  await page.getByLabel('E-Mail').fill(USER.email);
-  await page.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
-  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
-  await expect(page).toHaveURL('/dashboard');
+  await login(page, seed());
 
   await page.getByRole('tab', { name: 'OCR Upload' }).click();
   return page.getByRole('tabpanel', { name: 'OCR Upload' }).locator('input[type=file]');
@@ -48,7 +42,7 @@ for (const { skipped, shown } of [
   { skipped: undefined, shown: null }, // a backend from before the field existed
 ]) {
   test(`OCR upload with ${skipped} skipped questions`, async ({ page }) => {
-    await fakeSupabase(page, seed());
+    const input = await openOcrUpload(page);
     await page.route('https://api.altfragen.io/ocr-service/process', (route) =>
       route.request().method() === 'OPTIONS'
         ? route.fulfill({
@@ -63,7 +57,6 @@ for (const { skipped, shown } of [
             headers: { 'access-control-allow-origin': '*' },
           }),
     );
-    const input = await openOcrUpload(page);
     await input.setInputFiles({
       name: FILE,
       mimeType: 'application/pdf',
@@ -89,7 +82,6 @@ for (const { name, bytes, accepted } of [
     await writeFile(path, '');
     await truncate(path, bytes);
 
-    await fakeSupabase(page, seed());
     const input = await openOcrUpload(page);
     await input.setInputFiles(path);
 

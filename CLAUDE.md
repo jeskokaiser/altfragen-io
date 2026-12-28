@@ -228,13 +228,14 @@ and `broadcast_logs` tables.
   statistics pages, the exam cohort comparison, the AI credit reads, and the
   dashboard's question list -- those through the
   Supabase double in
-  `src/test/supabaseDouble.ts`. One browser test (`e2e/training.spec.ts`) goes
-  from login through a session to its analytics page and checks what
-  `recordAttempt` writes; it runs against `e2e/fakeSupabase.ts`, which has no
-  RLS and never reaches live data. The rest of React and Stripe itself are
-  uncovered. Say what a change was actually verified against rather
-  than assuming a green run means correct -- "How a slice is verified" in
-  `docs/modernisation.md` lists the checks the migration slices have used.
+  `src/test/supabaseDouble.ts`. Browser tests in `e2e/` cover login, a training
+  session up to its analytics page and what `recordAttempt` writes, continuing a
+  session, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
+  which has no RLS, fakes Edge Functions and Stripe, and never reaches live
+  data. The rest of React and Stripe itself are uncovered. Say what a change was
+  actually verified against rather than assuming a green run means correct --
+  "How a slice is verified" in `docs/modernisation.md` lists the checks the
+  migration slices have used.
 - **Some files are very large**: `ExamCohortComparisonSection.tsx` (~1200
   lines), `QuestionDisplayWithAI.tsx` (~1100), `admin/CampaignManagement.tsx`
   (~890), `pages/Auth.tsx` (~880), `pages/ExamAnalytics.tsx` (~660).

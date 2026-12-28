@@ -779,11 +779,24 @@ lines together) that each do the same thing their own way. Safer now that CI
 exists, but still its own change rather than part of a feature.
 
 **More tests.** The harness exists and the riskiest logic is covered (see
-Done). `e2e/training.spec.ts` covers login → training session → answer in a
-browser, including what `recordAttempt` writes for a wrong-then-right and a
-right-at-once answer. Its Supabase is faked (`e2e/fakeSupabase.ts`), so RLS and
-the schema are not covered by it. Still uncovered: the "Lösung anzeigen" branch
-of `recordAttempt`, one-off runs, and the webhook's persistence half — the
+Done). The browser specs in `e2e/` are the yardstick for the rebuild: they were
+green against the version live on 2026-12-28 (but for the OCR file limit, which
+was not live yet) and must stay green while the parts behind them are replaced.
+
+- `training.spec.ts`: login → training session → answer, including what
+  `recordAttempt` writes for a wrong-then-right and a right-at-once answer;
+  continuing after a reload, after "Unterbrechen" and from another device.
+- `upload.spec.ts` and `ocr-upload.spec.ts`: CSV, batch documents with polling
+  and review, OCR. The single-PDF upload (`PDFUpload.tsx`) has no tab that leads
+  to it, so it has no spec.
+- `checkout.spec.ts`: both plans, the lifetime offer, the customer portal, and
+  coming back before the webhook has arrived.
+
+Their Supabase, Edge Functions, parser and Stripe are faked
+(`e2e/fakeSupabase.ts`), so RLS, the schema and the functions themselves are not
+covered by them. Next is a run against the test project with its three accounts,
+which checks the access rules as well. Still uncovered: the "Lösung anzeigen"
+branch of `recordAttempt`, one-off runs, and the webhook's persistence half — the
 entitlement decisions are tested, what they get written into is not.
 
 **A real logger.** 244 `console.*` calls; some log e-mail addresses and user
@@ -843,7 +856,7 @@ applied — keep that bar.
   deployed version. Commit the SQL as a file in `supabase/migrations/`
   (`supabase/README.md`). A frontend that calls a new function must not reach
   `main` before the function exists: the merge deploys it.
-- **Say what was not covered.** The browser tests in `e2e/` cover one path; any
-  other change to a component, hook or context is verified by reading it unless
-  it adds a spec there. Write that in the
-  PR rather than let a green run imply more.
+- **Say what was not covered.** The browser tests in `e2e/` cover the paths
+  listed under "More tests"; any other change to a component, hook or context is
+  verified by reading it unless it adds a spec there. Write that in the PR rather
+  than let a green run imply more.
