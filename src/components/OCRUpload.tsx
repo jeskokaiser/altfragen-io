@@ -38,6 +38,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { showToast } from '@/utils/toast';
+import { readIntoMemory } from '@/utils/readIntoMemory';
 import { supabase } from '@/integrations/supabase/client';
 import { fetchQuestionsByFilename } from '@/services/DatabaseService';
 import { findUpcomingExamByExamName } from '@/services/UpcomingExamService';
@@ -157,7 +158,7 @@ const OCRUpload: React.FC<OCRUploadProps> = ({
 
     try {
       const formData = new FormData();
-      formData.append('file', selectedFile);
+      formData.append('file', await readIntoMemory(selectedFile));
       formData.append('userId', user.id);
       formData.append('visibility', visibility);
 

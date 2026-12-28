@@ -34,16 +34,15 @@ self.addEventListener('activate', (event) => {
 
 // Fetch event - Network first, falling back to cache
 self.addEventListener('fetch', (event) => {
-  // Only cache GET requests and same-origin requests
+  // Leave everything but the app's own files to the browser: nothing else is
+  // cached, and passing it on from here only hides the browser's own error.
   const request = event.request;
-  const isGetRequest = request.method === 'GET';
-  const isSameOrigin = request.url.startsWith(self.location.origin);
-  
+  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+
   event.respondWith(
     fetch(request)
       .then((response) => {
-        // Only cache successful GET responses from same-origin
-        if (isGetRequest && isSameOrigin && response.status === 200) {
+        if (response.status === 200) {
           // Clone the response
           const responseClone = response.clone();
           
@@ -57,14 +56,7 @@ self.addEventListener('fetch', (event) => {
         
         return response;
       })
-      .catch(() => {
-        // If fetch fails and it's a GET request, try to get from cache
-        if (isGetRequest) {
-          return caches.match(request);
-        }
-        // For non-GET requests, just fail
-        throw new Error('Network request failed');
-      })
+      .catch(() => caches.match(request))
   );
 });
 

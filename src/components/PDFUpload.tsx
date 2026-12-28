@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { showToast } from '@/utils/toast';
+import { readIntoMemory } from '@/utils/readIntoMemory';
 import { Popover, PopoverContent, PopoverAnchor } from '@/components/ui/popover';
 import {
   Command,
@@ -344,7 +345,7 @@ const PDFUpload: React.FC<PDFUploadProps> = ({
 
     try {
       const formData = new FormData();
-      formData.append('pdf', selectedFile);
+      formData.append('pdf', await readIntoMemory(selectedFile));
 
       formData.append('examName', formValues.examName);
       if (formValues.examYear) formData.append('examYear', formValues.examYear);

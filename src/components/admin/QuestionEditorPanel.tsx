@@ -19,6 +19,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import QuestionImage from '@/components/questions/QuestionImage';
+import { readIntoMemory } from '@/utils/readIntoMemory';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -191,7 +192,7 @@ const QuestionEditorPanel: React.FC = () => {
       // Upload to Supabase Storage
       const { error: uploadError } = await supabase.storage
         .from('exam-images')
-        .upload(fileName, file, {
+        .upload(fileName, await readIntoMemory(file), {
           contentType: file.type,
           upsert: true,
         });
