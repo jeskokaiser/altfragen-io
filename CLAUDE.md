@@ -241,6 +241,9 @@ and `broadcast_logs` tables.
   Splitting them is welcome as its own change, not smuggled into a feature.
 - **`console.*` is used for logging throughout** (244 calls). Don't add more;
   a real logger is a pending cleanup.
+- **Safari can upload a picked file as an empty body** (26.5 and later, WebKit
+  bug 319985). Pass every file through `readIntoMemory`
+  (`src/utils/readIntoMemory.ts`) before sending it.
 - **Edge Functions are Deno**, not Node -- different globals, URL imports, and
   they deploy separately from the frontend.
 

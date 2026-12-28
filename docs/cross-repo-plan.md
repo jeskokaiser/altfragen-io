@@ -54,7 +54,7 @@ repositories without breaking the line between them. Written 2026-10-04.
 
    An agent reports what it checked, not just a green build.
 
-## The contract (v1)
+## The contract (v2)
 
 **C1. Uploads carry the user's token**
 
@@ -92,6 +92,8 @@ Applies to the parser and OCR, the Edge Functions `process-pdf` and
   origins:
   - `https://altfragen.io`, `https://www.altfragen.io`;
   - `https://deploy-preview-*--altfragen-io.netlify.app`;
+  - `https://next--altfragen-io.netlify.app`, the preview of the `next` branch
+    (added in v2);
   - `http://localhost:8080`.
 
 **C2. Service-to-service calls carry `AI_COMMENTARY_BACKEND_TOKEN`**

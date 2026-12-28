@@ -12,6 +12,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { fetchQuestionsByFilename, updateQuestion } from '@/services/DatabaseService';
 import { showToast } from '@/utils/toast';
+import { readIntoMemory } from '@/utils/readIntoMemory';
 import { Question } from '@/types/Question';
 import { FileUp, Lock, GraduationCap, Globe } from 'lucide-react';
 import { BatchPDFFile, BatchPDFUploadProps } from './batch-upload/types';
@@ -247,7 +248,7 @@ const BatchPDFUpload: React.FC<BatchPDFUploadProps> = ({
         try {
           // Create FormData for the file upload
           const formData = new FormData();
-          formData.append('file', fileData.file);
+          formData.append('file', await readIntoMemory(fileData.file));
           formData.append('visibility', visibility);
           formData.append('examName', fileData.examName);
           formData.append('examYear', fileData.year);
