@@ -86,6 +86,14 @@ export const as = async (account: Account): Promise<Client> => {
 export const cleanUp = async (mark: string) => {
   for (const account of NAMES) {
     const db = await as(account);
+    // Only a private question can be deleted by its owner.
+    const { error: notPrivate } = await db
+      .from('questions')
+      .update({ visibility: 'private', university_id: null })
+      .like('filename', `${mark}%`)
+      .eq('user_id', ACCOUNTS[account].id)
+      .neq('visibility', 'private');
+    if (notPrivate) throw notPrivate;
     for (const { error } of await Promise.all([
       db.from('training_sessions').delete().like('title', `${mark}%`),
       db.from('questions').delete().like('filename', `${mark}%`),

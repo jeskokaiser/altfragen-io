@@ -167,7 +167,11 @@ enforces the rule: they share only with the university in their own profile or p
 with a university and a confirmed email there. The insert policy on `questions`
 checks new rows, the trigger `guard_question_ownership` checks changes -- edit
 the two together. The trigger also refuses anyone but the owner, and nobody
-changes a question's owner through the API.
+changes a question's owner through the API. The delete policy lets an owner
+delete a question only while it is private. One shared with a university is for
+an admin of that university to delete, a public one for nobody. It looks at the
+visibility of that moment only, so whoever changes who may switch `visibility`
+has to think of deleting too.
 
 **Question images** live in the private bucket `exam-images`. Its read policy
 asks `questions` through `image_key`, so a change to the read policy of
