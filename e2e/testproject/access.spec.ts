@@ -41,6 +41,8 @@ const numbers = (rows: { id: string | null }[]) =>
     .filter((n) => n !== null)
     .sort((a, b) => a - b);
 
+const NOBODY = '00000000-0000-4000-b000-000000000000';
+
 const newQuestion = (owner: string) => ({
   user_id: owner,
   question: 'Neue Frage?',
@@ -55,7 +57,7 @@ const newQuestion = (owner: string) => ({
   filename: `${MARK}.csv`,
 });
 
-test('without a login only the universities are readable', async () => {
+test('without a login no personal data is readable', async () => {
   for (const table of [
     'questions',
     'profiles',
@@ -69,6 +71,7 @@ test('without a login only the universities are readable', async () => {
     'upcoming_exams',
     'upcoming_exam_questions',
     'user_ignored_questions',
+    'user_preferences',
   ] as const) {
     expect(await read(anonymous.from(table).select('*').limit(5)), table).toEqual([]);
   }
@@ -258,6 +261,31 @@ test('members edit shared questions, but do not take, hide or delete them', asyn
   ]);
 });
 
+test('a public question is readable for everybody, but only its owner changes it', async () => {
+  // Question 181 is Anna's. Cleo reads it, so only the rules for writing stop her.
+  const cleo = await as('cleo');
+  const question = () => cleo.from('questions');
+  const id = questionId(181);
+  expect(await read(question().select('id').eq('id', id))).toHaveLength(1);
+  expect(await read(question().update({ difficulty: 2 }).eq('id', id).select('id'))).toEqual([]);
+  expect(await read(question().delete().eq('id', id).select('id'))).toEqual([]);
+});
+
+test('a question only takes an image its editor can read', async () => {
+  const ben = await as('ben');
+  const question = { ...newQuestion(ACCOUNTS.ben.id), visibility: 'private' };
+  const withImage = (image_key: string) =>
+    ben
+      .from('questions')
+      .insert({ ...question, image_key })
+      .select('id');
+  await expectRefused(withImage('testbild-anna.png'));
+  const [{ id }] = await read(withImage('testbild-uni-a.png'));
+  await expectRefused(
+    ben.from('questions').update({ image_key: 'testbild-anna.png' }).eq('id', id).select('id'),
+  );
+});
+
 test('nobody writes answers or sessions for somebody else', async () => {
   const ben = await as('ben');
   const anna = ACCOUNTS.anna.id;
@@ -280,6 +308,8 @@ test('nobody writes answers or sessions for somebody else', async () => {
       question_id: questionId(11),
     }),
   );
+  // Ben cannot read these rows, and the API finds a row to change only by
+  // reading it. So this shows the result, not that the write rules hold alone.
   for (const table of ['user_progress', 'session_question_progress'] as const) {
     expect(
       await read(ben.from(table).update({ is_correct: true }).eq('user_id', anna).select('id')),
@@ -325,5 +355,6 @@ test('settings, jobs and credits are out of reach', async () => {
     }),
   );
   await expectRefused(ben.rpc('is_premium_user', { p_user_id: ACCOUNTS.anna.id }));
-  await expectRefused(ben.rpc('delete_user_account', { p_user_id: me }));
+  // Nobody's id: were this allowed, it would really delete the account.
+  await expectRefused(ben.rpc('delete_user_account', { p_user_id: NOBODY }));
 });

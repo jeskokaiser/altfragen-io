@@ -26,7 +26,7 @@ artificial ones from `seed.sql`.
 
 `seed.sql` creates two universities, three accounts, 300 questions and their
 answers, sessions, comments and AI commentary. It refuses to run on a database
-that already has users, questions or universities. Its header says who the
+that already has users, questions, universities or files. Its header says who the
 accounts are and who must not see what.
 
 The accounts have no password, because this repository is public. To log in as
@@ -41,7 +41,10 @@ where email in ('anna@uni-a.test', 'ben@uni-a.test', 'cleo@uni-b.test');
 
 The **test project** is a separate Supabase project with the same schema and
 these rows. To bring it up to date, apply the new files from `migrations/` and
-compare fingerprints. Never copy live rows, files, accounts or cron jobs into it.
+compare fingerprints. Fingerprints do not cover rows: when `seed.sql` has
+changed, make sure the address is the test project's, empty it (accounts, the
+tables in `public`, files) and run the file again. Never copy live rows, files,
+accounts or cron jobs into it.
 
 ## Browser tests against the test project
 
@@ -65,11 +68,14 @@ because they need a password:
 
    ```sql
    update auth.users set encrypted_password = null where email like '%.test';
-   delete from auth.sessions;
+   delete from auth.sessions
+   where user_id in (select id from auth.users where email like '%.test');
    ```
 
-The tests refuse the live project's address, and a build that contains it does not
-start. They remove what they add; only a few `updated_at` times of the seed move.
+The tests refuse the live project's address, and a build that contains it does
+not start. They remove what they add, with two exceptions: a few `updated_at`
+times of the seed move, and an account's first login creates its row in
+`user_preferences`.
 Behind an HTTPS proxy Node also needs `NODE_USE_ENV_PROXY=1`.
 
 `access.spec.ts` names the seed's questions by number. Whoever changes `seed.sql`
@@ -77,8 +83,9 @@ or an access rule updates it in the same commit.
 
 ## Change the schema
 
-1. Try the change and apply it to the live database as `CLAUDE.md` and "How a
-   slice is verified" in `docs/modernisation.md` describe.
+1. Apply the change to the test project and run the browser tests there (see
+   above). Then try it on the live database and apply it as `CLAUDE.md` and "How
+   a slice is verified" in `docs/modernisation.md` describe.
 2. Commit the exact SQL that was applied as `migrations/<version>_<name>.sql`.
    The version is the one `list_migrations` shows after applying, so the file
    and the live history name the same migration.
