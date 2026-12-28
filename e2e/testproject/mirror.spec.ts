@@ -57,7 +57,9 @@ const attempts = async (question_id: string) => {
   return ok(
     db
       .from('answer_attempts')
-      .select('answer, is_correct, attempts_count, solution_viewed, session_id, source')
+      .select(
+        'answer, is_correct, attempts_count, solution_viewed, session_id, source, answered_at',
+      )
       .eq('question_id', question_id)
       .order('answered_at'),
   );
@@ -88,9 +90,10 @@ test('answers in a session reach the new table, each attempt as its own', async 
       .select('id')
       .single(),
   );
-  const progress = db.from('session_question_progress');
+  // A new builder per call: a used one keeps its filters.
+  const progress = () => db.from('session_question_progress');
   const { id } = await ok(
-    progress
+    progress()
       .insert({
         session_id,
         user_id,
@@ -111,11 +114,11 @@ test('answers in a session reach the new table, each attempt as its own', async 
     attempts_count: 1,
     solution_viewed: false,
   };
-  expect(await attempts(question_id)).toEqual([first]);
+  expect(await attempts(question_id)).toMatchObject([first]);
 
   const update = (last_answer: string, attempts_count: number) =>
     ok(
-      progress
+      progress()
         .update({
           last_answer,
           attempts_count,
@@ -127,10 +130,10 @@ test('answers in a session reach the new table, each attempt as its own', async 
     );
   await update('B', 2);
   const second = { ...first, answer: 'B', is_correct: false };
-  expect(await attempts(question_id)).toEqual([first, second]);
+  expect(await attempts(question_id)).toMatchObject([first, second]);
   await update('solution_viewed', 3);
   const later = { ...second, answer: null, attempts_count: 2, solution_viewed: true };
-  expect(await attempts(question_id)).toEqual([first, later]);
+  expect(await attempts(question_id)).toMatchObject([first, later]);
 
   await ok(db.from('training_sessions').delete().eq('id', session_id).select('id'));
   expect(await attempts(question_id)).toEqual([]);
@@ -139,9 +142,9 @@ test('answers in a session reach the new table, each attempt as its own', async 
 test('a rating is not an answer, before one or after one', async () => {
   const db = await as('anna');
   const question_id = await addQuestion();
-  const progress = db.from('user_progress');
+  const progress = () => db.from('user_progress');
   await ok(
-    progress
+    progress()
       .insert({ user_id, question_id, user_difficulty: 4, attempts_count: 0 })
       .select('id')
       .single(),
@@ -151,17 +154,22 @@ test('a rating is not an answer, before one or after one', async () => {
 
   const update = (row: { user_difficulty: number } | { user_answer: string }) =>
     ok(
-      progress
+      progress()
         .update('user_answer' in row ? { ...row, attempts_count: 2, is_correct: true } : row)
         .eq('question_id', question_id)
         .select('id'),
     );
   await update({ user_answer: 'A' });
   const answered = await attempts(question_id);
-  expect(answered.at(-1)).toMatchObject({ answer: 'A', is_correct: true, attempts_count: 1 });
+  // The old path counts the rating as a first attempt, and the mirror follows it.
+  expect(answered).toMatchObject([
+    { answer: null, is_correct: null, attempts_count: 1 },
+    { answer: 'A', is_correct: true, attempts_count: 1 },
+  ]);
 
   await update({ user_difficulty: 2 });
   expect(await ratings(question_id)).toEqual([{ user_id, difficulty: 2 }]);
+  // Not even the time of the answer has moved.
   expect(await attempts(question_id)).toEqual(answered);
 });
 

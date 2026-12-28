@@ -192,8 +192,8 @@ records into `user_progress`, a session into `session_question_progress`. Readin
 a user's progress therefore means merging both, which is what
 `UserProgressService` is for -- including the choice of which row wins when a
 question has both (`ProgressPreference`, see `docs/modernisation.md`).
-`answer_attempts` and `question_difficulty_ratings` will replace the two. A
-trigger mirrors new answers into them, older ones are still missing: do not read
+`answer_attempts` and `question_difficulty_ratings` will replace the two.
+Triggers mirror new answers into them, older ones are still missing: do not read
 or write them yet, see "Answers move to one table" in `docs/modernisation.md`.
 
 **AI commentary** is a batch pipeline, not a request/response call: questions
