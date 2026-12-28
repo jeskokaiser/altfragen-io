@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakeSupabase, PASSWORD, USER, type Tables } from './fakeSupabase';
+import { fakeSupabase, login, USER, type Tables } from './fakeSupabase';
 
 const now = '2026-01-01T00:00:00Z';
 
@@ -40,17 +40,19 @@ const seed = (): Tables => ({
   session_question_progress: [],
 });
 
+const seedThree = () => {
+  const tables = seed();
+  tables.questions.push(question('q3', 'Dritte Frage?', 'B'));
+  Object.assign(tables.training_sessions[0], {
+    question_ids: ['q1', 'q2', 'q3'],
+    total_questions: 3,
+  });
+  return tables;
+};
+
 /** Log in and continue the seeded session at its first question. */
 const openSession = async (page: Page, tables: Tables) => {
-  await fakeSupabase(page, tables);
-  // The first visit redirects to the tutorial; this user has seen it.
-  await page.addInitScript((id) => localStorage.setItem(`hasSeenTutorial_${id}`, 'true'), USER.id);
-
-  await page.goto('/auth');
-  await page.getByLabel('E-Mail').fill(USER.email);
-  await page.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
-  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
-  await expect(page).toHaveURL('/dashboard');
+  await login(page, tables);
 
   await page.goto('/training/sessions');
   await page.getByRole('button', { name: 'Fortsetzen' }).click();
@@ -184,12 +186,7 @@ test('ignoring questions quickly never jumps back or skips one', async ({ page }
 });
 
 test('a step loads neither the session nor its questions again', async ({ page }) => {
-  const tables = seed();
-  tables.questions.push(question('q3', 'Dritte Frage?', 'B'));
-  Object.assign(tables.training_sessions[0], {
-    question_ids: ['q1', 'q2', 'q3'],
-    total_questions: 3,
-  });
+  const tables = seedThree();
   await openSession(page, tables);
 
   // As in the database, every update changes the session's timestamp.
@@ -324,6 +321,82 @@ test('a step loads questions again that are missing', async ({ page }) => {
   expect(reads).toEqual(['in.(q2)']);
 });
 
+test('a reload keeps the place and the answers given so far', async ({ page }) => {
+  const tables = seedThree();
+  const progress = (id: string) =>
+    tables.session_question_progress.find((row) => row.question_id === id);
+  await openSession(page, tables);
+
+  await page.getByRole('button', { name: 'Antwort A: Alpha' }).click();
+  await expect.poll(() => progress('q1')).toMatchObject({ is_correct: true });
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByText('Zweite Frage?')).toBeVisible();
+  await page.getByRole('button', { name: 'Antwort B: Beta' }).click();
+  await expect.poll(() => progress('q2')).toMatchObject({ attempts_count: 1 });
+  await expect.poll(() => tables.training_sessions[0].current_index).toBe(1);
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 3' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Antwort B: Beta, falsch' })).toBeVisible();
+  // The solution stays hidden and the question open.
+  await expect(page.getByRole('button', { name: 'Weiter' })).toBeDisabled();
+
+  // The answer from before the reload still counts as the first one.
+  await page.getByRole('button', { name: 'Antwort C: Gamma' }).click();
+  await expect
+    .poll(() => progress('q2'))
+    .toMatchObject({
+      initial_answer: 'B',
+      last_answer: 'C',
+      attempts_count: 2,
+      is_correct: false,
+    });
+
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(page.getByText('Erste Frage?')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Antwort A: Alpha, richtig' })).toBeVisible();
+  expect(tables.session_question_progress).toHaveLength(2);
+});
+
+test('an interrupted session shows its results and continues to the end', async ({ page }) => {
+  const tables = seedThree();
+  await openSession(page, tables);
+
+  await page.getByRole('button', { name: 'Antwort A: Alpha' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByText('Zweite Frage?')).toBeVisible();
+  await page.getByRole('button', { name: 'Antwort B: Beta' }).click();
+  await expect.poll(() => tables.session_question_progress).toHaveLength(2);
+  await page.getByRole('button', { name: 'Unterbrechen' }).click();
+
+  await expect(page).toHaveURL('/training/session/s1/analytics');
+  await expect(page.getByText('Pausiert')).toBeVisible();
+  await expect(page.getByText('2 von 3 Fragen beantwortet (67%)')).toBeVisible();
+  await expect(page.getByText('1 von 3 Fragen richtig (33%)')).toBeVisible();
+  await expect(page.getByText('1 von 3 Fragen falsch (33%)')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Session fortsetzen' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 3' })).toBeVisible();
+  // Answering before the stored answer has arrived would lose the new one.
+  await expect(page.getByRole('button', { name: 'Antwort B: Beta, falsch' })).toBeVisible();
+  await page.getByRole('button', { name: 'Antwort C: Gamma' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByText('Dritte Frage?')).toBeVisible();
+  await page.getByRole('button', { name: 'Antwort B: Beta' }).click();
+  await expect.poll(() => tables.session_question_progress).toHaveLength(3);
+  await page.getByRole('button', { name: 'Fertig' }).click();
+
+  await expect(page).toHaveURL('/training/session/s1/analytics');
+  await expect(page.getByText('Abgeschlossen')).toBeVisible();
+  await expect(page.getByText('3 von 3 Fragen beantwortet (100%)')).toBeVisible();
+  await expect(page.getByText('2 von 3 Fragen richtig (67%)')).toBeVisible();
+
+  // A finished session can be looked at, not continued.
+  await page.getByRole('button', { name: 'Zurück zu Sessions' }).click();
+  await expect(page.getByRole('button', { name: 'Auswertung' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Fortsetzen' })).toHaveCount(0);
+});
+
 for (const { action, button, saved } of [
   { action: 'asking for the solution', button: 'Lösung anzeigen', saved: [] },
   {
@@ -376,14 +449,7 @@ test('a wrong password stays on the login page', async ({ page }) => {
 
 test('a select inside a dialog opens above it', async ({ page }) => {
   const tables = seed();
-  await fakeSupabase(page, tables);
-  await page.addInitScript((id) => localStorage.setItem(`hasSeenTutorial_${id}`, 'true'), USER.id);
-
-  await page.goto('/auth');
-  await page.getByLabel('E-Mail').fill(USER.email);
-  await page.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
-  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
-  await expect(page).toHaveURL('/dashboard');
+  await login(page, tables);
 
   await page.goto('/training/session/s1');
   await page.getByRole('button', { name: 'Bearbeiten' }).click();
