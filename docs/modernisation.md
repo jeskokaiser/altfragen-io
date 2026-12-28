@@ -794,8 +794,11 @@ was not live yet) and must stay green while the parts behind them are replaced.
 
 Their Supabase, Edge Functions, parser and Stripe are faked
 (`e2e/fakeSupabase.ts`), so RLS, the schema and the functions themselves are not
-covered by them. Next is a run against the test project with its three accounts,
-which checks the access rules as well. Still uncovered: the "Lösung anzeigen"
+covered by them. `e2e/testproject/` covers RLS and the schema: the app and direct
+API calls as three accounts, against the test project. It needs a password and
+therefore runs by hand, not in CI (`supabase/README.md`). Run it after every
+migration there, before the migration goes live, and after every change to a
+service that reads or writes tables. Still uncovered: the "Lösung anzeigen"
 branch of `recordAttempt`, one-off runs, and the webhook's persistence half — the
 entitlement decisions are tested, what they get written into is not.
 

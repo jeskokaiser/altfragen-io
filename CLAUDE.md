@@ -21,6 +21,7 @@ npm ci               # install (not npm install -- see Lock file below)
 npm run dev          # vite dev server on :8080
 npm run test         # vitest; specs live next to the code as *.test.ts
 npm run test:e2e     # playwright, e2e/*.spec.ts; once: npx playwright install chromium
+npm run test:testproject  # playwright against the test project, by hand: supabase/README.md
 npm run verify       # the whole gate: typecheck, test, lint, colours, format, build, e2e
 ```
 
@@ -232,10 +233,11 @@ and `broadcast_logs` tables.
   session up to its analytics page and what `recordAttempt` writes, continuing a
   session, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
   which has no RLS, fakes Edge Functions and Stripe, and never reaches live
-  data. The rest of React and Stripe itself are uncovered. Say what a change was
-  actually verified against rather than assuming a green run means correct --
-  "How a slice is verified" in `docs/modernisation.md` lists the checks the
-  migration slices have used.
+  data. The access rules have specs in `e2e/testproject/`, which run by hand
+  against the test project, not in CI. The rest of React and Stripe itself are
+  uncovered. Say what a change was actually verified against rather than assuming
+  a green run means correct -- "How a slice is verified" in
+  `docs/modernisation.md` lists the checks the migration slices have used.
 - **Some files are very large**: `ExamCohortComparisonSection.tsx` (~1200
   lines), `QuestionDisplayWithAI.tsx` (~1100), `admin/CampaignManagement.tsx`
   (~890), `pages/Auth.tsx` (~880), `pages/ExamAnalytics.tsx` (~660).

@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: 'e2e',
+  // Needs the test project and a password: playwright.testproject.config.ts.
+  testIgnore: 'testproject/**',
   forbidOnly: !!process.env.CI,
   use: {
     ...devices['Desktop Chrome'],
