@@ -3,6 +3,7 @@
 | Path                     | What it is                                                                                 |
 | ------------------------ | ------------------------------------------------------------------------------------------ |
 | `migrations/`            | The schema: a baseline of the live database (2026-12-28), then one file per change.        |
+| `seed.sql`               | Artificial accounts, questions and answers, for a local database or the test project.      |
 | `cron.sql`               | The live pg_cron jobs. Not a migration: they call the live system. Never run it elsewhere. |
 | `schema-fingerprint.sql` | Read-only query that shows whether two databases have the same schema.                     |
 | `functions/`             | Edge Functions (Deno). They deploy one by one, see `docs/architecture.md`.                 |
@@ -10,15 +11,37 @@
 
 ## Build the database from the repository
 
-Needs Docker. This starts an empty Supabase database on your machine and
-applies everything in `migrations/`:
+Needs Docker. This starts a Supabase database on your machine, applies
+everything in `migrations/` and then runs `seed.sql`:
 
 ```bash
 npx supabase@3 db start
 npx supabase@3 db reset   # again from scratch
 ```
 
-It has no rows, no cron jobs and no secrets, and it calls nothing.
+It has no cron jobs and no secrets, and it calls nothing. Its only rows are the
+artificial ones from `seed.sql`.
+
+## Artificial data
+
+`seed.sql` creates two universities, three accounts, 300 questions and their
+answers, sessions, comments and AI commentary. It refuses to run on a database
+that already has users, questions or universities. Its header says who the
+accounts are and who must not see what.
+
+The accounts have no password, because this repository is public. To log in as
+them, set one yourself, in the SQL editor of the test project or on your local
+database, and never commit it:
+
+```sql
+update auth.users
+set encrypted_password = extensions.crypt('<your password>', extensions.gen_salt('bf'))
+where email in ('anna@uni-a.test', 'ben@uni-a.test', 'cleo@uni-b.test');
+```
+
+The **test project** is a separate Supabase project with the same schema and
+these rows. To bring it up to date, apply the new files from `migrations/` and
+compare fingerprints. Never copy live rows, files, accounts or cron jobs into it.
 
 ## Change the schema
 
