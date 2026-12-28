@@ -2,8 +2,8 @@
 -- 300 questions, answers, sessions. NEVER for the live project. `supabase db
 -- reset` runs this file by itself after the migrations.
 --
--- Everything here is made up. Rows are the same on every run; only the dates
--- move with the day it runs. The accounts have no password, see README.md.
+-- Everything here is made up. Contents are the same on every run, except that
+-- dates move with the day it runs and rows nobody refers to get random ids. The accounts have no password, see README.md.
 --
 --   anna@uni-a.test   University A, free     owns most questions
 --   ben@uni-a.test    University A, premium
@@ -36,7 +36,7 @@ begin
       raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
   select '00000000-0000-0000-0000-000000000000', id, 'authenticated', 'authenticated', email, now(),
     '', '', '', '',
-    '{"provider": "email", "providers": ["email"]}', '{}', now() - interval '400 days', now()
+    '{"provider": "email", "providers": ["email"]}', '{}', now() - interval '600 days', now()
   from (values (anna, 'anna@uni-a.test'), (ben, 'ben@uni-a.test'), (cleo, 'cleo@uni-b.test')) as account (id, email);
 
   insert into auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at)
@@ -68,9 +68,9 @@ begin
     format('Aussage A zu Frage %s', n),
     format('Aussage B zu Frage %s', n),
     format('Aussage C zu Frage %s', n),
-    -- Some exams have fewer than five answers.
+    -- Some questions have only three or four answers.
     case when n % 25 = 0 then '' else format('Aussage D zu Frage %s', n) end,
-    case when n % 10 = 0 then '' else format('Aussage E zu Frage %s', n) end,
+    case when n % 10 = 0 or n % 25 = 0 then '' else format('Aussage E zu Frage %s', n) end,
     -- Uploads keep what the source said, which is not always one capital letter.
     case n % 20 when 3 then 'b' when 7 then 'C?' when 11 then 'A/B' when 19 then ''
       else substr('ABC', n % 3 + 1, 1) end,
@@ -86,7 +86,7 @@ begin
     case when (n - 1) % 30 < 3 then 1 end,
     case when (n - 1) % 30 < 3 then format('Fallbeschreibung zu %s.', exam) end,
     case when n <= 60 then 'completed' else 'pending' end,
-    now() - (300 - n) * interval '1 day'
+    now() - (500 - n) * interval '1 day'
   from generate_series(1, 300) as n
   cross join lateral (select (n - 1) / 30 as exam_no) as e
   cross join lateral (select format('Testklausur %s', exam_no + 1) as exam,
@@ -121,8 +121,8 @@ begin
     and (n + u_no) % 3 <> 0;
 
   -- Sessions: one finished, one half way, one untouched, per account. Many of
-  -- their questions also have a row above, sometimes older, sometimes newer:
-  -- the newest answer counts.
+  -- their questions also have a row above, sometimes older, sometimes newer.
+  -- Which one counts depends on the reader, see UserProgressService.ts.
   insert into public.training_sessions (id, user_id, title, filter_settings, question_ids, current_index, total_questions, status, created_at, updated_at)
   select format('00000000-0000-4000-d000-%s', lpad((u_no * 10 + s_no)::text, 12, '0'))::uuid, u,
     (array['Abgeschlossene Session', 'Angefangene Session', 'Neue Session'])[s_no],
@@ -141,7 +141,9 @@ begin
 
   insert into public.session_question_progress (session_id, user_id, question_id, initial_answer, last_answer, is_correct,
       attempts_count, viewed_solution, created_at, updated_at)
-  select s.id, s.user_id, q.id, first_answer, last_answer, lower(first_answer) = lower(left(q.correct_answer, 1)),
+  select s.id, s.user_id, q.id, first_answer, last_answer,
+    -- As recordAttempt does: a second answer never counts as correct.
+    last_answer in (first_answer, 'solution_viewed') and lower(first_answer) = lower(left(q.correct_answer, 1)),
     case when first_answer = last_answer then 1 else 2 end, last_answer = 'solution_viewed',
     s.created_at, s.created_at
   from public.training_sessions as s
@@ -166,7 +168,7 @@ begin
     ('00000000-0000-4000-f000-000000000002', 'Klausur Pathologie', now() + interval '45 days', 'Pathologie', cleo, uni_b, 'Testklausur 6');
 
   insert into public.upcoming_exam_questions (exam_id, question_id, source)
-  select e.id, q.id, 'university'
-  from public.upcoming_exams as e join public.questions as q on q.exam_name = e.exam_name and q.university_id = e.university_id;
+  select e.id, q.id, 'personal'
+  from public.upcoming_exams as e join public.questions as q on q.exam_name = e.exam_name and q.user_id = e.created_by;
 end;
 $seed$;

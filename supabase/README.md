@@ -11,8 +11,8 @@
 
 ## Build the database from the repository
 
-Needs Docker. This starts an empty Supabase database on your machine and
-applies everything in `migrations/`:
+Needs Docker. This starts a Supabase database on your machine, applies
+everything in `migrations/` and then runs `seed.sql`:
 
 ```bash
 npx supabase@3 db start
