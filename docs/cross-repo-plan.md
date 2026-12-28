@@ -247,7 +247,7 @@ the backend:
 - **A6:** scaling (the dashboard question download, reads by id, progress by
   user, lazy routes).
 - **A7:** Lovable leftovers and maintainability (dead code, unused
-  dependencies, `strictNullChecks` per directory, the error boundary).
+  dependencies, `strictNullChecks` per directory).
 
 Run them in this order, each after the previous PR is merged, because they
 touch the same services and components.
