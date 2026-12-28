@@ -115,6 +115,8 @@ for (const name of NAMES) {
       { table: 'user_progress', owner: 'user_id' },
       { table: 'training_sessions', owner: 'user_id' },
       { table: 'session_question_progress', owner: 'user_id' },
+      { table: 'answer_attempts', owner: 'user_id' },
+      { table: 'question_difficulty_ratings', owner: 'user_id' },
       { table: 'user_ignored_questions', owner: 'user_id' },
       { table: 'subscribers', owner: 'user_id' },
       { table: 'upcoming_exams', owner: 'created_by' },
@@ -318,6 +320,25 @@ test('nobody writes answers or sessions for somebody else', async () => {
   }
   const sessions = ben.from('training_sessions');
   expect(await read(sessions.delete().eq('user_id', anna).select('id'))).toEqual([]);
+});
+
+test('the new answer tables are read-only, also for the own answers', async () => {
+  for (const table of ['answer_attempts', 'question_difficulty_ratings'] as const) {
+    await expectRefused(anonymous.from(table).select('user_id').limit(1));
+  }
+
+  const ben = await as('ben');
+  const mine = { user_id: ACCOUNTS.ben.id, question_id: questionId(1) };
+  const attempts = ben.from('answer_attempts');
+  await expectRefused(
+    attempts.insert({ ...mine, id: crypto.randomUUID(), answer: 'A', is_correct: true }),
+  );
+  await expectRefused(attempts.update({ is_correct: true }).eq('user_id', mine.user_id));
+  await expectRefused(attempts.delete().eq('user_id', mine.user_id));
+  const ratings = ben.from('question_difficulty_ratings');
+  await expectRefused(ratings.insert({ ...mine, difficulty: 1 }));
+  await expectRefused(ratings.update({ difficulty: 1 }).eq('user_id', mine.user_id));
+  await expectRefused(ratings.delete().eq('user_id', mine.user_id));
 });
 
 test('settings, jobs and credits are out of reach', async () => {
