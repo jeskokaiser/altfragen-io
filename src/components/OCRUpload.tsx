@@ -56,6 +56,10 @@ interface OCRUploadProps {
   visibility: 'private' | 'university' | 'public';
 }
 
+// The OCR service refuses larger files (MAX_FILE_MB in its main.py). Checking
+// here spares the user the upload.
+const MAX_FILE_MB = 50;
+
 const OCRUpload: React.FC<OCRUploadProps> = ({
   onQuestionsLoaded,
   visibility: initialVisibility,
@@ -112,13 +116,11 @@ const OCRUpload: React.FC<OCRUploadProps> = ({
       return;
     }
 
-    // Check file size (100MB limit)
-    const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100MB in bytes
-    if (file.size > MAX_FILE_SIZE) {
+    if (file.size > MAX_FILE_MB * 1024 * 1024) {
       const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-      setError(`Datei zu groß: ${sizeMB}MB. Maximum erlaubte Größe ist 100MB.`);
+      setError(`Datei zu groß: ${sizeMB}MB. Maximum erlaubte Größe ist ${MAX_FILE_MB}MB.`);
       showToast.error('Datei zu groß', {
-        description: `Die Datei ist ${sizeMB}MB groß. Maximum erlaubte Größe ist 100MB.`,
+        description: `Die Datei ist ${sizeMB}MB groß. Maximum erlaubte Größe ist ${MAX_FILE_MB}MB.`,
       });
       return;
     }
@@ -199,7 +201,9 @@ const OCRUpload: React.FC<OCRUploadProps> = ({
         const errorData = await response.json().catch(() => ({ detail: 'Unknown error' }));
         // Handle 413 Payload Too Large specifically
         if (response.status === 413) {
-          throw new Error(errorData.detail || 'Datei zu groß. Maximum erlaubte Größe ist 100MB.');
+          throw new Error(
+            errorData.detail || `Datei zu groß. Maximum erlaubte Größe ist ${MAX_FILE_MB}MB.`,
+          );
         }
         throw new Error(
           errorData.detail || errorData.error || `HTTP error! status: ${response.status}`,
