@@ -46,6 +46,7 @@ src/contexts/       Auth, Subscription, Theme, UserPreferences
 src/types/          hand-written domain types
 src/integrations/supabase/types.ts   GENERATED -- never hand-edit
 supabase/functions/ Deno Edge Functions (Stripe, PDF ingest, AI batches)
+supabase/migrations/ the database schema; see supabase/README.md
 ```
 
 Routes are split: public ones in `src/App.tsx`, everything behind auth in
@@ -79,9 +80,13 @@ default, so its migration must revoke that. If the client calls it with a
 user as a parameter, it checks that user against `auth.uid()` --
 `ai_private_credits_remaining` shows the pattern. Prefer `SECURITY INVOKER`,
 as `list_question_subjects()` is, when RLS already allows what the function
-reads. The repository keeps no migration files: apply schema changes as
-named migrations, after a rolled-back trial, and put the SQL in the commit
-message.
+reads.
+
+**The schema lives in `supabase/migrations/`.** Apply a change as a named
+migration, after a rolled-back trial, and commit the same SQL as
+`<version>_<name>.sql` with the version the live history shows. Never edit an
+applied file. `supabase/README.md` has the steps, how to build the database
+locally, and how to check that the live schema and the files still match.
 
 **`src/integrations/supabase/types.ts` is generated.** Regenerate it after any
 schema change -- via the Supabase MCP server's `generate_typescript_types`, or

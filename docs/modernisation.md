@@ -120,8 +120,7 @@ the new count. The hook used to read the count and write count + 1, so two tabs
 could both write the same number and lose a view. The function is
 `SECURITY INVOKER`, so the table's RLS still applies, takes the user from the
 session, and can be called by `authenticated` only. It was applied as the
-named migration `increment_ai_comment_usage`; this repository keeps no
-migration files, so the database is where it lives.
+named migration `increment_ai_comment_usage`.
 
 **The analytics pages read through services.** `ExamAnalytics` and
 `TrainingSessionAnalytics` read `training_sessions` and
@@ -252,6 +251,16 @@ refuse a call without the cron secret. The backend's routes behind them
 require a token as well (C1/C2, step 3): the parser and OCR take the user from it
 and the university from `profiles`, the AI routes and the subject worker compare
 a shared one in constant time.
+
+**The schema is in the repository.** Until 2026-12-28 the database was the only
+place that knew it. `supabase/migrations/` starts with a baseline of the live
+schema — tables, policies, grants, functions, triggers, buckets — and gets one
+file per change from there; the cron jobs are in `supabase/cron.sql`. Verified
+by building an empty local Supabase from the file and comparing it with the live
+database through `supabase/schema-fingerprint.sql`: all twelve kinds of object
+had the same count and the same hash. The baseline records what is there, dead
+parts included: the exam reconstruction's functions, for one, name tables that
+no longer exist.
 
 **The API row cap is handled where it bites.** The API returns at most 20,000
 rows per response and cuts the rest off without an error. That had been
@@ -831,8 +840,8 @@ applied — keep that bar.
   refused, and ends in `raise exception` so that everything rolls back. Only
   then, and only with the owner's go-ahead, apply it as a named migration
   (`apply_migration`), regenerate `types.ts`, and repeat the check against the
-  deployed version. The repository keeps no migration files, so the SQL goes
-  into the commit message. A frontend that calls a new function must not reach
+  deployed version. Commit the SQL as a file in `supabase/migrations/`
+  (`supabase/README.md`). A frontend that calls a new function must not reach
   `main` before the function exists: the merge deploys it.
 - **Say what was not covered.** The browser tests in `e2e/` cover one path; any
   other change to a component, hook or context is verified by reading it unless
