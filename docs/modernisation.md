@@ -789,8 +789,8 @@ was not live yet) and must stay green while the parts behind them are replaced.
 - `upload.spec.ts` and `ocr-upload.spec.ts`: CSV, batch documents with polling
   and review, OCR. The single-PDF upload (`PDFUpload.tsx`) has no tab that leads
   to it, so it has no spec.
-- `checkout.spec.ts`: both plans, the lifetime offer, the customer portal, and
-  coming back before the webhook has arrived.
+- `checkout.spec.ts`: both plans, the lifetime offer, the customer portal,
+  coming back before the webhook has arrived, and the model names on the page.
 - `error-page.spec.ts`: a page, and the app around the pages, failing to render.
 
 Their Supabase, Edge Functions, parser and Stripe are faked

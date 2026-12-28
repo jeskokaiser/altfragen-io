@@ -195,3 +195,16 @@ test('lifetime premium has no subscription to manage', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Abonnement verwalten' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Auf Premium upgraden' })).toHaveCount(0);
 });
+
+// Paying users pick Premium for these models, so the page names the ones that
+// write the commentary today (MODEL_VERSION in the backend's ai-comments/).
+test('the page names the five models that write the commentary', async ({ page }) => {
+  await openSubscription(page, seed(), 'create-checkout');
+  await expect(page.getByRole('heading', { level: 4 }).getByRole('link')).toHaveText([
+    'GPT-6.1 Sol',
+    'Gemini Helium',
+    'Mistral Large 4',
+    'Claude Sonnet 5.5',
+    'Perplexity Sonar',
+  ]);
+});
