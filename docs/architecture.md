@@ -9,7 +9,7 @@ map; details live in the documents it links to. Written 2026-10-31.
 | --------------------------------------- | -------------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------- |
 | React SPA (`src/`)                      | Netlify, `altfragen.io`                                              | this one                           | automatically from `main`                                      |
 | Edge Functions (`supabase/functions/`)  | Supabase (Deno)                                                      | this one                           | by hand: `supabase functions deploy <name>` or the MCP server  |
-| Postgres, Auth, Storage, pg_cron, Vault | Supabase project `ynzxzhpivcmkpipanltd`                              | this one owns the schema           | as named migrations via the MCP server (`CLAUDE.md`)           |
+| Postgres, Auth, Storage, pg_cron, Vault | Supabase project `ynzxzhpivcmkpipanltd`                              | this one, `supabase/migrations/`   | as named migrations via the MCP server (`supabase/README.md`)  |
 | Parser, OCR, subject worker, AI backend | Hetzner VPS behind Caddy, `api.altfragen.io` (proxied by Cloudflare) | `jeskokaiser/altfragen-io-backend` | by hand on the VPS: `git pull`, `docker compose up -d --build` |
 | Prometheus and Grafana                  | same VPS, `metrics.altfragen.io`                                     | backend                            | as above                                                       |
 

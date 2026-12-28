@@ -427,7 +427,7 @@ normalized statuses and no longer uses public URLs for OCR.
    the exact statement and what to watch in the logs for the first hour, and
    stop for my go-ahead.
 
-Each database change: rolled-back trial, named migration, SQL in the commit.
+Each database change: rolled-back trial, named migration, SQL as a file (supabase/README.md).
 Update docs/modernisation.md. One PR.
 ```
 

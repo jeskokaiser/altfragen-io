@@ -1,0 +1,61 @@
+# Database and Edge Functions
+
+| Path                     | What it is                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------ |
+| `migrations/`            | The schema: a baseline of the live database (2026-12-28), then one file per change.        |
+| `cron.sql`               | The live pg_cron jobs. Not a migration: they call the live system. Never run it elsewhere. |
+| `schema-fingerprint.sql` | Read-only query that shows whether two databases have the same schema.                     |
+| `functions/`             | Edge Functions (Deno). They deploy one by one, see `docs/architecture.md`.                 |
+| `config.toml`            | `verify_jwt` per function, and the Postgres version for a local database.                  |
+
+## Build the database from the repository
+
+Needs Docker. This starts an empty Supabase database on your machine and
+applies everything in `migrations/`:
+
+```bash
+npx supabase@3 db start
+npx supabase@3 db reset   # again from scratch
+```
+
+It has no rows, no cron jobs and no secrets, and it calls nothing.
+
+## Change the schema
+
+1. Try the change and apply it to the live database as `CLAUDE.md` and "How a
+   slice is verified" in `docs/modernisation.md` describe.
+2. Commit the exact SQL that was applied as `migrations/<version>_<name>.sql`.
+   The version is the one `list_migrations` shows after applying, so the file
+   and the live history name the same migration.
+3. Build the database locally and compare fingerprints with the live one (see
+   below). Regenerate `types.ts`.
+
+Never edit a migration that is already applied, the baseline included; write a
+new one.
+
+**Never point `supabase db push`, `db reset` or `migration repair` at the live
+project** (`--linked`, `--remote`, `--db-url`): a reset empties the database. Its
+migration history lists 27
+versions from before the baseline that have no file here. The baseline carries
+the version of the last one and is therefore already "applied" there.
+
+Cron jobs are the exception. Apply them the same way, but record them in
+`cron.sql` only: a file in `migrations/` that calls `cron.schedule()` would make
+every other database built from here call the live system.
+
+## Check for drift
+
+Run `schema-fingerprint.sql` as `postgres` on both databases: on the live one
+through the MCP server's `execute_sql`, locally with
+
+```bash
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/schema-fingerprint.sql
+```
+
+Every line must be equal. A line that differs means somebody changed the live
+schema without a file here, or the other way round. The query covers the objects
+in `public` with their grants and default privileges, the triggers on
+`auth.users`, the storage buckets and the storage policies. It leaves out two
+storage policies for a role no client uses, which are not in the baseline
+either, and does not look at cron jobs, extensions, Vault, publications, role
+settings or other schemas.
