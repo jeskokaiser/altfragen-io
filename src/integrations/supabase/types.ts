@@ -1816,6 +1816,22 @@ export type Database = {
       }
       public_landing_stats: { Args: Record<PropertyKey, never>; Returns: Json }
       public_offer_settings: { Args: Record<PropertyKey, never>; Returns: Json }
+      store_legacy_answer: {
+        Args: {
+          p_attempts_count: number
+          p_created_at: string
+          p_first_answer: string
+          p_id: string
+          p_is_correct: boolean
+          p_last_answer: string
+          p_overwrite: boolean
+          p_question_id: string
+          p_session_id: string
+          p_updated_at: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
       update_question_answer_stats: {
         Args: Record<PropertyKey, never>
         Returns: {
