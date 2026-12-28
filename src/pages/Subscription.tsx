@@ -197,7 +197,7 @@ const Subscription = () => {
                     rel="noopener noreferrer"
                     className="text-primary underline-offset-4 hover:underline"
                   >
-                    Gemini 4 Argon
+                    Gemini Helium
                   </a>
                 </h4>
                 <p className="text-sm text-muted-foreground">Reasoning-Modell von Google</p>

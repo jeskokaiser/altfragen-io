@@ -26,7 +26,7 @@ answers.
 
 ### AI commentary
 
-Several models (ChatGPT, Gemini, Mistral, Perplexity, DeepSeek) explain each
+Several models (ChatGPT, Gemini, Claude, Mistral, Perplexity) explain each
 answer option. Generated as a batch pipeline rather than on request, so
 commentary is already there when you reach a question.
 
