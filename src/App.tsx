@@ -18,6 +18,7 @@ import AGBPage from '@/pages/AGB';
 import WiderrufPage from '@/pages/Widerruf';
 import KuendigungPage from '@/pages/Kuendigung';
 import PublicLayout from '@/components/layout/PublicLayout';
+import { AppErrorBoundary } from '@/components/layout/ErrorBoundary';
 import { reportError } from '@/lib/errorReporting';
 import { RouteMeta } from '@/lib/seo';
 
@@ -48,31 +49,33 @@ function App() {
     <Router>
       {/* storageKey 'theme' keeps the choice users made with the old toggle; new users follow the system. */}
       <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="theme">
-        <AuthProvider>
-          <SubscriptionProvider>
-            <UserPreferencesProvider>
-              <QueryClientProvider client={queryClient}>
-                <RouteMeta />
-                <div className="min-h-dvh bg-background">
-                  <Routes>
-                    <Route path="/" element={<Index />} />
-                    <Route element={<PublicLayout />}>
-                      <Route path="/auth" element={<Auth />} />
-                      <Route path="/terms" element={<TermsPage />} />
-                      <Route path="/impressum" element={<ImpressumPage />} />
-                      <Route path="/privacy" element={<PrivacyPage />} />
-                      <Route path="/agb" element={<AGBPage />} />
-                      <Route path="/widerruf" element={<WiderrufPage />} />
-                      <Route path="/kuendigen" element={<KuendigungPage />} />
-                    </Route>
-                    <Route path="/*" element={<MainLayout />} />
-                  </Routes>
-                  <Toaster />
-                </div>
-              </QueryClientProvider>
-            </UserPreferencesProvider>
-          </SubscriptionProvider>
-        </AuthProvider>
+        <AppErrorBoundary>
+          <AuthProvider>
+            <SubscriptionProvider>
+              <UserPreferencesProvider>
+                <QueryClientProvider client={queryClient}>
+                  <RouteMeta />
+                  <div className="min-h-dvh bg-background">
+                    <Routes>
+                      <Route path="/" element={<Index />} />
+                      <Route element={<PublicLayout />}>
+                        <Route path="/auth" element={<Auth />} />
+                        <Route path="/terms" element={<TermsPage />} />
+                        <Route path="/impressum" element={<ImpressumPage />} />
+                        <Route path="/privacy" element={<PrivacyPage />} />
+                        <Route path="/agb" element={<AGBPage />} />
+                        <Route path="/widerruf" element={<WiderrufPage />} />
+                        <Route path="/kuendigen" element={<KuendigungPage />} />
+                      </Route>
+                      <Route path="/*" element={<MainLayout />} />
+                    </Routes>
+                    <Toaster />
+                  </div>
+                </QueryClientProvider>
+              </UserPreferencesProvider>
+            </SubscriptionProvider>
+          </AuthProvider>
+        </AppErrorBoundary>
       </ThemeProvider>
     </Router>
   );

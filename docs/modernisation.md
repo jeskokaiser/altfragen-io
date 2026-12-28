@@ -760,11 +760,11 @@ section 2 are of the kind `strictNullChecks` reports — a field read from a
 response that may be null, an error that is never looked at. Turn it on per
 directory, services first, with the same ratchet as lint.
 
-**No safety nets.** No error boundary, so one render error blanks the app. When
-adding one, call `reportError` in it: React no longer passes the error on
-to the handler that reports it to GlitchTip. ~~No global query error handler~~
-— done, failed queries are reported (`App.tsx`), but the user still sees only
-what each page shows. Unknown routes silently redirect to the dashboard. About
+**No safety nets.** ~~No error boundary~~ — done: a render error shows an error
+page and is reported (`components/layout/ErrorBoundary.tsx`), one boundary around
+the pages of each layout and one around the whole app. ~~No global query error
+handler~~ — done, failed queries are reported (`App.tsx`), but the user still sees
+only what each page shows. Unknown routes silently redirect to the dashboard. About
 20 components still fetch in `useEffect` instead of TanStack Query.
 
 **Edge Functions on old foundations.** `supabase-js@2.7.1`, `std@0.168.0` and
@@ -791,6 +791,7 @@ was not live yet) and must stay green while the parts behind them are replaced.
   to it, so it has no spec.
 - `checkout.spec.ts`: both plans, the lifetime offer, the customer portal, and
   coming back before the webhook has arrived.
+- `error-page.spec.ts`: a page, and the app around the pages, failing to render.
 
 Their Supabase, Edge Functions, parser and Stripe are faked
 (`e2e/fakeSupabase.ts`), so RLS, the schema and the functions themselves are not
