@@ -262,20 +262,20 @@ had the same count and the same hash. The baseline records what is there, dead
 parts included: the exam reconstruction's functions, for one, name tables that
 no longer exist.
 
-**Answers move to one table, step 1 of 4: the structure.** `answer_attempts`
+**Answers move to one table, steps 1 and 2 of 4.** `answer_attempts`
 will replace `user_progress` and `session_question_progress`, and
 `question_difficulty_ratings` the rating that sits in `user_progress` today
-(migration `create_answer_attempts`). Nothing reads or writes them yet, and no
-API role may write. One row is one answer; its id comes from the client, so an
-answer sent twice after a network error is stored once. `is_correct` is the
-outcome as `recordAttempt` works it out — a second answer does not count — and
-cannot be recomputed from the letter. `attempts_count` is more than 1 only for
-an old row that stands for several attempts: sum it, do not count rows. The
-schema `api` is where the functions go that the browser will call instead of
+(migration `create_answer_attempts`). Since 2026-12-28 triggers mirror what the
+old path writes into them (migration `mirror_answers`); older rows are not copied
+yet. Nothing reads them, and no API role may write. One row is one answer; its id
+comes from the client, so an answer sent twice after a network error is stored
+once. `is_correct` is the outcome as `recordAttempt` works it out — a second
+answer does not count — and cannot be recomputed from the letter.
+`attempts_count` is more than 1 only for an old row that stands for several
+attempts: sum it, do not count rows. The schema `api` is where the functions go that the browser will call instead of
 tables; it is empty and not exposed yet.
 
-How an old row maps. `seed.sql` does the same for its 417 old rows; reading
-answers, results, counts and times back from the new tables gave no difference.
+How an old row maps, in the trigger as in the copy to come:
 
 - One attempt becomes one row with the old id, `created_at`, the **last** answer
   and the result. Not the initial answer: some old rows have none.
@@ -284,22 +284,48 @@ answers, results, counts and times back from the new tables gave no difference.
   `md5(id || ':last')::uuid`, `updated_at`, the last answer, the result and
   `attempts_count - 1`.
 - `solution_viewed` becomes a column instead of an answer.
-- A rating without an answer (`attempts_count` 0) is only a rating.
+- A row without an answer is only a rating. An answer after it makes the old path
+  write `attempts_count` 2, so it becomes two rows, the first with neither answer
+  nor result. Sums stay equal, but a "first attempt" must leave such rows out.
 - `user_progress` allows null in `attempts_count` and `updated_at`: read them as
   1 and as `created_at`.
 
-Next: mirror what the old path writes, copy the old rows, compare, then switch.
-What the later steps have to respect:
+The mirror, the triggers `mirror_answer` on the two old tables:
 
-- **Mirror.** The triggers come before the copy, or writes in between are lost.
-  They handle INSERT and UPDATE, because the second attempt and a changed rating
-  update the old row. They must never make the old write fail.
-- **Copy.** It must not overwrite what the mirror has already written. `user_id`
-  points to `profiles`, so old rows of an account without a profile cannot be
-  copied: count them, do not skip them silently. Rating a question changes
-  `user_progress.updated_at`, so with several attempts the time of the last
-  answer may really be that of the rating. A row that began as a rating counts
-  one attempt too many.
+- An error in it does not make the old write fail. It becomes a warning
+  `answer mirror: …` in the Postgres logs, and a lock is waited for one second at
+  most (only a `statement_timeout` still ends both). One value the new tables
+  refuse, say a rating of 9, keeps that row's answer out as well. So a row can
+  be missing or out of date, and without a warning when its id is already taken by
+  other answers: the comparison has to look for all of that.
+- It knows more than the copy. An update first stores what the old row said
+  before, so the first attempt keeps its answer and result, and a rating does not
+  move `answered_at`. Such rows differ from the mapping above for the better.
+- It skips accounts without a profile, and it does not follow a DELETE or a
+  changed `question_id`. Deleting a session, question or account takes the new
+  rows along by itself; whoever merges duplicate questions changes both tables.
+- After it has been switched off for a while, the copy does not heal what became
+  out of date. That takes a repair.
+- A lock on the new tables or on `profiles` now holds up answers. Change those
+  tables with a short `lock_timeout` and build indexes `concurrently`.
+
+Next: copy the old rows, compare, then switch. What the later steps have to
+respect:
+
+- **Copy.** It calls `store_legacy_answer()`, which holds the mapping, with
+  `p_overwrite` false, so what the mirror has written stays. Keep each batch well
+  under a second, because the mirror waits no longer for a row the copy has just
+  written; 2,000 rows took 0.16 s locally. Ratings are copied separately, with
+  `on conflict do nothing`. Rows of accounts without a profile and rows with
+  attempts but no answer are left out without a word: count them before, and look
+  for values the new tables refuse. With several attempts, the time of the last
+  answer in `user_progress` may really be that of a rating.
+- **Compare.** In both directions, contents included: an old row deleted through
+  the API leaves its copy behind.
+- **Repair.** The same function with `p_overwrite` true, but only for rows whose
+  answer, result or number of attempts differs. On a row that is right it would
+  replace the time of the answer by that of a later rating. Ratings need their own
+  `on conflict do update`.
 - **Newest row.** With equal `answered_at` the session's row wins, as in
   `ProgressPreference` today, then the higher `id`.
 - **Save function.** It takes the user from `auth.uid()`, checks that the session

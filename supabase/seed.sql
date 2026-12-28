@@ -166,34 +166,8 @@ begin
     case when pos % 7 = 0 then 'solution_viewed' when pos % 5 = 0 then 'A' else first_answer end as last_answer) as l
   where pos <= case s.status when 'completed' then 20 else s.current_index end;
 
-  -- The same answers in the tables that will replace the two above: one row per
-  -- old row, two when it stands for several attempts. The rules are in
-  -- docs/modernisation.md, "Answers move to one table".
-  insert into public.answer_attempts (id, user_id, question_id, session_id, answered_at, attempts_count,
-      is_correct, solution_viewed, answer, source)
-  with old as (
-    select id, user_id, question_id, session_id, initial_answer as first_answer, last_answer, attempts_count, is_correct, created_at, updated_at
-    from public.session_question_progress
-    union all
-    select id, user_id, question_id, null, null, user_answer, attempts_count, is_correct, created_at, updated_at
-    from public.user_progress where user_answer is not null
-  ), attempt as (
-    select id, user_id, question_id, session_id, created_at as answered_at, 1 as attempts_count,
-      case when attempts_count = 1 then is_correct end as is_correct,
-      -- Not first_answer for both: it can be missing.
-      case when attempts_count = 1 then last_answer else first_answer end as answer
-    from old
-    union all
-    select md5(id || ':last')::uuid, user_id, question_id, session_id, updated_at, attempts_count - 1,
-      is_correct, last_answer
-    from old where attempts_count > 1
-  )
-  select id, user_id, question_id, session_id, answered_at, attempts_count, is_correct,
-    coalesce(answer = 'solution_viewed', false), nullif(answer, 'solution_viewed'), 'legacy'
-  from attempt;
-
-  insert into public.question_difficulty_ratings (user_id, question_id, difficulty, updated_at)
-  select user_id, question_id, user_difficulty, updated_at from public.user_progress where user_difficulty is not null;
+  -- The triggers mirror_answer have put these answers and ratings into the tables
+  -- that will replace the two above as well.
 
   insert into public.question_comments (id, question_id, user_id, content, is_private, parent_id) values
     ('00000000-0000-4000-e000-000000000001', '00000000-0000-4000-c000-000000000001', anna, 'Öffentlicher Kommentar von Anna.', false, null),

@@ -50,7 +50,8 @@ accounts or cron jobs into it.
 
 `e2e/testproject/` runs the real app and direct API calls as the three accounts
 of `seed.sql`. `access.spec.ts` checks who can read and write what, `app.spec.ts`
-the way from login to a finished session and a CSV upload. CI does not run them,
+the way from login to a finished session and a CSV upload, `mirror.spec.ts` that
+answers also reach the new answer tables. CI does not run them,
 because they need a password:
 
 1. Set a random password for the three accounts, as above.
