@@ -43,6 +43,38 @@ The **test project** is a separate Supabase project with the same schema and
 these rows. To bring it up to date, apply the new files from `migrations/` and
 compare fingerprints. Never copy live rows, files, accounts or cron jobs into it.
 
+## Browser tests against the test project
+
+`e2e/testproject/` runs the real app and direct API calls as the three accounts
+of `seed.sql`. `access.spec.ts` checks who can read and write what, `app.spec.ts`
+the way from login to a finished session and a CSV upload. CI does not run them,
+because they need a password:
+
+1. Set a random password for the three accounts, as above.
+2. Take the address and the publishable key from the dashboard of the **test**
+   project and run
+
+   ```bash
+   export TESTPROJECT_URL=https://<project>.supabase.co
+   export TESTPROJECT_PUBLISHABLE_KEY=sb_publishable_...
+   export TESTPROJECT_PASSWORD=...
+   npm run test:testproject
+   ```
+
+3. Remove the password and the logins again:
+
+   ```sql
+   update auth.users set encrypted_password = null where email like '%.test';
+   delete from auth.sessions;
+   ```
+
+The tests refuse the live project's address, and a build that contains it does not
+start. They remove what they add; only a few `updated_at` times of the seed move.
+Behind an HTTPS proxy Node also needs `NODE_USE_ENV_PROXY=1`.
+
+`access.spec.ts` names the seed's questions by number. Whoever changes `seed.sql`
+or an access rule updates it in the same commit.
+
 ## Change the schema
 
 1. Try the change and apply it to the live database as `CLAUDE.md` and "How a

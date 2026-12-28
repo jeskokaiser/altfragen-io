@@ -21,7 +21,8 @@ begin
   -- The live database is never empty, so it refuses here.
   if exists (select 1 from auth.users)
      or exists (select 1 from public.questions)
-     or exists (select 1 from public.universities) then
+     or exists (select 1 from public.universities)
+     or exists (select 1 from storage.objects) then
     raise exception 'seed.sql only runs on an empty database';
   end if;
 
@@ -58,7 +59,7 @@ begin
   insert into public.questions (id, user_id, visibility, university_id, question,
       option_a, option_b, option_c, option_d, option_e, correct_answer, comment, subject, difficulty,
       filename, exam_name, exam_semester, exam_year, question_exam_number, question_case, case_text,
-      ai_commentary_status, created_at)
+      image_key, ai_commentary_status, created_at)
   select
     format('00000000-0000-4000-c000-%s', lpad(n::text, 12, '0'))::uuid,
     case when n <= 120 or n between 181 and 260 then anna when n <= 150 or n between 261 and 290 then ben else cleo end,
@@ -85,12 +86,18 @@ begin
     -- Questions 1-3 of each exam belong to one case.
     case when (n - 1) % 30 < 3 then 1 end,
     case when (n - 1) % 30 < 3 then format('Fallbeschreibung zu %s.', exam) end,
-    case when n <= 60 then 'completed' else 'pending' end,
+    case n when 120 then 'testbild-uni-a.png' when 205 then 'testbild-anna.png' end,
+    -- 201-205 are private, so there is commentary that only Anna may read.
+    case when n <= 60 or n between 201 and 205 then 'completed' else 'pending' end,
     now() - (500 - n) * interval '1 day'
   from generate_series(1, 300) as n
   cross join lateral (select (n - 1) / 30 as exam_no) as e
   cross join lateral (select format('Testklausur %s', exam_no + 1) as exam,
     (array['Anatomie', 'Physiologie', 'Biochemie', 'Pathologie', 'Pharmakologie', 'Innere Medizin'])[n % 6 + 1] as subject) as names;
+
+  -- Rows without files behind them: enough for the access rules. No question uses the last one.
+  insert into storage.objects (bucket_id, name)
+  values ('exam-images', 'testbild-uni-a.png'), ('exam-images', 'testbild-anna.png'), ('exam-images', 'testbild-ohne-frage.png');
 
   insert into public.ai_answer_comments (question_id, processing_status,
       chatgpt_chosen_answer, chatgpt_general_comment, chatgpt_comment_a, chatgpt_comment_b, chatgpt_comment_c, chatgpt_comment_d, chatgpt_comment_e,
