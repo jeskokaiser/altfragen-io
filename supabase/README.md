@@ -116,8 +116,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/schema-
 
 Every line must be equal. A line that differs means somebody changed the live
 schema without a file here, or the other way round. The query covers the objects
-in `public` with their grants and default privileges, the triggers on
-`auth.users`, the storage buckets and the storage policies. It leaves out two
-storage policies for a role no client uses, which are not in the baseline
-either, and does not look at cron jobs, extensions, Vault, publications, role
-settings or other schemas.
+in `public` with their grants and default privileges, the functions in `api`,
+the triggers on `auth.users`, the storage buckets and the storage policies. It
+leaves out two storage policies for a role no client uses, which are not in the
+baseline either, and does not look at cron jobs, extensions, Vault,
+publications, role settings or other schemas.

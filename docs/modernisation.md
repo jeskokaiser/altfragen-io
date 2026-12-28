@@ -262,6 +262,53 @@ had the same count and the same hash. The baseline records what is there, dead
 parts included: the exam reconstruction's functions, for one, name tables that
 no longer exist.
 
+**Answers move to one table, step 1 of 4: the structure.** `answer_attempts`
+will replace `user_progress` and `session_question_progress`, and
+`question_difficulty_ratings` the rating that sits in `user_progress` today
+(migration `create_answer_attempts`). Nothing reads or writes them yet, and no
+API role may write. One row is one answer; its id comes from the client, so an
+answer sent twice after a network error is stored once. `is_correct` is the
+outcome as `recordAttempt` works it out — a second answer does not count — and
+cannot be recomputed from the letter. `attempts_count` is more than 1 only for
+an old row that stands for several attempts: sum it, do not count rows. The
+schema `api` is where the functions go that the browser will call instead of
+tables; it is empty and not exposed yet.
+
+How an old row maps. `seed.sql` does the same for its 417 old rows; reading
+answers, results, counts and times back from the new tables gave no difference.
+
+- One attempt becomes one row with the old id, `created_at`, the **last** answer
+  and the result. Not the initial answer: some old rows have none.
+- More than one becomes two rows. The first has the old id, `created_at`, the
+  initial answer where it is known, and no result. The last has the id
+  `md5(id || ':last')::uuid`, `updated_at`, the last answer, the result and
+  `attempts_count - 1`.
+- `solution_viewed` becomes a column instead of an answer.
+- A rating without an answer (`attempts_count` 0) is only a rating.
+- `user_progress` allows null in `attempts_count` and `updated_at`: read them as
+  1 and as `created_at`.
+
+Next: mirror what the old path writes, copy the old rows, compare, then switch.
+What the later steps have to respect:
+
+- **Mirror.** The triggers come before the copy, or writes in between are lost.
+  They handle INSERT and UPDATE, because the second attempt and a changed rating
+  update the old row. They must never make the old write fail.
+- **Copy.** It must not overwrite what the mirror has already written. `user_id`
+  points to `profiles`, so old rows of an account without a profile cannot be
+  copied: count them, do not skip them silently. Rating a question changes
+  `user_progress.updated_at`, so with several attempts the time of the last
+  answer may really be that of the rating. A row that began as a rating counts
+  one attempt too many.
+- **Newest row.** With equal `answered_at` the session's row wins, as in
+  `ProgressPreference` today, then the higher `id`.
+- **Save function.** It takes the user from `auth.uid()`, checks that the session
+  is that user's and contains the question, sets `source`, `attempts_count` and
+  `recorded_at` itself, does not accept an `answered_at` in the future, and
+  notices an id that is already taken by a different answer.
+- **Switch.** `user_progress` blocks deleting a question somebody has answered.
+  Here the answers go with the question. Decide that before the old table goes.
+
 **The API row cap is handled where it bites.** The API returns at most 20,000
 rows per response and cuts the rest off without an error. That had been
 losing data: the dashboard's question list read each of its three sets in one
