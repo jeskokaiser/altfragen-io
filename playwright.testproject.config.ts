@@ -30,8 +30,8 @@ export default defineConfig({
       `npm run preview -- --outDir ${OUT_DIR} --host localhost --port 4174 --strictPort`,
     ].join(' && '),
     env: {
-      VITE_SUPABASE_URL: SUPABASE_URL,
-      VITE_SUPABASE_PUBLISHABLE_KEY: SUPABASE_KEY,
+      VITE_TESTPROJECT_URL: SUPABASE_URL,
+      VITE_TESTPROJECT_PUBLISHABLE_KEY: SUPABASE_KEY,
       VITE_GLITCHTIP_DSN: '',
       SENTRY_AUTH_TOKEN: '',
     },
