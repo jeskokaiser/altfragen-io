@@ -29,9 +29,37 @@ export type Database = {
         }
         Returns: undefined
       }
+      load_session_choices: {
+        Args: { p_exam_names?: string[] }
+        Returns: {
+          exam_name: string
+          questions: number
+          subjects: string[]
+          years: string[]
+        }[]
+      }
       load_session_questions: {
         Args: { p_count?: number; p_from?: number; p_session_id: string }
         Returns: Json
+      }
+      pick_session_questions: {
+        Args: {
+          p_count?: number
+          p_difficulty?: number
+          p_exam_names?: string[]
+          p_not_answered_since?: string
+          p_only_new?: boolean
+          p_only_wrong?: boolean
+          p_order?: string
+          p_semester?: string
+          p_subjects?: string[]
+          p_with_image?: boolean
+          p_years?: string[]
+        }
+        Returns: {
+          question_ids: string[]
+          total: number
+        }[]
       }
       save_answer: {
         Args: {

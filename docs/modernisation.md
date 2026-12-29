@@ -441,6 +441,45 @@ that `TrainingSessionService` leaves today.
   a position the session does not have. As with `save_answer`, sending those again
   does not help.
 
+Choosing, `api.load_session_choices` and `api.pick_session_questions` (migration
+`pick_session_questions`), so that the dialog no longer loads every question. Nobody
+calls them yet.
+
+- `load_session_choices` says per question set how many questions, which subjects and
+  which years there are. One call when the dialog opens is enough: "all sets" is the sum
+  and the union. An empty name stands for questions without a set. Do not offer it as a
+  choice, as the dialog does not today: `pick_session_questions` would not find them.
+- `pick_session_questions` returns how many questions fit (`total`) and up to `p_count`
+  of them in order. With the default 0 it only counts, so the number in the dialog and the
+  session come from the same condition.
+- Without `p_exam_names` both look at what the dialog offers: the user's own questions,
+  those of the university and, for users who have a university, the public ones. With
+  names they look at every readable question of these sets, as an exam does.
+- They run with the caller's rights and rely on the read policy of `questions`. Never
+  make them `SECURITY DEFINER`: with names they check nothing else.
+- Null means no filter, an empty list fits nothing. The form's empty list of subjects
+  means all, so the client has to send null.
+- What is the form's business stays in the client. Random selection ignores subject, year,
+  semester and "only wrong"; `p_not_answered_since` is midnight UTC. The two filters for
+  the year become one list, always sent: those `years` of the choice whose `parseInt` lies
+  in the range ("2023/24" counts as 2023), only the single year if one is chosen, and an
+  empty string for questions without a year where those belong.
+- Progress is merged as in `fetchMergedQuestionProgress`: the newest answer in a session,
+  and only without one the row in `user_progress`. A question that has only been rated is
+  not "new", as today. That the newest answer counts, wherever it was given, comes with
+  the new tables: in the old ones a rating looks like a newer answer. Then replace this
+  part, the client does not notice.
+- Three differences. The user's own difficulty always goes before that of the question.
+  Today only the dialog of an exam does that, so "Neue Session" on the dashboard and on the
+  sessions page misses what the user has rated. Shared questions whose owner has deleted
+  their account are offered; today those two drop them by accident (`.neq('user_id', ...)`
+  never matches null). And somebody without a university who picks a set gets public
+  questions of the same name as well, which the choice has not counted.
+- `enable_nestloop` is off inside `pick_session_questions`. The planner expects a handful
+  of questions where there are thousands, and would compare each with every ignored one.
+- The order is random, so a repeated call picks other questions. Keep the ids until the
+  session is confirmed, as the dialog does.
+
 The copy, a pg_cron job that has removed itself:
 
 - It read both old tables in the order of user and question, about 1,000 rows
@@ -890,6 +929,9 @@ entitlement survives a sign-out until the next read lands
   (`CommentsSection.tsx:51-89`).
 - "Ignore" on a question already marked unclear un-marks it.
 - Exam analytics shows "NaN%" for an exam without questions.
+- Questions without a year are left out of a new session even when the range of years is
+  untouched, unless it reaches from 2000 to today or the selection is random
+  (`questionFilters.ts`).
 - Exam days count as overdue from 02:00, because `due_date` is parsed as UTC
   midnight; "today" on the dashboard is UTC as well.
 - Other authors' comments show as "Unbekannt", because their `profiles` rows
@@ -1002,8 +1044,8 @@ it is a product decision before it is a technical one.
 question text, ~18–24 MB for a member of the large university — have arrived
 in two serial requests. A read of `questions` with that column list is the
 third-heaviest query in `pg_stat_statements` (35k calls, 227 ms mean) —
-very likely this one. Drop it from the dashboard; the session dialog needs
-six columns, or one database function that filters and picks ids.
+very likely this one. Drop it from the dashboard. The session dialog gets
+`api.pick_session_questions` instead, which exists and waits for the switch.
 
 **Questions are fetched by id, with every column, millions of times.** The
 heaviest query in the database is `select questions.*` by id: 3.3 million
