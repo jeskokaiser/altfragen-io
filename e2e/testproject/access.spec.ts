@@ -273,25 +273,53 @@ test('a public question is readable for everybody, but only its owner changes it
   expect(await read(question().delete().eq('id', id).select('id'))).toEqual([]);
 });
 
-test('an owner deletes a private question, but not a shared one', async () => {
+test('an owner deletes a private question', async () => {
+  const anna = await as('anna');
+  const [{ id }] = await read(
+    anna.from('questions').insert(newQuestion(ACCOUNTS.anna.id)).select('id'),
+  );
+  const remove = async (name: 'anna' | 'ben' | 'cleo') =>
+    read((await as(name)).from('questions').delete().eq('id', id).select('id'));
+
+  expect(await remove('ben')).toEqual([]);
+  expect(await remove('cleo')).toEqual([]);
+  expect(await remove('anna')).toEqual([{ id }]);
+});
+
+test('a shared question stays shared, and its owner cannot delete it', async () => {
   const anna = await as('anna');
   const [{ id }] = await read(
     anna.from('questions').insert(newQuestion(ACCOUNTS.anna.id)).select('id'),
   );
   const change = (to: object) => anna.from('questions').update(to).eq('id', id).select('id');
-  const remove = () => anna.from('questions').delete().eq('id', id).select('id');
+  const university = { visibility: 'university', university_id: UNI_A };
+  const everybody = { visibility: 'public', university_id: null };
 
-  expect(await read(change({ visibility: 'university', university_id: UNI_A }))).toHaveLength(1);
-  expect(await read(remove())).toEqual([]);
-  expect(await read(change({ visibility: 'public', university_id: null }))).toHaveLength(1);
-  expect(await read(remove())).toEqual([]);
-
-  expect(await read(change({ visibility: 'private' }))).toHaveLength(1);
-  for (const name of ['ben', 'cleo'] as const) {
-    const db = await as(name);
-    expect(await read(db.from('questions').delete().eq('id', id).select('id'))).toEqual([]);
+  for (const shared of [university, everybody, university]) {
+    expect(await read(change(shared))).toHaveLength(1);
+    // Taking it back first would be the way around the rule for deleting.
+    await expectRefused(change({ visibility: 'private', university_id: null }));
+    await expectRefused(change({ visibility: 'private' }));
+    await expectRefused(change({ visibility: null, university_id: null }));
+    // An upsert is an update as well.
+    await expectRefused(
+      anna
+        .from('questions')
+        .upsert({
+          ...newQuestion(ACCOUNTS.anna.id),
+          id,
+          visibility: 'private',
+          university_id: null,
+        })
+        .select('id'),
+    );
+    expect(await read(anna.from('questions').delete().eq('id', id).select('id'))).toEqual([]);
+    expect(
+      await read(anna.from('questions').select('visibility, university_id').eq('id', id)),
+    ).toEqual([shared]);
   }
-  expect(await read(remove())).toEqual([{ id }]);
+  // Its content is still the owner's to edit.
+  expect(await read(change({ difficulty: 2 }))).toHaveLength(1);
 });
 
 test('a question only takes an image its editor can read', async () => {
