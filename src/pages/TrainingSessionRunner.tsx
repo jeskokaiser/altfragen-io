@@ -5,13 +5,14 @@ import { useTrainingSession } from '@/hooks/useTrainingSessions';
 import { fetchQuestionDetails } from '@/services/DatabaseService';
 import { Question } from '@/types/Question';
 import { AnswerState } from '@/types/Answer';
+import { LoadingState } from '@/components/ds/States';
 import QuestionDisplayWithAI from '@/components/training/QuestionDisplayWithAI';
 import { TrainingSessionService } from '@/services/TrainingSessionService';
 import { saveSessionAnswer, sendAnswers, waitingAnswers } from '@/services/answerOutbox';
 import { useQueryClient } from '@tanstack/react-query';
 
-/** How long leaving the session waits for the last answer, which the analysis needs. */
-const LAST_ANSWER_MS = 3000;
+/** How long leaving the session waits for its status and the last answer to be stored. */
+const LONGEST_GOODBYE_MS = 3000;
 
 /** The first and the last answer to a question, as the question display restores them. */
 const answerState = (
@@ -50,6 +51,7 @@ const TrainingSessionRunnerPage: React.FC = () => {
   // Answers of this visit. They join `questionProgress` with the next step: while
   // the question is open, its display knows them better.
   const answeredHere = useRef(new Map<string, AnswerState>());
+  const [isLeaving, setIsLeaving] = useState(false);
 
   const currentIndex =
     moved && moved.sessionId === session?.id ? moved.index : (session?.current_index ?? 0);
@@ -88,6 +90,8 @@ const TrainingSessionRunnerPage: React.FC = () => {
       // Skip if we already have progress for this question
       if (questionProgress.has(currentQuestion.id)) return;
 
+      // Taken before reading: one that arrives in between is in neither afterwards.
+      const onTheirWay = waitingAnswers(session.id, currentQuestion.id);
       try {
         const progress = await TrainingSessionService.getQuestionProgress({
           sessionId: session.id,
@@ -119,7 +123,7 @@ const TrainingSessionRunnerPage: React.FC = () => {
         }
 
         // An earlier visit may have left answers that are still on their way.
-        for (const { answer } of waitingAnswers(session.id, currentQuestion.id)) {
+        for (const { answer } of onTheirWay) {
           state = withAnswer(state, answer);
         }
         if (state) {
@@ -145,43 +149,14 @@ const TrainingSessionRunnerPage: React.FC = () => {
     loadMissingQuestions();
   };
 
-  const lastAnswerSent = () =>
-    Promise.race([sendAnswers(), new Promise((resolve) => setTimeout(resolve, LAST_ANSWER_MS))]);
-
-  const handleNext = async () => {
-    if (!session) return;
-    const nextIndex = currentIndex + 1;
-    if (nextIndex >= (session.total_questions || 0)) {
-      // Update status to completed and wait for it to finish
-      try {
-        await Promise.all([setStatus('completed'), lastAnswerSent()]);
-        // Invalidate all relevant query keys to ensure analytics page shows fresh data
-        if (sessionId) {
-          queryClient.invalidateQueries({ queryKey: ['training-session', sessionId] });
-          queryClient.invalidateQueries({ queryKey: ['training-session', sessionId, user?.id] });
-          queryClient.invalidateQueries({ queryKey: ['session-questions', sessionId] });
-          queryClient.invalidateQueries({ queryKey: ['session-progress', sessionId] });
-        }
-        // Navigate to session analytics page
-        navigate(`/training/session/${sessionId}/analytics`);
-      } catch (error) {
-        console.error('Error updating session status:', error);
-        // Still navigate even if status update fails
-        navigate(`/training/session/${sessionId}/analytics`);
-      }
-      return;
-    }
-    goTo(nextIndex);
-  };
-
-  const handlePrevious = async () => {
-    if (!session) return;
-    goTo(Math.max(0, currentIndex - 1));
-  };
-
-  const handleQuit = async () => {
+  const leave = async (status: 'paused' | 'completed') => {
+    setIsLeaving(true);
     try {
-      await Promise.all([setStatus('paused'), lastAnswerSent()]);
+      // The analysis shows both. Without a connection they follow later.
+      await Promise.race([
+        Promise.all([setStatus(status), sendAnswers()]),
+        new Promise((resolve) => setTimeout(resolve, LONGEST_GOODBYE_MS)),
+      ]);
       // Invalidate all relevant query keys to ensure analytics page shows fresh data
       if (sessionId) {
         queryClient.invalidateQueries({ queryKey: ['training-session', sessionId] });
@@ -189,12 +164,26 @@ const TrainingSessionRunnerPage: React.FC = () => {
         queryClient.invalidateQueries({ queryKey: ['session-questions', sessionId] });
         queryClient.invalidateQueries({ queryKey: ['session-progress', sessionId] });
       }
-      navigate(`/training/session/${sessionId}/analytics`);
     } catch (error) {
-      console.error('Error updating session status:', error);
       // Still navigate even if status update fails
-      navigate(`/training/session/${sessionId}/analytics`);
+      console.error('Error updating session status:', error);
     }
+    navigate(`/training/session/${sessionId}/analytics`);
+  };
+
+  const handleNext = () => {
+    if (!session) return;
+    const nextIndex = currentIndex + 1;
+    if (nextIndex >= (session.total_questions || 0)) {
+      leave('completed');
+    } else {
+      goTo(nextIndex);
+    }
+  };
+
+  const handlePrevious = () => {
+    if (!session) return;
+    goTo(Math.max(0, currentIndex - 1));
   };
 
   // Only notes the answer for going back to the question. onSessionRecordAttempt saves it.
@@ -203,6 +192,13 @@ const TrainingSessionRunnerPage: React.FC = () => {
     const before =
       answeredHere.current.get(currentQuestion.id) ?? questionProgress.get(currentQuestion.id);
     answeredHere.current.set(currentQuestion.id, withAnswer(before, answer));
+    // Out of date now, and the display would restore it when the question is edited.
+    setQuestionProgress((prev) => {
+      if (!prev.has(currentQuestion.id)) return prev;
+      const next = new Map(prev);
+      next.delete(currentQuestion.id);
+      return next;
+    });
   };
 
   // Nothing loads the edited question again, so going back to it needs the new version here.
@@ -216,6 +212,9 @@ const TrainingSessionRunnerPage: React.FC = () => {
   if (isLoading || !session) {
     return <div className="flex items-center justify-center min-h-[50vh]">Lade Session…</div>;
   }
+
+  // The display has already cleared the last question, which could be answered again.
+  if (isLeaving) return <LoadingState label="Session wird gespeichert …" />;
 
   if (!currentQuestion) {
     return (
@@ -236,7 +235,7 @@ const TrainingSessionRunnerPage: React.FC = () => {
           onPrevious={handlePrevious}
           onAnswer={handleAnswer}
           userAnswerState={currentAnswerState}
-          onQuit={handleQuit}
+          onQuit={() => leave('paused')}
           onQuestionUpdate={handleQuestionUpdate}
           onSessionRecordAttempt={async (answer, isCorrect, _viewedSolution, isFirstAttempt) => {
             if (!session || !user || !currentQuestion) return;

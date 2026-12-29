@@ -38,11 +38,22 @@ let double: typeof import('@/test/supabaseDouble');
 const loadPage = async () => {
   vi.resetModules();
   double = await import('@/test/supabaseDouble');
-  vi.doMock('@/integrations/supabase/client', () => ({ supabase: double.supabaseDouble }));
+  double.setUsualResponse('save_answer', { data: true });
+  const auth = {
+    getSession: async () => ({ data: { session: loggedIn && { user: { id: loggedIn } } } }),
+  };
+  vi.doMock('@/integrations/supabase/client', () => ({
+    supabase: { ...double.supabaseDouble, auth },
+  }));
   outbox = await import('./answerOutbox');
 };
 let events: string[];
-const start = (userId = 'u1') => outbox.startAnswerOutbox(userId, ({ type }) => events.push(type));
+/** The account the browser is logged in with, which another tab may change. */
+let loggedIn: string | null;
+const start = (userId = 'u1') => {
+  loggedIn = userId;
+  return outbox.startAnswerOutbox(userId, ({ type }) => events.push(type));
+};
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: new Date('2026-01-01T10:00:00Z') });
@@ -94,7 +105,7 @@ describe('saving', () => {
     outbox.saveSessionAnswer(answer('q1', 'B'));
     outbox.saveSessionAnswer(answer('q1', 'A'));
     outbox.saveSessionAnswer(answer('q2', 'C'));
-    await Promise.resolve();
+    while (sent().length === 0) await Promise.resolve();
     expect(sent()).toEqual(['q1B']);
     await settle();
     expect(sent()).toEqual(['q1B', 'q1A', 'q2C']);
@@ -158,6 +169,9 @@ describe('without a connection', () => {
     ['an expired login', refusal('42501', 401)],
     ['a gateway without a database behind it', { error: { message: '<html>' }, status: 502 }],
     ['an API that is not ready', refusal('PGRST002', 503)],
+    // Both of these come without an error from the client library.
+    ['an empty reply', { data: null, status: 204 }],
+    ['a reply that is not from the function', { data: [], status: 200 }],
   ])('keeps the answer after %s', async (_name, response) => {
     double.queueResponse('save_answer', response);
     start();
@@ -258,6 +272,38 @@ describe('across visits', () => {
     start('u1');
     await settle();
     expect(calls()).toHaveLength(2);
+  });
+
+  it('waits while another tab is logged in with another account', async () => {
+    start();
+    await settle();
+    loggedIn = 'u2';
+    outbox.saveSessionAnswer(answer('q1'));
+    await settle();
+    expect(calls()).toHaveLength(0);
+    loggedIn = 'u1';
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(events).toEqual(['saved']);
+  });
+
+  it('does not give up an answer that went out under another account', async () => {
+    start();
+    await settle();
+    double.queueResponse('save_answer', refusal('42501', 403));
+    outbox.saveSessionAnswer(answer('q1'));
+    while (calls().length === 0) await Promise.resolve();
+    loggedIn = 'u2';
+    await settle();
+    expect(events).toEqual([]);
+    expect(outbox.waitingAnswers('s1', 'q1')).toHaveLength(1);
+  });
+
+  it('skips a stored answer that cannot be read', async () => {
+    storage.unsaved_answer_u1_broken = '{';
+    storage.unsaved_answer_u1_x = JSON.stringify({ ...answer('q1'), id: 'x', answeredAt: '1' });
+    start();
+    await settle();
+    expect(sent()).toEqual(['q1A']);
   });
 
   it('keeps the answer in memory where nothing can be stored', async () => {

@@ -71,14 +71,27 @@ const forget = (answer: WaitingAnswer) => {
 };
 
 const readStored = (userId: string): WaitingAnswer[] => {
+  const read = (key: string): WaitingAnswer[] => {
+    try {
+      return [JSON.parse(localStorage.getItem(key) ?? '')];
+    } catch {
+      return []; // An unreadable one must not hide the others.
+    }
+  };
   try {
     return Object.keys(localStorage)
       .filter((key) => key.startsWith(`${KEY_PREFIX}${userId}_`))
-      .map((key) => JSON.parse(localStorage.getItem(key) ?? '') as WaitingAnswer)
+      .flatMap(read)
       .sort((a, b) => a.answeredAt.localeCompare(b.answeredAt));
   } catch {
     return [];
   }
+};
+
+/** Another tab can change the login before this one hears of it. */
+const isLoggedIn = async (userId: string) => {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.user.id === userId;
 };
 
 type Outcome =
@@ -90,8 +103,10 @@ type Outcome =
   | 'offline';
 
 const send = async (answer: WaitingAnswer): Promise<Outcome> => {
+  if (!(await isLoggedIn(answer.userId))) return 'offline';
+
   const viewed = answer.answer === 'solution_viewed';
-  const { error, status } = await supabase
+  const { data, error, status } = await supabase
     .schema('api')
     .rpc('save_answer', {
       p_id: answer.id,
@@ -104,7 +119,9 @@ const send = async (answer: WaitingAnswer): Promise<Outcome> => {
     })
     .abortSignal(AbortSignal.timeout(TIMEOUT_MS));
 
-  if (!error) return 'saved';
+  // The function always says whether the answer counts as right. Anything else is
+  // not its reply, however successful it looks.
+  if (!error) return typeof data === 'boolean' ? 'saved' : 'offline';
   // 0: no reply. 401: the login has expired, which comes as 42501 as well.
   if (status === 0 || status === 401) return 'offline';
   if (error.code === NO_PROFILE) {
@@ -112,6 +129,7 @@ const send = async (answer: WaitingAnswer): Promise<Outcome> => {
     return 'saved';
   }
   const refused = REFUSED.includes(error.code);
+  if (refused && !(await isLoggedIn(answer.userId))) return 'offline';
   if (refused || failures === 0) reportError(error, 'save-answer'); // not every retry
   if (refused) return 'refused';
   // Five characters are an error of the database about this one call. Anything

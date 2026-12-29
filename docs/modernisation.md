@@ -473,8 +473,8 @@ tables, which `save_answer` keeps right, so going back is a revert.
 - An answer stays in memory and in `localStorage` (`unsaved_answer_<user>_<id>`)
   until the database has confirmed it, and the next visit sends what is left. One
   account never sends the answers of another; they wait for its next login.
-- One at a time, in order. No reply, an expired login or a gateway error ends the
-  round, any other error of the database holds back only later answers to the same
+- One at a time, in order. No reply, an expired login, another account logged in
+  from another tab, or a gateway error ends the round, any other error of the database holds back only later answers to the same
   question. The next round starts after 2 to 60 seconds, with a new answer, or
   when the network or the tab comes back.
 - `42501`, `22023`, `23505` and `23514` are given up, with a message to the user.
@@ -483,13 +483,17 @@ tables, which `save_answer` keeps right, so going back is a revert.
 - From the second failure in a row a notice says that answers are not saved yet.
 - Going back to a question shows what was answered in this visit instead of
   reading it again, and a stored answer that loads late no longer replaces a new one.
-- Leaving the session waits up to three seconds for the last answer, because the
-  analysis counts what is in the database.
+- Leaving the session waits up to three seconds for its status and the last answer,
+  because the analysis counts what is in the database. It shows no question
+  meanwhile: a second click on the last one would make a right answer wrong.
+- One gap is left, in the database: the trigger `trg_sqp_updated` stamps the old row
+  with the time a repeated answer arrives, not that of the click. If it was sent
+  days later and the question was answered in another session since, the statistics
+  take the older answer for the newest. `answer_attempts` has the right time.
 
 Next: load the questions with `api.load_session_questions`, then store position
-and end with `api.save_session_state` (today "Fertig" does not leave the session
-while the browser is offline, because the status waits for the network). What
-is left to respect:
+and end with `api.save_session_state`. Neither is sent again after an error yet.
+What is left to respect:
 
 - **Compare again** right before the switch. An account that gets a profile only
   now is missing its older answers, and an answer the mirror gave up on is out of
@@ -1028,9 +1032,9 @@ Done). The browser specs in `e2e/` are the yardstick for the rebuild: they were
 green against the version live on 2026-12-28 (but for the OCR file limit, which
 was not live yet) and must stay green while the parts behind them are replaced.
 
-- `training.spec.ts`: login → training session → answer, including what
-  `recordAttempt` writes for a wrong-then-right and a right-at-once answer;
-  continuing after a reload, after "Unterbrechen" and from another device.
+- `training.spec.ts`: login → training session → answer, including what is
+  stored for a wrong-then-right and a right-at-once answer; answers sent again after
+  a lost connection; continuing after a reload, after "Unterbrechen" and from another device.
 - `upload.spec.ts` and `ocr-upload.spec.ts`: CSV, batch documents with polling
   and review, OCR. The single-PDF upload (`PDFUpload.tsx`) has no tab that leads
   to it, so it has no spec.

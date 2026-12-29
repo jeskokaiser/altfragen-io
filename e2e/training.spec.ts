@@ -514,6 +514,34 @@ test('an answer given before the stored one has loaded stays', async ({ page }) 
   await expect(page.getByRole('button', { name: 'Antwort A: Alpha, richtig' })).toBeVisible();
 });
 
+test('finishing on a slow connection leaves no blank question to answer again', async ({
+  page,
+}) => {
+  const tables = seed();
+  tables.training_sessions[0].current_index = 1;
+  await login(page, tables);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/rpc/save_answer', async (route) => {
+    if (route.request().method() === 'POST') await released;
+    await route.fallback();
+  });
+
+  await page.goto('/training/session/s1');
+  await page.getByRole('button', { name: 'Antwort C: Gamma' }).click();
+  await page.getByRole('button', { name: 'Fertig' }).click();
+  await expect(page.getByText('Session wird gespeichert')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Antwort C: Gamma' })).toHaveCount(0);
+  await page.keyboard.press('3');
+
+  // The analysis opens after a few seconds all the same, and counts the answer once it is in.
+  await expect(page).toHaveURL('/training/session/s1/analytics');
+  await expect(page.getByText('0 von 2 Fragen beantwortet (0%)')).toBeVisible();
+  release();
+  await expect(page.getByText('1 von 2 Fragen beantwortet (50%)')).toBeVisible();
+  expect(tables.session_question_progress).toMatchObject([{ attempts_count: 1, is_correct: true }]);
+});
+
 for (const { action, button, saved } of [
   { action: 'asking for the solution', button: 'Lösung anzeigen', saved: [] },
   {

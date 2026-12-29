@@ -31,6 +31,7 @@ export interface RecordedQuery {
 }
 
 const responses = new Map<string, SupabaseResult[]>();
+const usualResponses = new Map<string, SupabaseResult>();
 
 /** Every query built since the last reset, in the order they were started. */
 export const recordedQueries: RecordedQuery[] = [];
@@ -42,9 +43,15 @@ export const queueResponse = (table: string, result: SupabaseResult) => {
   responses.set(table, queued);
 };
 
+/** What `table` answers when nothing is queued, instead of an empty list. */
+export const setUsualResponse = (table: string, result: SupabaseResult) => {
+  usualResponses.set(table, result);
+};
+
 /** Clears queued responses and recorded queries. Call it in `beforeEach`. */
 export const resetSupabaseDouble = () => {
   responses.clear();
+  usualResponses.clear();
   recordedQueries.length = 0;
 };
 
@@ -63,7 +70,7 @@ export const payloadOf = (
 };
 
 const nextResponse = (table: string): SupabaseResult =>
-  responses.get(table)?.shift() ?? { data: [], error: null };
+  responses.get(table)?.shift() ?? usualResponses.get(table) ?? { data: [], error: null };
 
 const CHAIN_METHODS = [
   'select',
