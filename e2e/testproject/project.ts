@@ -54,6 +54,16 @@ export const ACCOUNTS = {
 export type Account = keyof typeof ACCOUNTS;
 export const NAMES = Object.keys(ACCOUNTS) as Account[];
 
+/** Three more accounts of the seed, without rows of their own: an admin of
+ * University A, a member with an unconfirmed address, and one without a university. */
+export const SPECIAL = {
+  dora: { id: '00000000-0000-4000-b000-000000000004', email: 'dora@uni-a.test' },
+  emil: { id: '00000000-0000-4000-b000-000000000005', email: 'emil@uni-a.test' },
+  finn: { id: '00000000-0000-4000-b000-000000000006', email: 'finn@ohne-uni.test' },
+};
+const LOGINS = { ...ACCOUNTS, ...SPECIAL };
+export type Login = keyof typeof LOGINS;
+
 const QUESTION_PREFIX = '00000000-0000-4000-c000-';
 export const questionId = (n: number) => QUESTION_PREFIX + String(n).padStart(12, '0');
 /** The seed's number of a question, or null for one a test has added. */
@@ -67,14 +77,14 @@ export type Client = SupabaseClient<Database>;
 const options = { auth: { persistSession: false, autoRefreshToken: false } };
 export const anonymous: Client = createClient<Database>(SUPABASE_URL, SUPABASE_KEY, options);
 
-const clients = new Map<Account, Client>();
+const clients = new Map<Login, Client>();
 /** The database as this account sees it, past the app but not past the access rules. */
-export const as = async (account: Account): Promise<Client> => {
+export const as = async (account: Login): Promise<Client> => {
   const known = clients.get(account);
   if (known) return known;
   const client = createClient<Database>(SUPABASE_URL, SUPABASE_KEY, options);
   const { error } = await client.auth.signInWithPassword({
-    email: ACCOUNTS[account].email,
+    email: LOGINS[account].email,
     password: PASSWORD,
   });
   if (error) throw error;
@@ -84,11 +94,11 @@ export const as = async (account: Account): Promise<Client> => {
 
 /**
  * Remove what a spec has added under its `mark`, also what an aborted run left
- * behind. Questions it has shared stay: no account here may delete them. The
- * SQL in supabase/README.md does.
+ * behind. Questions it has shared stay: their owner may not delete them. The SQL
+ * in supabase/README.md does.
  */
-export const cleanUp = async (mark: string) => {
-  for (const account of NAMES) {
+export const cleanUp = async (mark: string, accounts: Login[] = NAMES) => {
+  for (const account of accounts) {
     const db = await as(account);
     for (const { error } of await Promise.all([
       db.from('training_sessions').delete().like('title', `${mark}%`),

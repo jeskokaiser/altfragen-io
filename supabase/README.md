@@ -25,10 +25,11 @@ artificial ones from `seed.sql`.
 
 ## Artificial data
 
-`seed.sql` creates two universities, three accounts, 300 questions and their
-answers, sessions, comments and AI commentary. It refuses to run on a database
-that already has users, questions, universities or files. Its header says who the
-accounts are and who must not see what.
+`seed.sql` creates two universities, three accounts with 300 questions and their
+answers, sessions, comments and AI commentary, and three accounts without any: an
+admin, a member with an unconfirmed address, somebody without a university. It
+refuses to run on a database that already has users, questions, universities or
+files. Its header says who the accounts are and who must not see what.
 
 The accounts have no password, because this repository is public. To log in as
 them, set one yourself, in the SQL editor of the test project or on your local
@@ -37,7 +38,7 @@ database, and never commit it:
 ```sql
 update auth.users
 set encrypted_password = extensions.crypt('<your password>', extensions.gen_salt('bf'))
-where email in ('anna@uni-a.test', 'ben@uni-a.test', 'cleo@uni-b.test');
+where email like '%.test';
 ```
 
 The **test project** is a separate Supabase project with the same schema and
@@ -50,7 +51,7 @@ are questions but not the ones it is about: leave it out there.
 
 ## Browser tests against the test project
 
-`e2e/testproject/` runs the real app and direct API calls as the three accounts
+`e2e/testproject/` runs the real app and direct API calls as the accounts
 of `seed.sql`. `access.spec.ts` checks who can read and write what, `app.spec.ts`
 the way from login to a finished session and a CSV upload, `mirror.spec.ts` that
 answers also reach the new answer tables, `save-answer.spec.ts` the function that
@@ -58,7 +59,7 @@ will save them, `load-session-questions.spec.ts` the one that loads the question
 of a session, `create-and-end-session.spec.ts` those that create one and end it,
 `pick-session-questions.spec.ts` those that choose its questions. CI does not run them, because they need a password:
 
-1. Set a random password for the three accounts, as above. The API has to expose
+1. Set a random password for the accounts, as above. The API has to expose
    the schema `api` as well, which the test project does since 2026-12-29
    (`alter role authenticator set pgrst.db_schemas = 'public, graphql_public, api'`,
    which wins over the dashboard).
@@ -81,20 +82,29 @@ of a session, `create-and-end-session.spec.ts` those that create one and end it,
    ```
 
    and, in the test project only, the questions the tests have shared. A shared
-   question stays shared, so none of the three accounts can delete it:
+   question stays shared, so its owner cannot delete it:
 
    ```sql
-   delete from public.questions where filename like 'e2e-access%';
+   delete from public.questions where filename like 'e2e-%';
    ```
 
 The tests refuse the live project's address, and a build that contains it does
-not start. They remove what they add, with three exceptions: the questions they
-have shared (step 3), a few `updated_at` times of the seed that move, and an
-account's row in `user_preferences`, which its first login creates.
+not start. They remove what they add, except for the questions they have shared
+(step 3) and what no account may delete: rows in `user_preferences`, rows in
+`user_ai_comment_usage` and `user_private_ai_quota` dated 2000-01-01, and the
+image `e2e-rules.png`. A few `updated_at` times of the seed move as well.
 Behind an HTTPS proxy Node also needs `NODE_USE_ENV_PROXY=1`.
 
-`access.spec.ts` names the seed's questions by number. Whoever changes `seed.sql`
-or an access rule updates it in the same commit.
+`access.spec.ts` and `every-rule.spec.ts` name rows of the seed. Whoever changes
+`seed.sql` or an access rule updates them in the same commit.
+
+`every-rule.spec.ts` goes through every table, view, function in `public` and
+bucket: what may be read, and who may add, change and delete. Its lists `TABLES` and
+`FUNCTIONS` say who may do what. A new table or function fails the typecheck, in
+CI as well, until it has a line there; the functions in `api` have specs of their
+own instead. Whoever changes a rule should see a test fail with the rule opened
+on purpose. A rule for changing or deleting that is too wide stays unnoticed where
+people read only their own rows: the API finds a row only by reading it.
 
 ## Change the schema
 

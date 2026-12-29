@@ -114,6 +114,39 @@ test('login, continue a session, answer, finish', async ({ page }) => {
   expect(tables.training_sessions[0].status).toBe('completed');
 });
 
+test('a viewed solution is stored as viewed, and keeps what was answered before', async ({
+  page,
+}) => {
+  const tables = seed();
+  await openSession(page, tables);
+  const solution = page.getByRole('button', { name: 'Lösung anzeigen' });
+  const next = page.getByRole('button', { name: 'Weiter' });
+
+  // Without an answer: never right.
+  await expect(next).toBeDisabled();
+  await solution.click();
+  await expect(page.getByRole('button', { name: 'Antwort A: Alpha, richtig' })).toBeVisible();
+  const viewed = { last_answer: 'solution_viewed', viewed_solution: true, is_correct: false };
+  await expect
+    .poll(() => tables.session_question_progress)
+    .toMatchObject([{ question_id: 'q1', ...viewed, attempts_count: 1 }]);
+  await next.click();
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 2' })).toBeVisible();
+
+  // After a wrong answer: both are stored, and that answer stays the first.
+  await page.getByRole('button', { name: 'Antwort B: Beta' }).click();
+  await solution.click();
+  await expect(page.getByRole('button', { name: 'Antwort C: Gamma, richtig' })).toBeVisible();
+  await expect
+    .poll(() => tables.session_question_progress[1])
+    .toMatchObject({ question_id: 'q2', initial_answer: 'B', ...viewed, attempts_count: 2 });
+  expect(tables.answer_attempts).toMatchObject([
+    { question_id: 'q1', answer: 'solution_viewed' },
+    { question_id: 'q2', answer: 'B' },
+    { question_id: 'q2', answer: 'solution_viewed' },
+  ]);
+});
+
 test('ignoring a question leaves the AI comments of the next one closed', async ({ page }) => {
   const tables = seed();
   tables.ai_answer_comments = ['q1', 'q2'].map((id) => ({

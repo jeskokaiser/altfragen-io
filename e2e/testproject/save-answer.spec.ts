@@ -133,6 +133,22 @@ test('viewing the solution leaves a right answer right', async () => {
   ]);
 });
 
+test('after the solution no answer is right any more', async () => {
+  const { right } = await letters(MINE);
+  const session = await newSession('anna', [MINE]);
+  expect(await ok(save('anna', { session, letter: null }))).toBe(false);
+  const viewed = { last_answer: 'solution_viewed', viewed_solution: true, is_correct: false };
+  expect(await oldRow(session)).toMatchObject([{ ...viewed, attempts_count: 1 }]);
+  expect(await ok(save('anna', { session, letter: right, at: 60 }))).toBe(false);
+  expect(await oldRow(session)).toMatchObject([
+    { initial_answer: 'solution_viewed', attempts_count: 2, is_correct: false },
+  ]);
+  expect(await attempts(session)).toEqual([
+    [null, false, 'app', 1],
+    [right, false, 'app', 1],
+  ]);
+});
+
 test('an answer that arrives late takes its place in the order', async () => {
   const { right, wrong } = await letters(MINE);
   const session = await newSession('anna', [MINE]);

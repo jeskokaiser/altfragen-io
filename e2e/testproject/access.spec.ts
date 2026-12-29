@@ -143,8 +143,10 @@ for (const name of NAMES) {
 }
 
 test('comments: private ones stay private, public ones within the university', async () => {
-  const contents = async (db: Client) =>
-    (await read(db.from('question_comments').select('content'))).map((row) => row.content).sort();
+  // Without what other specs add at the same time.
+  const seeded = (db: Client) =>
+    db.from('question_comments').select('content').not('content', 'like', 'e2e-%');
+  const contents = async (db: Client) => (await read(seeded(db))).map((row) => row.content).sort();
   const shared = ['Antwort von Ben.', 'Öffentlicher Kommentar von Anna.'];
   expect(await contents(await as('anna'))).toEqual([...shared, 'Private Notiz von Anna.'].sort());
   expect(await contents(await as('ben'))).toEqual(shared);
