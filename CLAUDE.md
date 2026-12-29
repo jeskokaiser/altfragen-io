@@ -81,7 +81,9 @@ default, so its migration must revoke that. If the client calls it with a
 user as a parameter, it checks that user against `auth.uid()` --
 `ai_private_credits_remaining` shows the pattern. Prefer `SECURITY INVOKER`,
 as `list_question_subjects()` is, when RLS already allows what the function
-reads.
+reads. A function the browser calls goes into the schema `api`, with the caller's
+rights; what needs more goes into `private`, which is never exposed.
+`api.save_answer` shows the pattern.
 
 **The schema lives in `supabase/migrations/`.** Apply a change as a named
 migration, after a rolled-back trial, and commit the same SQL as
@@ -90,8 +92,9 @@ applied file. `supabase/README.md` has the steps, how to build the database
 locally, and how to check that the live schema and the files still match.
 
 **`src/integrations/supabase/types.ts` is generated.** Regenerate it after any
-schema change -- via the Supabase MCP server's `generate_typescript_types`, or
-`npx supabase gen types typescript --project-id ynzxzhpivcmkpipanltd`. It had
+schema change, for the schemas `public` and `api` -- via the Supabase MCP server's
+`generate_typescript_types`, or `npx supabase gen types typescript --project-id
+ynzxzhpivcmkpipanltd --schema public,api`. It had
 drifted for months once: the app compiled, and the drift surfaced as `as any`
 casts and columns silently read as `undefined` at runtime. If a column looks
 absent from the types, regenerate before reaching for a cast.

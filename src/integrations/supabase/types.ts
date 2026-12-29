@@ -12,6 +12,33 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "13.0.5"
   }
+  api: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      save_answer: {
+        Args: {
+          p_answer: string
+          p_answered_at: string
+          p_id: string
+          p_question_id: string
+          p_session_id: string
+          p_solution_viewed: boolean
+        }
+        Returns: boolean
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
       ai_answer_comments: {
@@ -1986,6 +2013,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  api: {
+    Enums: {},
+  },
   public: {
     Enums: {
       app_role: ["admin", "moderator", "user"],

@@ -32,7 +32,7 @@ items (kind, item) as (
     where t.typnamespace = 'public'::regnamespace group by enumtypid
   union all
   select 'function', format('%s owner=%s comment=%s', pg_get_functiondef(oid), proowner::regrole, obj_description(oid, 'pg_proc'))
-    from pg_proc where pronamespace in ('public'::regnamespace, to_regnamespace('api')) and prokind in ('f', 'p')
+    from pg_proc where pronamespace in ('public'::regnamespace, to_regnamespace('api'), to_regnamespace('private')) and prokind in ('f', 'p')
   union all
   select 'trigger', format('%s enabled=%s', pg_get_triggerdef(t.oid), t.tgenabled)
     from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
@@ -58,11 +58,11 @@ items (kind, item) as (
   union all
   select 'grant', format('%s %s %s', p.oid::regprocedure, g.grantee::regrole, g.privilege_type || case when g.is_grantable then '*' else '' end)
     from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) g
-    where p.pronamespace in ('public'::regnamespace, to_regnamespace('api')) and g.grantee <> p.proowner
+    where p.pronamespace in ('public'::regnamespace, to_regnamespace('api'), to_regnamespace('private')) and g.grantee <> p.proowner
   union all
   select 'grant', format('schema %s %s %s', n.nspname, g.grantee::regrole, g.privilege_type)
     from pg_namespace n, aclexplode(n.nspacl) g
-    where n.nspname in ('public', 'api', 'backup') and g.grantee <> n.nspowner
+    where n.nspname in ('public', 'api', 'private', 'backup') and g.grantee <> n.nspowner
   union all
   select 'default privilege', format('%s %s %s %s', defaclnamespace::regnamespace, defaclobjtype, g.grantee::regrole, string_agg(g.privilege_type || case when g.is_grantable then '*' else '' end, ',' order by g.privilege_type))
     from pg_default_acl, aclexplode(defaclacl) g

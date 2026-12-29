@@ -266,19 +266,20 @@ had the same count and the same hash. The baseline records what is there, dead
 parts included: the exam reconstruction's functions, for one, name tables that
 no longer exist.
 
-**Answers move to one table, steps 1 to 3 of 4.** `answer_attempts`
+**Answers move to one table, steps 1 to 3 of 4, and the function that saves.** `answer_attempts`
 will replace `user_progress` and `session_question_progress`, and
 `question_difficulty_ratings` the rating that sits in `user_progress` today
 (migration `create_answer_attempts`). Since 2026-12-28 triggers mirror what the
 old path writes into them (migration `mirror_answers`), and the older rows have
 been copied (migration `copy_old_answers`). Nothing reads them yet, and no API
-role may write. One row is one answer; its id
+role may write except through `api.save_answer`, which the app does not call yet. One row is one answer; its id
 comes from the client, so an answer sent twice after a network error is stored
 once. `is_correct` is the outcome as `recordAttempt` works it out — a second
 answer does not count — and cannot be recomputed from the letter.
 `attempts_count` is more than 1 only for an old row that stands for several
-attempts: sum it, do not count rows. The schema `api` is where the functions go that the browser will call instead of
-tables; it is empty and not exposed yet.
+attempts: sum it, do not count rows. The schema `api` is where the functions go
+that the browser will call instead of tables; it is not exposed yet, on the test
+project only.
 
 How an old row maps, in the trigger as in the copy:
 
@@ -314,6 +315,49 @@ The mirror, the triggers `mirror_answer` on the two old tables:
 - A lock on the new tables or on `profiles` now holds up answers. Change those
   tables with a short `lock_timeout` and build indexes `concurrently`.
 
+Saving, `api.save_answer` (migration `save_answer`), for sessions only: one-off
+runs have no entry in the app any more.
+
+- It runs with the caller's rights, so the read policy of `questions` decides
+  which question may be answered. The writing half is
+  `private.store_answer`, `SECURITY DEFINER` in a schema that must never be
+  exposed: it trusts its caller on whether the letter is right.
+- The client makes `p_id` once per click and sends the same one again until it
+  gets a reply. A known id with the same answer returns the stored result; with
+  another answer it is refused (`23505`). `42501` means that session, question or
+  login do not fit, `22023` a malformed call, `23503` an account without a
+  profile, which the old path still saves for. Sending those again does not help;
+  after a network error, a timeout (`57014`, `55P03`) or a deadlock (`40P01`) it
+  does.
+- `p_answered_at` is the time of the click, by the device's clock. An answer that
+  arrives after a later one takes its place in the order, and the later one no
+  longer counts as the first. Two times are wrong for certain, before the session
+  began and in the future: such answers count in the order they arrive. The
+  client cannot tell, so it sends the answers to a question one after the other.
+- A known id is looked up only after session and question have been checked. If
+  the question has become unreadable since, a repeated call gets `42501` although
+  the answer is stored.
+- The rule is that of `recordAttempt`: only the first answer in a session can be
+  right, viewing the solution keeps what was. The server compares the first
+  character of `correct_answer`, as the app does. One difference: a letter after
+  the viewed solution never counts, where the old path left it to the client.
+- What came before is read from `answer_attempts` alone. If the mirror has given
+  up on the first answer, the next one counts as the first. That is to be closed
+  before the switch: bring in the old row first, as the mirror does with `old`.
+- On a question answered on both paths, server times (old path) meet device times.
+  With a wrong clock the order can be wrong there, and a late answer does not
+  correct a `legacy` row after it.
+- In the same transaction it brings the row in `session_question_progress` up to
+  date. That is why every statistic stays right and the app can go back to the
+  old path at any time. This part goes with the old table.
+- The mirror looks away while it does (setting `private.answer_is_stored`). An
+  old tab that goes on with such a question adds one row per answer instead of
+  the mapping above.
+- Every query on `answer_attempts` names the user, not only the session.
+- Once there are rows with `source = 'app'`, never bring back an older version of
+  `mirror_session_question_progress`, and leave their questions out when you
+  repair with `store_legacy_answer`: both would count those answers twice.
+
 The copy, a pg_cron job that has removed itself:
 
 - It read both old tables in the order of user and question, about 1,000 rows
@@ -341,7 +385,14 @@ may be above zero, but have to be explained:
 - `time_differs`: something other than an answer, usually a rating, moved the old
   `updated_at`.
 
-Next: the functions in `api`, then switch. What they have to respect:
+Questions that `api.save_answer` has written are compared separately
+(`app_questions`). `app_not_in_old` has to be zero. The other three,
+`app_attempts_differ`, `app_outcome_differs` and `app_answer_differs`, may be above
+zero only where an old tab and the new path answered the same question at the
+same moment: the old path reads the count and then writes it back.
+
+Next: the functions that create a session, load its questions and end it, then
+switch. What is left to respect:
 
 - **Compare again** right before the switch. An account that gets a profile only
   now is missing its older answers, and an answer the mirror gave up on is out of
@@ -352,10 +403,8 @@ Next: the functions in `api`, then switch. What they have to respect:
   `on conflict do update`.
 - **Newest row.** With equal `answered_at` the session's row wins, as in
   `ProgressPreference` today, then the higher `id`.
-- **Save function.** It takes the user from `auth.uid()`, checks that the session
-  is that user's and contains the question, sets `source`, `attempts_count` and
-  `recorded_at` itself, does not accept an `answered_at` in the future, and
-  notices an id that is already taken by a different answer.
+- **Expose `api`** first: Supabase dashboard, Project Settings, Data API, Exposed
+  schemas. Add `api` there, never `private`.
 - **Switch.** `user_progress` blocks deleting a question somebody has answered
   outside a session, a private one included. Here the answers go with the
   question. For private questions that is intended. An owner can
