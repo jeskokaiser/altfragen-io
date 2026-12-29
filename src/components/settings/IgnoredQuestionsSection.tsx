@@ -38,6 +38,7 @@ const IgnoredQuestionsSection = () => {
       queryClient.invalidateQueries({ queryKey: ['ignored-questions'] });
       queryClient.invalidateQueries({ queryKey: ['questions'] });
       queryClient.invalidateQueries({ queryKey: ['ignored-questions-count'] });
+      queryClient.invalidateQueries({ queryKey: ['question-ignored'] });
     } catch (error) {
       console.error('Error unignoring question:', error);
       toast.error('Fehler beim Entfernen der Ignorierung');

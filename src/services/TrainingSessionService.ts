@@ -232,32 +232,6 @@ export class TrainingSessionService {
     return new Map([...latest].map(([questionId, { isCorrect }]) => [questionId, isCorrect]));
   }
 
-  // Get progress for a specific question in a session
-  static async getQuestionProgress(params: {
-    sessionId: string;
-    userId: string;
-    questionId: string;
-  }): Promise<{
-    last_answer: string | null;
-    initial_answer: string | null;
-    attempts_count: number;
-    is_correct: boolean | null;
-    viewed_solution: boolean;
-  } | null> {
-    const { sessionId, userId, questionId } = params;
-
-    const { data, error } = await supabase
-      .from('session_question_progress')
-      .select('last_answer, initial_answer, attempts_count, is_correct, viewed_solution')
-      .eq('session_id', sessionId)
-      .eq('user_id', userId)
-      .eq('question_id', questionId)
-      .maybeSingle();
-
-    if (error) throw error;
-    return data;
-  }
-
   // Per-question per-session progress to support resume and stats
   static async recordAttempt(params: {
     sessionId: string;

@@ -44,7 +44,9 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { MessageSquare } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getCommentsForQuestion } from '@/services/CommentService';
-import { recordAnswerAttempt, setUserDifficulty } from '@/services/UserProgressService';
+import { useQuestionRating } from '@/hooks/useQuestionRating';
+import { aiCommentaryKey, commentsKey, DETAILS_LIFETIME_MS } from '@/lib/questionQueryKeys';
+import { recordAnswerAttempt } from '@/services/UserProgressService';
 import { reportError } from '@/lib/errorReporting';
 
 interface QuestionDisplayWithAIProps {
@@ -65,6 +67,8 @@ interface QuestionDisplayWithAIProps {
   onQuit: () => void;
   onQuestionUpdate?: (updatedQuestion: Question) => void;
   onQuestionIgnored?: (questionId: string) => void;
+  /** Set when the user has stepped here: focus starts at the question, as after every step. */
+  focusOnMount?: boolean;
 }
 
 const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
@@ -79,6 +83,7 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
   onQuestionUpdate,
   onQuestionIgnored,
   onSessionRecordAttempt,
+  focusOnMount = false,
 }) => {
   const [showFeedback, setShowFeedback] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -96,7 +101,6 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(400);
   const [isResizing, setIsResizing] = useState(false);
-  const [difficultyUpdateKey, setDifficultyUpdateKey] = useState(0);
   const sidebarRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const panelHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -137,9 +141,10 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
 
   // Fetch AI commentary data
   const { data: aiCommentary, isLoading: aiLoading } = useQuery({
-    queryKey: ['ai-commentary', currentQuestion.id],
+    queryKey: aiCommentaryKey(currentQuestion.id),
     queryFn: () => AIAnswerCommentaryService.getCommentaryForQuestion(currentQuestion.id),
     enabled: !!currentQuestion.id,
+    staleTime: DETAILS_LIFETIME_MS,
   });
 
   const aiConsensus = useMemo(
@@ -150,13 +155,23 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
 
   // Fetch comments to show their number in the SessionBar
   const { data: comments } = useQuery({
-    queryKey: ['question-comments', currentQuestion.id, user?.id],
+    queryKey: commentsKey(currentQuestion.id, user?.id),
     queryFn: () => getCommentsForQuestion(currentQuestion.id),
     enabled: !!currentQuestion.id && !!user?.id,
+    staleTime: DETAILS_LIFETIME_MS,
   });
 
+  // False once the display is gone, which it is while the next question still loads.
+  const isShown = useRef(true);
+  useEffect(() => {
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
+
   // After "Weiter", focus moves to the new question so screen readers start there.
-  const shownQuestionId = useRef(questionData.id);
+  const shownQuestionId = useRef(focusOnMount ? null : questionData.id);
   useEffect(() => {
     if (shownQuestionId.current !== questionData.id) {
       shownQuestionId.current = questionData.id;
@@ -221,7 +236,6 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
       setSelectedAnswer(null);
       setInitialAnswer(null);
       setCanShowAIContent(false);
-      setDifficultyUpdateKey(0);
     }
 
     // Initialize/restore state from userAnswerState if it exists
@@ -331,6 +345,8 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
       queryClient.invalidateQueries({ queryKey: ['total-answers', user.id] });
       queryClient.invalidateQueries({ queryKey: ['total-attempts', user.id] });
       queryClient.invalidateQueries({ queryKey: ['user-progress', user.id] });
+      // As before, the number of attempts changes with the next visit to the question.
+      queryClient.invalidateQueries({ queryKey: ['question-rating'], refetchType: 'none' });
     } catch (error) {
       console.error('Error saving answer progress:', error);
       reportError(error, 'save-answer');
@@ -370,8 +386,8 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
     }
   };
 
-  // True when another question came up while a handler of this one was waiting for the server.
-  const questionChanged = () => shownQuestionId.current !== currentQuestion.id;
+  // True when the user has left the question while a handler of this one was waiting for the server.
+  const questionChanged = () => !isShown.current || shownQuestionId.current !== currentQuestion.id;
 
   const handleAnswerClick = async (answer: string) => {
     const answerLetter = answer.charAt(0).toUpperCase() as 'A' | 'B' | 'C' | 'D' | 'E';
@@ -510,6 +526,8 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
 
   const { isLoading: unclearLoading, toggleUnclear } = useUnclearQuestions(currentQuestion.id);
 
+  const { rate } = useQuestionRating(currentQuestion.id, user?.id);
+
   // Toggle ChatGPT enhanced version: if currently chatgpt, switch to none; otherwise switch to chatgpt
   const handleToggleChatGPT = () => {
     const currentVersion = preferences?.enhancedAIVersion ?? 'none';
@@ -536,15 +554,12 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
     if (newDifficulty < 1 || newDifficulty > 5) return;
 
     try {
-      await setUserDifficulty(user.id, currentQuestion.id, newDifficulty);
+      await rate(newDifficulty);
 
       toast.info(`Schwierigkeitsgrad auf ${newDifficulty} gesetzt`);
 
       // Invalidate queries to refresh UI
       queryClient.invalidateQueries({ queryKey: ['user-progress', user.id] });
-
-      // Trigger re-render of DifficultyControls
-      setDifficultyUpdateKey((prev) => prev + 1);
     } catch (error) {
       console.error('Error updating difficulty:', error);
       toast.error('Fehler beim Aktualisieren des Schwierigkeitsgrads');
@@ -813,7 +828,6 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
         <div className="p-4 md:p-6">
           <div className="mb-4 flex items-start justify-between gap-3">
             <DifficultyControls
-              key={`${currentQuestion.id}-${difficultyUpdateKey}`}
               questionId={currentQuestion.id}
               difficulty={currentQuestion.difficulty || 3}
               disabled={false}
@@ -1080,6 +1094,7 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
     <CommentsSection
       questionId={currentQuestion.id}
       questionVisibility={currentQuestion.visibility || 'private'}
+      staleTime={DETAILS_LIFETIME_MS}
     />
   );
 
