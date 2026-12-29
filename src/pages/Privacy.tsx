@@ -246,9 +246,10 @@ const Privacy = () => {
             <section className="space-y-2">
               <h2 className="text-xl font-semibold">8. Cookies und Speicherung im Browser</h2>
               <p>
-                Wir speichern Ihren Anmeldestatus und Ihre Einstellungen im lokalen Speicher Ihres
-                Browsers. Das ist für den von Ihnen gewünschten Dienst unbedingt erforderlich (§ 25
-                Abs. 2 Nr. 2 TDDDG) und braucht daher keine Einwilligung.
+                Wir speichern Ihren Anmeldestatus, Ihre Einstellungen und Antworten, die noch nicht
+                an uns übertragen werden konnten, im lokalen Speicher Ihres Browsers. Das ist für
+                den von Ihnen gewünschten Dienst unbedingt erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG)
+                und braucht daher keine Einwilligung.
               </p>
               <p>
                 Wir verwenden keine Analyse-, Werbe- oder Tracking-Cookies und binden keine
