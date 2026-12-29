@@ -55,7 +55,7 @@ of `seed.sql`. `access.spec.ts` checks who can read and write what, `app.spec.ts
 the way from login to a finished session and a CSV upload, `mirror.spec.ts` that
 answers also reach the new answer tables, `save-answer.spec.ts` the function that
 will save them, `load-session-questions.spec.ts` the one that loads the questions
-of a session. CI does not run them, because they need a password:
+of a session, `create-and-end-session.spec.ts` those that create one and end it. CI does not run them, because they need a password:
 
 1. Set a random password for the three accounts, as above. The API has to expose
    the schema `api` as well, which the test project does since 2026-12-29

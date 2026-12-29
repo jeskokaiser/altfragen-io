@@ -20,6 +20,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      create_session: {
+        Args: {
+          p_filter_settings: Json
+          p_id: string
+          p_question_ids: string[]
+          p_title: string
+        }
+        Returns: undefined
+      }
       load_session_questions: {
         Args: { p_count?: number; p_from?: number; p_session_id: string }
         Returns: Json
@@ -34,6 +43,14 @@ export type Database = {
           p_solution_viewed: boolean
         }
         Returns: boolean
+      }
+      save_session_state: {
+        Args: {
+          p_current_index: number
+          p_session_id: string
+          p_status?: string
+        }
+        Returns: undefined
       }
     }
     Enums: {

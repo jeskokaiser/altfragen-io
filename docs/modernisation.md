@@ -266,7 +266,7 @@ had the same count and the same hash. The baseline records what is there, dead
 parts included: the exam reconstruction's functions, for one, name tables that
 no longer exist.
 
-**Answers move to one table, steps 1 to 3 of 4, and the function that saves.** `answer_attempts`
+**Answers move to one table, steps 1 to 3 of 4, and the functions of the training.** `answer_attempts`
 will replace `user_progress` and `session_question_progress`, and
 `question_difficulty_ratings` the rating that sits in `user_progress` today
 (migration `create_answer_attempts`). Since 2026-12-28 triggers mirror what the
@@ -398,6 +398,37 @@ the user's rating, whether they ignore it, comments.
   expired token does not get that far, the API refuses it with 401.
   Sending it again is always safe.
 
+Creating and ending, `api.create_session` and `api.save_session_state` (migration
+`create_and_end_session`). Both run with the caller's rights and leave the rows
+that `TrainingSessionService` leaves today.
+
+- The client makes `p_id` once per click and keeps it with the finished list of
+  questions until it gets a reply: every new selection is shuffled again, and a
+  known id with other questions is refused (`23505`). Sent again unchanged it
+  succeeds and changes nothing, however far the session has got by then. Title and
+  filters are not compared.
+- Creating returns nothing: the client goes on with its own id. It must not send
+  the call again once the session has been deleted, which would bring it back empty.
+- New limits, refused with `22023`: 500 characters of title, 10,000 questions,
+  20,000 bytes of filters. Today neither the title nor the free number of questions
+  (`QuestionCountSelect.tsx`) has one: give both fields theirs with the switch.
+- The questions are not checked, only that they are different ones. One that has
+  become unreadable must not stop the whole session; loading and answering check
+  each of them.
+- `save_session_state` stores the position, on every step, and with a status also
+  that the session is `paused` or `completed`. The last call carries both, so it
+  makes up for a step that got lost. `save_answer` does not move the position:
+  skipping and going back move without an answer, and an answer sent again would
+  throw the session back.
+- What arrives last wins, so the client sends these calls one after the other. A
+  newer one may replace a waiting one of the same session, but has to take over its
+  status, or the end is lost. As today, going on with a paused session
+  leaves it `paused`, and quitting a completed one makes it `paused` again.
+- Every call moves `updated_at`, which sorts the lists.
+- `42501` means no login or not the caller's session, `22023` a malformed call or
+  a position the session does not have. As with `save_answer`, sending those again
+  does not help.
+
 The copy, a pg_cron job that has removed itself:
 
 - It read both old tables in the order of user and question, about 1,000 rows
@@ -433,8 +464,8 @@ same moment (the old path reads the count and then writes it back), or where the
 mirror gave up on an old tab's answer after the first `app` row. That one leaves
 an `answer mirror: …` warning in the logs, and the answer is really missing.
 
-Next: the functions that create a session and end it, then
-switch. What is left to respect:
+Next: the new training screen on these four functions, which is the switch. What
+is left to respect:
 
 - **Compare again** right before the switch. An account that gets a profile only
   now is missing its older answers, and an answer the mirror gave up on is out of
