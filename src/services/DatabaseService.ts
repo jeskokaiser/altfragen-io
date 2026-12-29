@@ -427,9 +427,8 @@ export const fetchQuestionsByExamName = async (
  * A change of `visibility` brings `university_id` with it: the university's
  * when the question is shared with one, none otherwise. The database refuses a
  * change that breaks this rule. Pass `visibility` with the editing user's
- * `universityId`, and only when it changes or the question is the user's own
- * -- passing it unchanged for someone else's question would move another
- * university's question to the editor's.
+ * `universityId`, and only when it changes: passed along unchanged it can still
+ * change `university_id`, which the database refuses to anyone but the owner.
  */
 export const updateQuestion = async (
   questionId: string,

@@ -189,6 +189,60 @@ test('documents are parsed, reviewed and saved for the own university', async ({
   ]);
 });
 
+const PRIVATE = { visibility: 'private', university_id: null };
+const SHARED = { visibility: 'university', university_id: 'u1' };
+
+// The review lists every question of the file, those of an earlier upload
+// included. Saving it must neither take shared ones back nor share private ones.
+for (const { name, choice, earlier, now } of [
+  { name: 'private upload, shared before', choice: /^Privat/, earlier: SHARED, now: PRIVATE },
+  { name: 'shared upload, private before', choice: /^Universität/, earlier: PRIVATE, now: SHARED },
+]) {
+  test(`the review leaves alone who a question is shared with: ${name}`, async ({ page }) => {
+    const tables = seed();
+    tables.questions.push({
+      id: 'q-before',
+      question: 'Frage vom ersten Upload',
+      option_a: 'Alpha',
+      option_b: 'Beta',
+      correct_answer: 'A',
+      subject: 'Anatomie',
+      difficulty: 3,
+      filename: 'Anatomie_WS21.pdf',
+      user_id: USER.id,
+      ...earlier,
+      created_at: '2025-01-01T00:00:00Z',
+    });
+    await page.clock.install();
+    await openUpload(page, tables);
+    const { checks } = await fakeParser(page, tables);
+
+    await page.getByRole('tab', { name: 'Batch Dokumente' }).click();
+    const panel = page.getByRole('tabpanel', { name: 'Batch Dokumente' });
+    const visibility = panel.getByRole('combobox').first();
+    await visibility.click();
+    await page.getByRole('option', { name: choice }).click();
+    await upload(page, 'Batch Dokumente').setInputFiles([file('Anatomie_WS21.pdf', PDF)]);
+    await panel.getByPlaceholder('z.B. Anatomie Klausur').first().fill('Anatomie');
+    await panel.getByRole('button', { name: 'Auf alle anwenden' }).click();
+    await panel.getByRole('button', { name: 'Alle Dokumente verarbeiten' }).click();
+    // Changing it now would no longer reach the questions.
+    await expect(visibility).toBeDisabled();
+
+    await passWait(page, checks, taskId(1));
+    await expect(page.getByLabel('Frage', { exact: true })).toHaveValue('Frage vom ersten Upload');
+    await page.getByLabel('Frage', { exact: true }).fill('Korrigierte Frage?');
+    await page.getByRole('button', { name: 'Alle speichern' }).click();
+    await page.clock.runFor(1_000);
+
+    await expect(page.getByText('2 Fragen erfolgreich aktualisiert')).toBeVisible();
+    expect(tables.questions).toMatchObject([
+      { question: 'Korrigierte Frage?', ...earlier },
+      { question: 'Frage aus Anatomie_WS21.pdf', ...now },
+    ]);
+  });
+}
+
 test('a document that fails does not stop the next one', async ({ page }) => {
   const tables = seed();
   await page.clock.install();

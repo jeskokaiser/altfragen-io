@@ -409,27 +409,23 @@ const PDFUpload: React.FC<PDFUploadProps> = ({
     try {
       // Update questions in the database instead of creating new ones
       for (const question of reviewedQuestions) {
-        // The uploader's own questions, so visibility goes along every time.
-        await updateQuestion(
-          question.id,
-          {
-            question: question.question,
-            optionA: question.optionA,
-            optionB: question.optionB,
-            optionC: question.optionC,
-            optionD: question.optionD,
-            optionE: question.optionE,
-            subject: question.subject,
-            correctAnswer: question.correctAnswer,
-            comment: question.comment,
-            difficulty: question.difficulty,
-            visibility: question.visibility,
-            semester: question.semester,
-            year: question.year,
-            exam_name: question.exam_name,
-          },
-          universityId,
-        );
+        // Without the visibility: the upload has set it, and the review also lists
+        // questions of earlier uploads of the same file, which may be shared.
+        await updateQuestion(question.id, {
+          question: question.question,
+          optionA: question.optionA,
+          optionB: question.optionB,
+          optionC: question.optionC,
+          optionD: question.optionD,
+          optionE: question.optionE,
+          subject: question.subject,
+          correctAnswer: question.correctAnswer,
+          comment: question.comment,
+          difficulty: question.difficulty,
+          semester: question.semester,
+          year: question.year,
+          exam_name: question.exam_name,
+        });
       }
 
       onQuestionsLoaded(reviewedQuestions);
@@ -469,7 +465,6 @@ const PDFUpload: React.FC<PDFUploadProps> = ({
       <div className="flex flex-col items-center gap-6 w-full max-w-4xl mx-auto">
         <PDFQuestionReview
           questions={extractedQuestions}
-          visibility={visibility}
           onSave={handleReviewSave}
           onCancel={handleReviewCancel}
           filename={selectedFile?.name || 'PDF'}
