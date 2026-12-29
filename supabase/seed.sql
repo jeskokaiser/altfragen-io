@@ -105,7 +105,26 @@ begin
   select id, 'completed',
     'A', 'Künstlicher Kommentar 1.', 'Zu A.', 'Zu B.', 'Zu C.', 'Zu D.', 'Zu E.',
     'B', 'Künstlicher Kommentar 2.', 'Zu A.', 'Zu B.', 'Zu C.', 'Zu D.', 'Zu E.'
-  from public.questions where ai_commentary_status = 'completed';
+  from public.questions
+  where ai_commentary_status = 'completed' and right(id::text, 12)::int not between 4 and 6;
+
+  -- Question 4 has every model there ever was, 5 only the three old ones, 6 those
+  -- and a new one that failed. The app shows the old ones only without a new one.
+  insert into public.ai_answer_comments
+  select (jsonb_populate_record(null::public.ai_answer_comments, texts || more || jsonb_build_object(
+    'id', gen_random_uuid(), 'question_id', format('00000000-0000-4000-c000-%s', lpad(n::text, 12, '0')),
+    'processing_status', 'completed', 'created_at', now(), 'updated_at', now()))).*
+  from (values
+    (4, '.', '{"perplexity_sources": [{"id": 1, "title": "Künstliche Quelle", "url": "https://example.org"}]}'::jsonb),
+    (5, '^(openai|claude|gemini)_(general_)?comment', '{}'),
+    (6, '^(openai|claude|gemini)_(general_)?comment', '{"perplexity_general_comment": "Fehler: künstlich"}')
+  ) as kind (n, pattern, more)
+  cross join lateral (
+    select jsonb_object_agg(attname, case when attname like '%chosen_answer' then 'A' else 'Zu ' || attname end) as texts
+    from pg_attribute
+    where attrelid = 'public.ai_answer_comments'::regclass and attnum > 0 and not attisdropped
+      and atttypid = 'text'::regtype and attname ~ pattern
+  ) as filled;
 
   insert into public.ai_commentary_summaries (question_id, summary_general_comment, summary_comment_a, summary_comment_b,
       summary_comment_c, summary_comment_d, summary_comment_e, model_agreement_analysis)

@@ -20,6 +20,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      load_session_questions: {
+        Args: { p_count?: number; p_from?: number; p_session_id: string }
+        Returns: Json
+      }
       save_answer: {
         Args: {
           p_answer: string

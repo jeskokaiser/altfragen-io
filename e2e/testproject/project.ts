@@ -26,7 +26,7 @@ if (
 }
 
 /** The accounts of `supabase/seed.sql`, and the numbers of the questions each may read. */
-const range = (from: number, to: number) =>
+export const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => from + index);
 const PUBLIC = range(181, 200);
 export const UNI_A = '00000000-0000-4000-a000-00000000000a';
