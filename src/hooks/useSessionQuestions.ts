@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { aiCommentaryKey, commentsKey, ignoredKey, ratingKey } from '@/lib/questionQueryKeys';
+import {
+  aiCommentaryKey,
+  commentsKey,
+  DETAILS_LIFETIME_MS,
+  ignoredKey,
+  ratingKey,
+} from '@/lib/questionQueryKeys';
 import {
   loadSessionQuestions,
   nextPosition,
@@ -9,19 +15,11 @@ import {
 import type { Question } from '@/types/Question';
 
 const PACKAGE_SIZE = 5;
-/**
- * How long what came with a package counts as fresh. Longer than it takes to work
- * through one, or the screen would read it again question by question.
- */
-const DETAILS_LIFETIME_MS = 30 * 60 * 1000;
 
 /** Hands the details to the queries of the training screen, which keep them up to date from here on. */
 const shareDetails = (queryClient: QueryClient, userId: string, loaded: SessionQuestion[]) => {
   const share = (queryKey: string[], data: unknown) => {
-    queryClient.setQueryDefaults([queryKey[0]], {
-      staleTime: DETAILS_LIFETIME_MS,
-      gcTime: DETAILS_LIFETIME_MS,
-    });
+    queryClient.setQueryDefaults([queryKey[0]], { gcTime: DETAILS_LIFETIME_MS });
     queryClient.setQueryData(queryKey, data);
   };
   loaded.forEach(({ question, aiCommentary, comments, userProgress, isIgnored }) => {
@@ -41,8 +39,8 @@ export interface Target {
 
 /**
  * The questions of a session around `target`, loaded in packages: the one with
- * the current question and the one after it, so that 5 to 9 questions are ready
- * when the connection drops. A package is loaded once per visit.
+ * the current question and its neighbours, so that 5 to 9 questions on either side
+ * are ready when the connection drops. A package is loaded once per visit.
  */
 export const useSessionQuestions = (
   sessionId: string | undefined,
@@ -66,6 +64,8 @@ export const useSessionQuestions = (
       },
       staleTime: Infinity,
       gcTime: 0, // The next visit reads the answers again.
+      // Offline it has to fail instead of waiting without a word.
+      networkMode: 'always' as const,
       // Only for a package that has failed: the others never go stale.
       refetchOnReconnect: true,
       refetchOnWindowFocus: true,
@@ -86,7 +86,9 @@ export const useSessionQuestions = (
   const needed =
     current === null
       ? []
-      : [current, current + 1].filter((number) => number * PACKAGE_SIZE < total);
+      : [current, current + 1, current - 1].filter(
+          (number) => number >= 0 && number * PACKAGE_SIZE < total,
+        );
   const missing = needed.filter((number) => !wanted.includes(number));
   if (sessionId && userId && missing.length > 0) setWanted([...wanted, ...missing]);
 

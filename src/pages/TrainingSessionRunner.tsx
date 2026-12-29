@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSessionQuestions, type Target } from '@/hooks/useSessionQuestions';
 import { useTrainingSession } from '@/hooks/useTrainingSessions';
 import { AnswerState } from '@/types/Answer';
+import { Button } from '@/components/ui/button';
 import { ErrorState, LoadingState } from '@/components/ds/States';
 import QuestionDisplayWithAI from '@/components/training/QuestionDisplayWithAI';
 import { saveSessionAnswer, sendAnswers } from '@/services/answerOutbox';
@@ -21,7 +22,7 @@ const TrainingSessionRunner: React.FC = () => {
   const { session, isLoading, setIndex, setStatus } = useTrainingSession(sessionId, user?.id);
 
   // Where the user has moved to: from then on this leads the stored index.
-  const [moved, setMoved] = useState<Target | null>(null);
+  const [moved, setMoved] = useState<(Target & { from: number }) | null>(null);
   // Answers of this visit. They lead what was loaded with the questions.
   const [given, setGiven] = useState(new Map<string, AnswerState>());
   // Answered since the last step. While such a question is open, its display knows
@@ -40,7 +41,7 @@ const TrainingSessionRunner: React.FC = () => {
 
   const goTo = (index: number, step: Target['step']) => {
     // Update UI immediately
-    setMoved({ index, step });
+    setMoved({ index, step, from: position });
     setJustAnswered(new Set());
     // Sync to database in background
     setIndex(index).catch((error) => {
@@ -105,12 +106,29 @@ const TrainingSessionRunner: React.FC = () => {
   }
 
   if (!currentQuestion) {
-    return hasFailed ? (
+    return (
       <div className="mx-auto max-w-reading px-4 py-8">
-        <ErrorState title="Die Frage konnte nicht geladen werden." onRetry={retry} />
+        {hasFailed ? (
+          <ErrorState title="Die Frage konnte nicht geladen werden." onRetry={retry} />
+        ) : (
+          <LoadingState label="Frage wird geladen …" />
+        )}
+        {/* Without a connection this can take long, and must not be a dead end. */}
+        <div className="mt-4 flex justify-center gap-2">
+          {moved && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => goTo(moved.from, moved.step === 1 ? -1 : 1)}
+            >
+              Zur letzten Frage
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => leave('paused')}>
+            Unterbrechen
+          </Button>
+        </div>
       </div>
-    ) : (
-      <LoadingState label="Frage wird geladen …" />
     );
   }
 
@@ -131,6 +149,7 @@ const TrainingSessionRunner: React.FC = () => {
           }
           onQuit={() => leave('paused')}
           onQuestionUpdate={updateQuestion}
+          focusOnMount={moved !== null}
           onSessionRecordAttempt={async (answer, isCorrect, _viewedSolution, isFirstAttempt) => {
             if (!session || !user || !currentQuestion) return;
 

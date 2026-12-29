@@ -382,7 +382,7 @@ in the app any more.
 
 Loading, `api.load_session_questions` (migration `load_session_questions`), up
 to ten questions of a session at a time, each with everything the training screen
-reads one by one today: the question, AI comments, the answer in this session,
+read one by one before: the question, AI comments, the answer in this session,
 the user's rating, whether they ignore it, comments.
 
 - It only reads, with the caller's rights, so the policies decide as they do for
@@ -390,8 +390,8 @@ the user's rating, whether they ignore it, comments.
   `ai_commentary_summaries`, which the app loads and never shows.
 - `position` is the place in `question_ids`, counted from 0. Without `p_from` it
   begins at `current_index`. A question that is gone or no longer readable keeps
-  its position and comes as `question: null`; the client skips it. Today the
-  runner leaves it out and everything behind it moves up, and stores its
+  its position and comes as `question: null`; the client skips it. The old
+  runner left it out, so everything behind it moved up, and stored its
   `current_index` in that shorter list. So the few open sessions with such a gap
   go on a little earlier than they were left, and once a client stores the new
   positions, going back to the old runner lands too far along in such a session.
@@ -504,8 +504,8 @@ tables, which `save_answer` keeps right, so going back is a revert.
 the positions named below.
 
 - Packages of five at fixed places (0-4, 5-9, ...): the one with the current
-  question and the one after it, so 5 to 9 questions are ready when the connection
-  drops. Each is loaded once per visit and never reused by the next one, which has
+  question and its neighbours, so 5 to 9 questions on either side are ready when the
+  connection drops. Each is loaded once per visit and never reused by the next one, which has
   to see the newer answers.
 - What comes with a question goes into the queries the training screen already
   uses (`src/lib/questionQueryKeys.ts`) and counts as fresh for 30 minutes there.
@@ -519,6 +519,9 @@ the positions named below.
   database function does.
 - A package that fails is tried three times, then with every step, when the network
   or the window comes back, and by a button when its question is the current one.
+  Until then the user can go back to the last question or leave.
+- While a question loads, the display is gone. Whatever it still waited for must not
+  move the session or count as an answer (`questionChanged`).
 - A question whose package is there costs two requests, the answer and the position,
   plus the address of an image, and for free users the count of AI comments.
 

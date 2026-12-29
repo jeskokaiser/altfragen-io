@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
-import { ignoredKey } from '@/lib/questionQueryKeys';
+import { DETAILS_LIFETIME_MS, ignoredKey } from '@/lib/questionQueryKeys';
 import { UnclearQuestionsService } from '@/services/UnclearQuestionsService';
 import { toast } from 'sonner';
 
@@ -16,6 +16,7 @@ export const useUnclearQuestions = (questionId?: string) => {
     queryKey,
     queryFn: () => UnclearQuestionsService.isQuestionUnclearForUser(questionId),
     enabled: !!questionId && !!user?.id,
+    staleTime: DETAILS_LIFETIME_MS,
   });
   const setIsUnclear = async (unclear: boolean) => {
     // A read under way would put the older status back.

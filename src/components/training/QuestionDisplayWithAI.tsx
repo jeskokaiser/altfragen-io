@@ -45,7 +45,7 @@ import { MessageSquare } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getCommentsForQuestion } from '@/services/CommentService';
 import { useQuestionRating } from '@/hooks/useQuestionRating';
-import { aiCommentaryKey, commentsKey } from '@/lib/questionQueryKeys';
+import { aiCommentaryKey, commentsKey, DETAILS_LIFETIME_MS } from '@/lib/questionQueryKeys';
 import { recordAnswerAttempt } from '@/services/UserProgressService';
 import { reportError } from '@/lib/errorReporting';
 
@@ -67,6 +67,8 @@ interface QuestionDisplayWithAIProps {
   onQuit: () => void;
   onQuestionUpdate?: (updatedQuestion: Question) => void;
   onQuestionIgnored?: (questionId: string) => void;
+  /** Set when the user has stepped here: focus starts at the question, as after every step. */
+  focusOnMount?: boolean;
 }
 
 const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
@@ -81,6 +83,7 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
   onQuestionUpdate,
   onQuestionIgnored,
   onSessionRecordAttempt,
+  focusOnMount = false,
 }) => {
   const [showFeedback, setShowFeedback] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -141,6 +144,7 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
     queryKey: aiCommentaryKey(currentQuestion.id),
     queryFn: () => AIAnswerCommentaryService.getCommentaryForQuestion(currentQuestion.id),
     enabled: !!currentQuestion.id,
+    staleTime: DETAILS_LIFETIME_MS,
   });
 
   const aiConsensus = useMemo(
@@ -154,10 +158,20 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
     queryKey: commentsKey(currentQuestion.id, user?.id),
     queryFn: () => getCommentsForQuestion(currentQuestion.id),
     enabled: !!currentQuestion.id && !!user?.id,
+    staleTime: DETAILS_LIFETIME_MS,
   });
 
+  // False once the display is gone, which it is while the next question still loads.
+  const isShown = useRef(true);
+  useEffect(() => {
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
+
   // After "Weiter", focus moves to the new question so screen readers start there.
-  const shownQuestionId = useRef(questionData.id);
+  const shownQuestionId = useRef(focusOnMount ? null : questionData.id);
   useEffect(() => {
     if (shownQuestionId.current !== questionData.id) {
       shownQuestionId.current = questionData.id;
@@ -331,6 +345,8 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
       queryClient.invalidateQueries({ queryKey: ['total-answers', user.id] });
       queryClient.invalidateQueries({ queryKey: ['total-attempts', user.id] });
       queryClient.invalidateQueries({ queryKey: ['user-progress', user.id] });
+      // As before, the number of attempts changes with the next visit to the question.
+      queryClient.invalidateQueries({ queryKey: ['question-rating'], refetchType: 'none' });
     } catch (error) {
       console.error('Error saving answer progress:', error);
       reportError(error, 'save-answer');
@@ -370,8 +386,8 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
     }
   };
 
-  // True when another question came up while a handler of this one was waiting for the server.
-  const questionChanged = () => shownQuestionId.current !== currentQuestion.id;
+  // True when the user has left the question while a handler of this one was waiting for the server.
+  const questionChanged = () => !isShown.current || shownQuestionId.current !== currentQuestion.id;
 
   const handleAnswerClick = async (answer: string) => {
     const answerLetter = answer.charAt(0).toUpperCase() as 'A' | 'B' | 'C' | 'D' | 'E';
@@ -1078,6 +1094,7 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
     <CommentsSection
       questionId={currentQuestion.id}
       questionVisibility={currentQuestion.visibility || 'private'}
+      staleTime={DETAILS_LIFETIME_MS}
     />
   );
 

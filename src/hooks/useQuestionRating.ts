@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ratingKey } from '@/lib/questionQueryKeys';
+import { DETAILS_LIFETIME_MS, ratingKey } from '@/lib/questionQueryKeys';
 import {
   fetchUserQuestionProgress,
   setUserDifficulty,
@@ -15,6 +15,7 @@ export const useQuestionRating = (questionId: string, userId: string | undefined
     queryKey,
     queryFn: () => fetchUserQuestionProgress(userId, questionId),
     enabled: !!userId,
+    staleTime: DETAILS_LIFETIME_MS,
   });
 
   const rate = async (difficulty: number) => {

@@ -15,9 +15,15 @@ import { commentsKey } from '@/lib/questionQueryKeys';
 interface CommentsSectionProps {
   questionId: string;
   questionVisibility: 'private' | 'university' | 'public' | null;
+  /** How long loaded comments count as fresh, if not as long as other data. */
+  staleTime?: number;
 }
 
-const CommentsSection: React.FC<CommentsSectionProps> = ({ questionId, questionVisibility }) => {
+const CommentsSection: React.FC<CommentsSectionProps> = ({
+  questionId,
+  questionVisibility,
+  staleTime,
+}) => {
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
@@ -33,6 +39,7 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({ questionId, questionV
     queryKey: commentsKey(questionId, user?.id),
     queryFn: () => getCommentsForQuestion(questionId),
     enabled: !!questionId && !!user?.id,
+    staleTime,
   });
 
   const handleCommentsUpdate = () => {

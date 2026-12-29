@@ -413,6 +413,86 @@ test('a package that does not load is fetched again', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Frage 2 von 7' })).toBeVisible();
 });
 
+/** Continue at question 6 of `count`, while the package before it does not load. */
+const openAtPackageEdge = async (page: Page, tables: Tables) => {
+  tables.training_sessions[0].current_index = 5;
+  await login(page, tables);
+  await page.route('**/rpc/load_session_questions', (route) =>
+    route.request().postDataJSON()?.p_from === 0 ? route.abort() : route.fallback(),
+  );
+  await page.goto('/training/session/s1');
+  await expect(page.getByRole('heading', { name: 'Frage 6 von' })).toBeVisible();
+};
+
+test('ignoring a question that has been left does not move the session', async ({ page }) => {
+  const tables = seedMany(6);
+  await openAtPackageEdge(page, tables);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/rest/v1/user_ignored_questions*', async (route) => {
+    if (route.request().method() === 'POST') await released;
+    await route.fallback();
+  });
+
+  const ignoring = page.waitForRequest(
+    (request) => /user_ignored_questions/.test(request.url()) && request.method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+  await ignoring;
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(page.getByRole('button', { name: 'Zur letzten Frage' })).toBeVisible();
+  release();
+  await expect.poll(() => tables.user_ignored_questions).toHaveLength(1);
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL('/training/session/s1');
+  expect(tables.training_sessions[0]).toMatchObject({ status: 'active', current_index: 4 });
+});
+
+test('a solution asked for on a question that has been left does not count', async ({ page }) => {
+  const tables = seedMany(6);
+  tables.subscribers = [];
+  await openAtPackageEdge(page, tables);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/rpc/increment_ai_comment_usage', async (route) => {
+    if (route.request().method() === 'POST') await released;
+    await route.fallback();
+  });
+
+  const counting = page.waitForRequest('**/rpc/increment_ai_comment_usage');
+  await page.getByRole('button', { name: 'Lösung anzeigen' }).click();
+  await counting;
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(page.getByRole('button', { name: 'Zur letzten Frage' })).toBeVisible();
+  const counted = page.waitForResponse('**/rpc/increment_ai_comment_usage');
+  release();
+  await counted;
+  await page.waitForTimeout(500);
+  expect(tables.session_question_progress).toEqual([]);
+});
+
+test('without a connection there is a way back from a question that is not loaded', async ({
+  page,
+  context,
+}) => {
+  const tables = seedMany(12);
+  await openAtPackageEdge(page, tables);
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(page.getByText('Die Frage konnte nicht geladen werden.')).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.getByRole('button', { name: 'Zur letzten Frage' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 6 von 12' })).toBeFocused();
+  await context.setOffline(false);
+
+  // And one out of the session.
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await page.getByRole('button', { name: 'Unterbrechen' }).click();
+  await expect(page).toHaveURL('/training/session/s1/analytics');
+  expect(tables.training_sessions[0].status).toBe('paused');
+});
+
 test('a rating and an ignored question of this visit are still known after going back', async ({
   page,
 }) => {
