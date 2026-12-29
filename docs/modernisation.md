@@ -278,8 +278,9 @@ once. `is_correct` is the outcome as `recordAttempt` works it out — a second
 answer does not count — and cannot be recomputed from the letter.
 `attempts_count` is more than 1 only for an old row that stands for several
 attempts: sum it, do not count rows. The schema `api` is where the functions go
-that the browser will call instead of tables; it is not exposed yet, on the test
-project only.
+that the browser will call instead of tables. It is exposed since 2026-12-29
+(Supabase dashboard, Project Settings, Data API, Exposed schemas); `private` must
+never be.
 
 How an old row maps, in the trigger as in the copy:
 
@@ -315,8 +316,9 @@ The mirror, the triggers `mirror_answer` on the two old tables:
 - A lock on the new tables or on `profiles` now holds up answers. Change those
   tables with a short `lock_timeout` and build indexes `concurrently`.
 
-Saving, `api.save_answer` (migration `save_answer`), for sessions only: one-off
-runs have no entry in the app any more.
+Saving, `api.save_answer` (migrations `save_answer` and
+`save_answer_brings_old_row`), for sessions only: one-off runs have no entry in
+the app any more.
 
 - It runs with the caller's rights, so the read policy of `questions` decides
   which question may be answered. The writing half is
@@ -326,7 +328,8 @@ runs have no entry in the app any more.
   gets a reply. A known id with the same answer returns the stored result; with
   another answer it is refused (`23505`). `42501` means that session, question or
   login do not fit, `22023` a malformed call, `23503` an account without a
-  profile, which the old path still saves for. Sending those again does not help;
+  profile, which the old path still saves for, `23514` an old row whose answer is
+  no letter, which only a hand-made call leaves behind. Sending those again does not help;
   after a network error, a timeout (`57014`, `55P03`) or a deadlock (`40P01`) it
   does.
 - `p_answered_at` is the time of the click, by the device's clock. An answer that
@@ -341,19 +344,26 @@ runs have no entry in the app any more.
   right, viewing the solution keeps what was. The server compares the first
   character of `correct_answer`, as the app does. One difference: a letter after
   the viewed solution never counts, where the old path left it to the client.
-- What came before is read from `answer_attempts` alone. If the mirror has given
-  up on the first answer, the next one counts as the first. That is to be closed
-  before the switch: bring in the old row first, as the mirror does with `old`.
+- What came before is read from `answer_attempts`. So it first brings in the old
+  row, with the mapping above, in case the mirror has missed it or its latest
+  state. That ends with the first `app` row of the question: from then on the old
+  row counts those answers too. What the mirror misses after that is not repaired.
 - On a question answered on both paths, server times (old path) meet device times.
-  With a wrong clock the order can be wrong there, and a late answer does not
-  correct a `legacy` row after it.
+  An answer never goes in before a `legacy` one: it counts in the order it
+  arrives, even if the click was in fact earlier.
+- One gap is left. While the very first answer of the old path is still being
+  written, `save_answer` cannot see it and takes its own for the first. That
+  takes two tabs answering the same question at the same moment.
 - In the same transaction it brings the row in `session_question_progress` up to
   date. That is why every statistic stays right and the app can go back to the
   old path at any time. This part goes with the old table.
 - The mirror looks away while it does (setting `private.answer_is_stored`). An
   old tab that goes on with such a question adds one row per answer instead of
   the mapping above.
-- Every query on `answer_attempts` names the user, not only the session.
+- Every query on `answer_attempts` names the user, not only the session. Since
+  `save_answer_brings_old_row` the policies `sqp_insert` and `sqp_update` also
+  keep rows of others out of a session; there were none before. No test can set
+  such a row up any more, so keep the `user_id` conditions when you change this.
 - Once there are rows with `source = 'app'`, never bring back an older version of
   `mirror_session_question_progress`, and leave their questions out when you
   repair with `store_legacy_answer`: both would count those answers twice.
@@ -389,7 +399,9 @@ Questions that `api.save_answer` has written are compared separately
 (`app_questions`). `app_not_in_old` has to be zero. The other three,
 `app_attempts_differ`, `app_outcome_differs` and `app_answer_differs`, may be above
 zero only where an old tab and the new path answered the same question at the
-same moment: the old path reads the count and then writes it back.
+same moment (the old path reads the count and then writes it back), or where the
+mirror gave up on an old tab's answer after the first `app` row. That one leaves
+an `answer mirror: …` warning in the logs, and the answer is really missing.
 
 Next: the functions that create a session, load its questions and end it, then
 switch. What is left to respect:
@@ -403,8 +415,6 @@ switch. What is left to respect:
   `on conflict do update`.
 - **Newest row.** With equal `answered_at` the session's row wins, as in
   `ProgressPreference` today, then the higher `id`.
-- **Expose `api`** first: Supabase dashboard, Project Settings, Data API, Exposed
-  schemas. Add `api` there, never `private`.
 - **Switch.** `user_progress` blocks deleting a question somebody has answered
   outside a session, a private one included. Here the answers go with the
   question. For private questions that is intended. An owner can
