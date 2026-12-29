@@ -94,7 +94,7 @@ const attempts = async (session_id: string) => {
   );
   return rows.map((row) => [row.answer, row.is_correct, row.source, row.attempts_count]);
 };
-/** Both answers lie in the past, so the server keeps their times. */
+/** Both answers lie in the past, so the server keeps their times. Needs a clock that is right to the second. */
 const pause = () => new Promise((resolve) => setTimeout(resolve, 2500));
 
 test('only the first answer can be right, and sending one again changes nothing', async () => {

@@ -329,16 +329,24 @@ runs have no entry in the app any more.
   profile, which the old path still saves for. Sending those again does not help;
   after a network error, a timeout (`57014`, `55P03`) or a deadlock (`40P01`) it
   does.
-- `p_answered_at` is the time of the click. The server moves it to now at the
-  latest. An answer that arrives after a later one takes its place in the order,
-  and the later one no longer counts as the first. So the answers to a question
-  may arrive in any order, and the device's own clock decides which it was. Only
-  a time before the session began is wrong for certain: such answers count in the
-  order they arrive, so the client should send them one after the other.
+- `p_answered_at` is the time of the click, by the device's clock. An answer that
+  arrives after a later one takes its place in the order, and the later one no
+  longer counts as the first. Two times are wrong for certain, before the session
+  began and in the future: such answers count in the order they arrive. The
+  client cannot tell, so it sends the answers to a question one after the other.
+- A known id is looked up only after session and question have been checked. If
+  the question has become unreadable since, a repeated call gets `42501` although
+  the answer is stored.
 - The rule is that of `recordAttempt`: only the first answer in a session can be
   right, viewing the solution keeps what was. The server compares the first
   character of `correct_answer`, as the app does. One difference: a letter after
   the viewed solution never counts, where the old path left it to the client.
+- What came before is read from `answer_attempts` alone. If the mirror has given
+  up on the first answer, the next one counts as the first. That is to be closed
+  before the switch: bring in the old row first, as the mirror does with `old`.
+- On a question answered on both paths, server times (old path) meet device times.
+  With a wrong clock the order can be wrong there, and a late answer does not
+  correct a `legacy` row after it.
 - In the same transaction it brings the row in `session_question_progress` up to
   date. That is why every statistic stays right and the app can go back to the
   old path at any time. This part goes with the old table.
@@ -378,9 +386,10 @@ may be above zero, but have to be explained:
   `updated_at`.
 
 Questions that `api.save_answer` has written are compared separately
-(`app_questions`): `app_not_in_old`, `app_attempts_differ` and
-`app_outcome_differs` have to be zero. `app_answer_differs` may be above zero when
-an old tab and the new path answered at the same moment.
+(`app_questions`). `app_not_in_old` has to be zero. The other three,
+`app_attempts_differ`, `app_outcome_differs` and `app_answer_differs`, may be above
+zero only where an old tab and the new path answered the same question at the
+same moment: the old path reads the count and then writes it back.
 
 Next: the functions that create a session, load its questions and end it, then
 switch. What is left to respect:
