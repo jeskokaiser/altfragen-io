@@ -170,8 +170,8 @@ the two together. The trigger also refuses anyone but the owner, and nobody
 changes a question's owner through the API. The delete policy lets an owner
 delete a question only while it is private. One shared with a university is for
 an admin of that university to delete, a public one for nobody. It looks at the
-visibility of that moment only, so whoever changes who may switch `visibility`
-has to think of deleting too.
+visibility of that moment only, so the trigger also refuses to make a shared
+question private again. Only the service role and SQL can.
 
 **Question images** live in the private bucket `exam-images`. Its read policy
 asks `questions` through `image_key`, so a change to the read policy of

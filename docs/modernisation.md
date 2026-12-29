@@ -205,13 +205,15 @@ that for good, at the cost of a grant for every function the client calls.
   `marketing_consent_at`, and nothing else. The update policy no longer reads
   `profiles` in its own check, which had made every update fail with "infinite
   recursion detected in policy", so saving a username works.
-- **Shared questions** (migrations `guard_question_ownership` and
-  `owners_delete_only_private_questions`). Members still edit the content of
-  questions shared with their university. The owner deletes a question only while
-  it is private; one shared with a university is for admins of that university to
-  delete, a public one for nobody. Only the owner changes who a question is shared
-  with, and nobody changes its owner. A policy cannot compare the old row with
-  the new one, so a trigger does.
+- **Shared questions** (migrations `guard_question_ownership`,
+  `owners_delete_only_private_questions` and `shared_questions_stay_shared`).
+  Members still edit the content of questions shared with their university. The
+  owner deletes a question only while it is private; one shared with a university
+  is for admins of that university to delete, a public one for nobody while it is
+  public. Only the owner changes who a question is shared with, never back to
+  private -- it could be deleted then, with everybody's answers -- and nobody
+  changes its owner. A policy cannot compare the old row with the new one, so a
+  trigger does.
 - **Where a question is shared** (migration
   `share_questions_only_with_own_university`). A signed-in user creates private
   questions without a university, questions for the university in their own
@@ -356,10 +358,10 @@ Next: the functions in `api`, then switch. What they have to respect:
   notices an id that is already taken by a different answer.
 - **Switch.** `user_progress` blocks deleting a question somebody has answered
   outside a session, a private one included. Here the answers go with the
-  question. For private questions that is intended. The delete policy refuses
-  shared ones to their owner, but by the visibility of that moment, so check
-  before the switch that this is enough without the block. It ends with the old
-  table. `ai_commentary_summaries` blocks in the same way, and that one stays
+  question. For private questions that is intended. An owner can
+  neither delete a shared one nor make it private first. An admin of the
+  university still deletes one shared there, now with everybody's answers: check
+  before the switch that this is wanted. The block ends with the old table. `ai_commentary_summaries` blocks in the same way, and that one stays
   until its foreign key cascades too.
 
 **The API row cap is handled where it bites.** The API returns at most 20,000
@@ -676,7 +678,7 @@ and `guard_question_ownership` hold signed-in users to the rule. A check
 constraint — `(visibility = 'university') = (university_id is not null)` —
 would keep the two columns in step for every other writer too. One question violates it today
 (shared, without a university, from before the editor fix); it has to be
-repaired or set back to private before the constraint can be added.
+repaired before the constraint can be added.
 
 **`getFilterOptions` runs into the row cap.** `QuestionSearchService` builds
 the search filters' subject and exam-name lists from full reads of the

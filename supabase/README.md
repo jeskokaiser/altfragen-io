@@ -75,10 +75,17 @@ because they need a password:
    where user_id in (select id from auth.users where email like '%.test');
    ```
 
+   and, in the test project only, the questions the tests have shared. A shared
+   question stays shared, so none of the three accounts can delete it:
+
+   ```sql
+   delete from public.questions where filename like 'e2e-access%';
+   ```
+
 The tests refuse the live project's address, and a build that contains it does
-not start. They remove what they add, with two exceptions: a few `updated_at`
-times of the seed move, and an account's first login creates its row in
-`user_preferences`.
+not start. They remove what they add, with three exceptions: the questions they
+have shared (step 3), a few `updated_at` times of the seed that move, and an
+account's row in `user_preferences`, which its first login creates.
 Behind an HTTPS proxy Node also needs `NODE_USE_ENV_PROXY=1`.
 
 `access.spec.ts` names the seed's questions by number. Whoever changes `seed.sql`
