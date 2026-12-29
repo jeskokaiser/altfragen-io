@@ -39,7 +39,8 @@ type Waiting = WaitingAnswer | SessionState;
 
 export type OutboxEvent =
   | { type: 'saved' | 'refused'; answer: WaitingAnswer }
-  | { type: 'state-saved'; state: SessionState }
+  /** Stored, or refused for good: from now on the database knows best. */
+  | { type: 'state-settled'; state: SessionState }
   /** Answers failed to go out repeatedly, or all of them have gone out after that. */
   | { type: 'stuck' | 'recovered' };
 
@@ -152,7 +153,8 @@ const callSaveState = async (state: SessionState) => {
       p_status: state.status,
     })
     .abortSignal(AbortSignal.timeout(TIMEOUT_MS));
-  // The function returns nothing, which the API answers with "204 No Content".
+  // The function returns nothing, which the API answers with "204 No Content". The
+  // client library turns an empty 404 into the same, so that one passes as well.
   return { error, status, isReply: status === 204 };
 };
 
@@ -203,8 +205,7 @@ const sendWaiting = async (): Promise<void> => {
     if (outcome === 'saved' || outcome === 'refused') {
       forget(key, entry);
       if (isAnswer(entry)) emit({ type: outcome, answer: entry });
-      // Nobody can do anything about a refused state, and no answer is lost with it.
-      else if (outcome === 'saved') emit({ type: 'state-saved', state: entry });
+      else emit({ type: 'state-settled', state: entry });
       continue;
     }
     failed = true;

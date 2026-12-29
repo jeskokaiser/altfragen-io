@@ -530,21 +530,27 @@ first half of the third step. Both go through the outbox of the answers and are 
 again until the database has confirmed them. Going back is a revert.
 
 - One state per session waits, the newest. A step without a status takes over that
-  of the one it replaces. Calls go out one after the other, so an older one cannot
-  arrive last.
-- It waits in memory only, not in `localStorage`. After closing the tab without a
-  connection the session goes on where the database last had it, with every answer
-  still there. A state sent days later could throw back a session that has gone on
-  on another device, and the privacy policy names only answers as kept there.
-- After a failure a step waits for the attempt that is already due. Only an answer,
-  leaving the session, or the network or the tab coming back makes one at once.
+  of the one it replaces. Calls go out one after the other, so an older one no longer
+  overtakes a newer one, unless it was given up after 15 seconds and still arrives.
+- It waits in memory only, not in `localStorage`. If the tab closes before it is out,
+  the session goes on where the database last had it, with every answer still there.
+  A state sent days later could throw back a session that has gone on on another
+  device (an open tab can still do that), and the privacy policy names only answers
+  as kept there.
+- It waits behind the answers given before it. Leaving gives all of them three
+  seconds, then they go on in the background as long as the tab is open.
+- Leaving stores the position along with the status, as the function wants it. So a
+  tab that was left open further back takes the session back there when it is left.
+- After a failure, of an answer as well, a step waits for the attempt that is already
+  due, up to a minute. Only an answer, leaving the session, or the network or the tab
+  coming back makes one at once.
 - Its failures say nothing to the user: the notice speaks of answers, and appears
   only while one waits. A refused state is reported and given up.
 - `useTrainingSession` lays a waiting state over what it reads, so the analysis and
   the next visit know it before the database does. The lists do not: they catch up
   when it has been stored.
 - The function returns nothing, which the API answers with 204. Any other success is
-  not its reply.
+  not its reply. An empty 404 looks the same through the client library.
 
 Next: create sessions with `api.create_session`.
 What is left to respect:

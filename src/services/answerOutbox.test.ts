@@ -258,7 +258,7 @@ describe('the state of a session', () => {
     expect(outbox.waitingAnswers('s1')).toHaveLength(1);
     await settle();
     expect(states()).toEqual([['s1', 1, undefined]]);
-    expect(events).toEqual(['saved', 'state-saved']);
+    expect(events).toEqual(['saved', 'state-settled']);
     expect(outbox.waitingState('s1')).toBeUndefined();
   });
 
@@ -282,7 +282,7 @@ describe('the state of a session', () => {
     outbox.saveSessionState(state(2, 'completed'));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(states()).toEqual(Array(4).fill(['s1', 2, 'completed']));
-    expect(events).toEqual(['state-saved']);
+    expect(events).toEqual(['state-settled']);
   });
 
   it('keeps the end when a step follows, and takes a newer end', async () => {
@@ -308,7 +308,7 @@ describe('the state of a session', () => {
     outbox.saveSessionState({ ...state(4), sessionId: 's2' });
     outbox.saveSessionAnswer(answer('q1'));
     await settle();
-    expect(events).toEqual(['state-saved', 'saved']);
+    expect(events).toEqual(['state-settled', 'saved']);
     expect(outbox.waitingState('s1')).toMatchObject({ index: 1 });
   });
 
@@ -318,8 +318,24 @@ describe('the state of a session', () => {
     outbox.saveSessionState(state(1));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(states()).toHaveLength(1);
-    expect(events).toEqual([]);
+    // The page reads again what the database has.
+    expect(events).toEqual(['state-settled']);
     expect(reportError).toHaveBeenCalledWith(expect.anything(), 'save-session-state');
+  });
+
+  it('never goes out under another account', async () => {
+    double.queueResponse('save_session_state', NO_REPLY);
+    const stop = start('u1');
+    outbox.saveSessionState(state(1));
+    await settle();
+    stop();
+    const stopOther = start('u2');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(states()).toHaveLength(1);
+    stopOther();
+    start('u1');
+    await settle();
+    expect(states()).toHaveLength(2);
   });
 
   it('does not keep the notice about answers once those are through', async () => {

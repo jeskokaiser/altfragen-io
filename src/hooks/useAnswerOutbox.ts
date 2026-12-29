@@ -19,12 +19,12 @@ export const useAnswerOutbox = (userId: string | undefined) => {
       if (event.type === 'saved') {
         // An analysis opened before the answer was in counts it now.
         queryClient.invalidateQueries({ queryKey: ['session-progress', event.answer.sessionId] });
-      } else if (event.type === 'state-saved') {
+      } else if (event.type === 'state-settled') {
         const { sessionId, status } = event.state;
         queryClient.invalidateQueries({
           queryKey: ['training-session', sessionId, userId],
-          // During the session nothing is read back, only the next visit checks: it
-          // would be the whole question list on every step.
+          // Steps read nothing back, only the next visit checks: it would be the
+          // whole question list every time.
           refetchType: status ? 'active' : 'none',
         });
         // The lists show progress and status.

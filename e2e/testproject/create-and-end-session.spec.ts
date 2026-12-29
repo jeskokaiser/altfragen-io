@@ -118,7 +118,11 @@ test('position and end are stored', async () => {
   };
   const { updated_at } = await read('anna', id);
 
-  await ok(save('anna', { p_session_id: id, p_current_index: 2 }));
+  // The app takes this status for the reply of the function.
+  expect(await save('anna', { p_session_id: id, p_current_index: 2 })).toMatchObject({
+    error: null,
+    status: 204,
+  });
   expect(await state()).toEqual([2, 'active']);
   // The lists show the session used last first.
   expect((await read('anna', id)).updated_at > updated_at).toBe(true);
