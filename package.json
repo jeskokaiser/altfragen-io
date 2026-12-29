@@ -11,6 +11,7 @@
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:testproject": "playwright test --config playwright.testproject.config.ts",
     "lint": "eslint . --max-warnings 141",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",

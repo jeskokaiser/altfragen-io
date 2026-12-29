@@ -45,6 +45,7 @@ import { MessageSquare } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getCommentsForQuestion } from '@/services/CommentService';
 import { recordAnswerAttempt, setUserDifficulty } from '@/services/UserProgressService';
+import { reportError } from '@/lib/errorReporting';
 
 interface QuestionDisplayWithAIProps {
   questionData: Question;
@@ -332,6 +333,7 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
       queryClient.invalidateQueries({ queryKey: ['user-progress', user.id] });
     } catch (error) {
       console.error('Error saving answer progress:', error);
+      reportError(error, 'save-answer');
       toast.error('Fehler beim Speichern des Fortschritts');
     }
   };
@@ -416,6 +418,7 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
     const saveInBackground = () => {
       saveAnswerProgress(answer, isAnswerCorrect, false, isFirstAttemptSnapshot).catch((error) => {
         console.error('Error saving answer progress:', error);
+        reportError(error, 'save-answer');
         // Don't show error toast for background saves to avoid disrupting flow
       });
     };
@@ -647,6 +650,7 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
     // they must always be computed by the caller and passed in.
     saveAnswerProgress('solution_viewed', false, true, false).catch((error) => {
       console.error('Error saving solution view:', error);
+      reportError(error, 'save-answer');
     });
   };
 

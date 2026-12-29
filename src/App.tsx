@@ -1,6 +1,5 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import { captureException } from '@sentry/browser';
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { UserPreferencesProvider } from '@/contexts/UserPreferencesContext';
@@ -19,18 +18,16 @@ import AGBPage from '@/pages/AGB';
 import WiderrufPage from '@/pages/Widerruf';
 import KuendigungPage from '@/pages/Kuendigung';
 import PublicLayout from '@/components/layout/PublicLayout';
+import { AppErrorBoundary } from '@/components/layout/ErrorBoundary';
+import { reportError } from '@/lib/errorReporting';
 import { RouteMeta } from '@/lib/seo';
 
 const queryClient = new QueryClient({
   // React Query catches what a query or mutation throws, so it never reaches the global handlers.
   queryCache: new QueryCache({
-    onError: (error, { queryKey }) => {
-      const query = String(queryKey[0]);
-      // Otherwise two queries failing with the same message (a timeout, say) count as one error.
-      captureException(error, { tags: { query }, fingerprint: ['{{ default }}', query] });
-    },
+    onError: (error, { queryKey }) => reportError(error, String(queryKey[0])),
   }),
-  mutationCache: new MutationCache({ onError: (error) => captureException(error) }),
+  mutationCache: new MutationCache({ onError: (error) => reportError(error, 'mutation') }),
   defaultOptions: {
     queries: {
       // Cache data for 5 minutes
@@ -52,31 +49,33 @@ function App() {
     <Router>
       {/* storageKey 'theme' keeps the choice users made with the old toggle; new users follow the system. */}
       <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="theme">
-        <AuthProvider>
-          <SubscriptionProvider>
-            <UserPreferencesProvider>
-              <QueryClientProvider client={queryClient}>
-                <RouteMeta />
-                <div className="min-h-dvh bg-background">
-                  <Routes>
-                    <Route path="/" element={<Index />} />
-                    <Route element={<PublicLayout />}>
-                      <Route path="/auth" element={<Auth />} />
-                      <Route path="/terms" element={<TermsPage />} />
-                      <Route path="/impressum" element={<ImpressumPage />} />
-                      <Route path="/privacy" element={<PrivacyPage />} />
-                      <Route path="/agb" element={<AGBPage />} />
-                      <Route path="/widerruf" element={<WiderrufPage />} />
-                      <Route path="/kuendigen" element={<KuendigungPage />} />
-                    </Route>
-                    <Route path="/*" element={<MainLayout />} />
-                  </Routes>
-                  <Toaster />
-                </div>
-              </QueryClientProvider>
-            </UserPreferencesProvider>
-          </SubscriptionProvider>
-        </AuthProvider>
+        <AppErrorBoundary>
+          <AuthProvider>
+            <SubscriptionProvider>
+              <UserPreferencesProvider>
+                <QueryClientProvider client={queryClient}>
+                  <RouteMeta />
+                  <div className="min-h-dvh bg-background">
+                    <Routes>
+                      <Route path="/" element={<Index />} />
+                      <Route element={<PublicLayout />}>
+                        <Route path="/auth" element={<Auth />} />
+                        <Route path="/terms" element={<TermsPage />} />
+                        <Route path="/impressum" element={<ImpressumPage />} />
+                        <Route path="/privacy" element={<PrivacyPage />} />
+                        <Route path="/agb" element={<AGBPage />} />
+                        <Route path="/widerruf" element={<WiderrufPage />} />
+                        <Route path="/kuendigen" element={<KuendigungPage />} />
+                      </Route>
+                      <Route path="/*" element={<MainLayout />} />
+                    </Routes>
+                    <Toaster />
+                  </div>
+                </QueryClientProvider>
+              </UserPreferencesProvider>
+            </SubscriptionProvider>
+          </AuthProvider>
+        </AppErrorBoundary>
       </ThemeProvider>
     </Router>
   );

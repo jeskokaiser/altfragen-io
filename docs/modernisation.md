@@ -120,8 +120,7 @@ the new count. The hook used to read the count and write count + 1, so two tabs
 could both write the same number and lose a view. The function is
 `SECURITY INVOKER`, so the table's RLS still applies, takes the user from the
 session, and can be called by `authenticated` only. It was applied as the
-named migration `increment_ai_comment_usage`; this repository keeps no
-migration files, so the database is where it lives.
+named migration `increment_ai_comment_usage`.
 
 **The analytics pages read through services.** `ExamAnalytics` and
 `TrainingSessionAnalytics` read `training_sessions` and
@@ -198,7 +197,7 @@ revokes it (CLAUDE.md says so). Changing the defaults instead would close
 that for good, at the cost of a grant for every function the client calls.
 
 **The database enforces who may read and change what.** The review of
-2026-10-04 found four gaps in what the server enforces. All four are closed:
+2026-10-04 found gaps in what the server enforces. These are closed:
 
 - **Profiles** (migration `restrict_profile_writes`). A user can no longer pick
   a university, mark themselves verified, or delete and re-create their
@@ -206,16 +205,34 @@ that for good, at the cost of a grant for every function the client calls.
   `marketing_consent_at`, and nothing else. The update policy no longer reads
   `profiles` in its own check, which had made every update fail with "infinite
   recursion detected in policy", so saving a username works.
-- **Shared questions** (migration `guard_question_ownership`). Members still
-  edit the content of questions shared with their university. Deleting is for
-  the owner, and for admins of that university. Only the owner changes who a
-  question is shared with, and nobody changes its owner. A policy cannot
-  compare the old row with the new one, so a trigger does.
+- **Shared questions** (migrations `guard_question_ownership` and
+  `owners_delete_only_private_questions`). Members still edit the content of
+  questions shared with their university. The owner deletes a question only while
+  it is private; one shared with a university is for admins of that university to
+  delete, a public one for nobody. Only the owner changes who a question is shared
+  with, and nobody changes its owner. A policy cannot compare the old row with
+  the new one, so a trigger does.
+- **Where a question is shared** (migration
+  `share_questions_only_with_own_university`). A signed-in user creates private
+  questions without a university, questions for the university in their own
+  profile, or public ones without a university; the last two need a university
+  and a confirmed email in the profile. The insert policy checks new rows,
+  `guard_question_ownership` checks a change of `visibility` or
+  `university_id`. Rows from before that break the rule stay editable as long
+  as those two columns do not change.
 - **AI commentary** (migration `ai_commentary_read_follows_question`).
   `ai_answer_comments` and `ai_commentary_summaries` are readable exactly when
   their question is, so commentary on a private question is for its owner only.
   The policies ask `questions` and so inherit its read policy: changing that
   one changes who reads commentary as well.
+- **Question images** (migration `exam_images_read_follows_question`). An image
+  in the `exam-images` bucket is readable exactly when a question that shows it
+  is; its uploader can read it too, because the admin editor uploads before the
+  question points to the file. Uploading from the browser is for admins, and the
+  bucket takes PNG, JPEG, GIF and WebP up to 10 MB — that limit holds for the
+  parser as well, which still saves the question when an image is refused. Since `image_key` now decides who reads an image, the trigger
+  `guard_question_image_key` lets a client set it only to an image it can
+  already read.
 - **Uploaded PDFs.** The `questions` bucket is private and empty. OCR hands PDFs
   on by a short-lived signed URL and deletes them afterwards.
 
@@ -223,7 +240,9 @@ Each migration was tried in a rolled-back transaction first and checked again on
 the live version, always with calls that must be refused. The commentary check
 ran as owner, member, member of another university, unverified user, admin,
 signed-out visitor and service role, and compared every row the signed-in ones
-can read with a predicate written separately.
+can read with a predicate written separately. The image check compared counts
+the same way, and ran list, sign and upload through the Storage API of the test
+project.
 
 **Edge Functions check who calls them** (contract C1–C4 in
 `docs/cross-repo-plan.md`). `process-pdf`, `check-pdf-status`,
@@ -234,6 +253,114 @@ refuse a call without the cron secret. The backend's routes behind them
 require a token as well (C1/C2, step 3): the parser and OCR take the user from it
 and the university from `profiles`, the AI routes and the subject worker compare
 a shared one in constant time.
+
+**The schema is in the repository.** Until 2026-12-28 the database was the only
+place that knew it. `supabase/migrations/` starts with a baseline of the live
+schema — tables, policies, grants, functions, triggers, buckets — and gets one
+file per change from there; the cron jobs are in `supabase/cron.sql`. Verified
+by building an empty local Supabase from the file and comparing it with the live
+database through `supabase/schema-fingerprint.sql`: all twelve kinds of object
+had the same count and the same hash. The baseline records what is there, dead
+parts included: the exam reconstruction's functions, for one, name tables that
+no longer exist.
+
+**Answers move to one table, steps 1 to 3 of 4.** `answer_attempts`
+will replace `user_progress` and `session_question_progress`, and
+`question_difficulty_ratings` the rating that sits in `user_progress` today
+(migration `create_answer_attempts`). Since 2026-12-28 triggers mirror what the
+old path writes into them (migration `mirror_answers`), and the older rows have
+been copied (migration `copy_old_answers`). Nothing reads them yet, and no API
+role may write. One row is one answer; its id
+comes from the client, so an answer sent twice after a network error is stored
+once. `is_correct` is the outcome as `recordAttempt` works it out — a second
+answer does not count — and cannot be recomputed from the letter.
+`attempts_count` is more than 1 only for an old row that stands for several
+attempts: sum it, do not count rows. The schema `api` is where the functions go that the browser will call instead of
+tables; it is empty and not exposed yet.
+
+How an old row maps, in the trigger as in the copy:
+
+- One attempt becomes one row with the old id, `created_at`, the **last** answer
+  and the result. Not the initial answer: some old rows have none.
+- More than one becomes two rows. The first has the old id, `created_at`, the
+  initial answer where it is known, and no result. The last has the id
+  `md5(id || ':last')::uuid`, `updated_at`, the last answer, the result and
+  `attempts_count - 1`.
+- `solution_viewed` becomes a column instead of an answer.
+- A row without an answer is only a rating. An answer after it makes the old path
+  write `attempts_count` 2, so it becomes two rows, the first with neither answer
+  nor result. Sums stay equal, but a "first attempt" must leave such rows out.
+- `user_progress` allows null in `attempts_count` and `updated_at`: read them as
+  1 and as `created_at`.
+
+The mirror, the triggers `mirror_answer` on the two old tables:
+
+- An error in it does not make the old write fail. It becomes a warning
+  `answer mirror: …` in the Postgres logs, and a lock is waited for one second at
+  most (only a `statement_timeout` still ends both). One value the new tables
+  refuse, say a rating of 9, keeps that row's answer out as well. So a row can
+  be missing or out of date, and without a warning when its id is already taken by
+  other answers: the comparison has to look for all of that.
+- It knows more than the copy. An update first stores what the old row said
+  before, so the first attempt keeps its answer and result, and a rating does not
+  move `answered_at`. Such rows differ from the mapping above for the better.
+- It skips accounts without a profile, and it does not follow a DELETE or a
+  changed `question_id`. Deleting a session, question or account takes the new
+  rows along by itself; whoever merges duplicate questions changes both tables.
+- After it has been switched off for a while, the copy does not heal what became
+  out of date. That takes a repair.
+- A lock on the new tables or on `profiles` now holds up answers. Change those
+  tables with a short `lock_timeout` and build indexes `concurrently`.
+
+The copy, a pg_cron job that has removed itself:
+
+- It read both old tables in the order of user and question, about 1,000 rows
+  every two seconds, each batch in a transaction of its own that gives way before
+  the mirror would. What the mirror had written stayed (`p_overwrite` false).
+- `backup.answer_copy_progress` says how far it came and how many rows belong to
+  accounts without a profile. Those are left out, by the owner's decision.
+- With several attempts, the time of the last answer in `user_progress` may really
+  be that of a rating.
+- After 20 failures in a row it pauses itself without an alarm; `last_error` says
+  why. It goes on where it stopped after `cron.alter_job(jobid, active := true)`.
+- To run it again once it has finished, replace the row in that table by a fresh
+  one (`insert ... default values`) and run the last statement of the migration.
+
+`supabase/compare-answers.sql` compares old and new in both directions, contents
+included. Right after the copy it found no difference at all. These have to be zero, or a repair is due: `missing`, `id_taken`,
+`outcome_differs`, `ratings_missing`, `ratings_differ` and `without_answer` (old
+rows with attempts but no answer, which the mapping skips without a word). These
+may be above zero, but have to be explained:
+
+- `extra`, `ratings_extra`: the old row was deleted through the API, or the rating
+  taken back.
+- `first_differs`: the first answer is not the one the old row still names. Where
+  the old row names none, as in all of `user_progress`, nothing is counted.
+- `time_differs`: something other than an answer, usually a rating, moved the old
+  `updated_at`.
+
+Next: the functions in `api`, then switch. What they have to respect:
+
+- **Compare again** right before the switch. An account that gets a profile only
+  now is missing its older answers, and an answer the mirror gave up on is out of
+  date.
+- **Repair.** The same function with `p_overwrite` true, but only for rows whose
+  answer, result or number of attempts differs. On a row that is right it would
+  replace the time of the answer by that of a later rating. Ratings need their own
+  `on conflict do update`.
+- **Newest row.** With equal `answered_at` the session's row wins, as in
+  `ProgressPreference` today, then the higher `id`.
+- **Save function.** It takes the user from `auth.uid()`, checks that the session
+  is that user's and contains the question, sets `source`, `attempts_count` and
+  `recorded_at` itself, does not accept an `answered_at` in the future, and
+  notices an id that is already taken by a different answer.
+- **Switch.** `user_progress` blocks deleting a question somebody has answered
+  outside a session, a private one included. Here the answers go with the
+  question. For private questions that is intended. The delete policy refuses
+  shared ones to their owner, but by the visibility of that moment, so check
+  before the switch that this is enough without the block. It ends with the old
+  table. `ai_commentary_summaries` blocks in the same way, and that one stays
+  until its foreign key cascades too.
 
 **The API row cap is handled where it bites.** The API returns at most 20,000
 rows per response and cuts the rest off without an error. That had been
@@ -428,9 +555,7 @@ and no `frame-ancestors`, so the app can be framed; add `public/_headers`.
 
 - ~~The `questions` bucket is public and keeps every uploaded PDF~~ — done, see
   above.
-- `exam-images` (2,161 images, ~800 MB): any signed-in user may upload any
-  file of any size and type, and read every image, including those of private
-  questions.
+- ~~`exam-images` is open to every signed-in user~~ — done, see above.
 - Policies grant public read and any upload on `question_attachments` and
   `question_images`, buckets that do not exist — they would apply the moment
   one is created. Drop them.
@@ -507,7 +632,10 @@ rows are now that table's only new writes.
 **Uploads mix old and new.** After processing, the batch and OCR uploads
 re-read "all my questions with this file name" (`BatchPDFUpload.tsx:142-146`),
 so a re-upload of the same file shows old and new rows and the review
-overwrites the old ones. The "batches of 20" start every request at once
+overwrites the old ones. Who they are shared with is no longer part of that:
+the review does not write `visibility`, so a private re-upload cannot take back
+questions shared earlier. Nor does a shared one share earlier private rows, which
+the review does not say. The "batches of 20" start every request at once
 (`:332-367`). After the AI subject job finishes, the review keeps the stale
 subject in memory and saves it over the job's result.
 
@@ -543,15 +671,12 @@ entitlement survives a sign-out until the next read lands
 - `/training/sessions` loads the whole dashboard data set for a dialog that
   never opens.
 
-**Enforce visibility and `university_id` in the database.** Nothing on the
-server keeps them consistent; `updateQuestion` does it in the client. A check
+**Enforce visibility and `university_id` for every writer.** The insert policy
+and `guard_question_ownership` hold signed-in users to the rule. A check
 constraint — `(visibility = 'university') = (university_id is not null)` —
-would make the rule hold for every writer. One question violates it today
+would keep the two columns in step for every other writer too. One question violates it today
 (shared, without a university, from before the editor fix); it has to be
 repaired or set back to private before the constraint can be added.
-Uploads no longer add to it: the parser and OCR refuse `university` without a
-university. Who may change the two fields is enforced
-(`guard_question_ownership`); that they match is not.
 
 **`getFilterOptions` runs into the row cap.** `QuestionSearchService` builds
 the search filters' subject and exam-name lists from full reads of the
@@ -738,11 +863,11 @@ section 2 are of the kind `strictNullChecks` reports — a field read from a
 response that may be null, an error that is never looked at. Turn it on per
 directory, services first, with the same ratchet as lint.
 
-**No safety nets.** No error boundary, so one render error blanks the app. When
-adding one, call `captureException` in it: React no longer passes the error on
-to the handler that reports it to GlitchTip. ~~No global query error handler~~
-— done, failed queries are reported (`App.tsx`), but the user still sees only
-what each page shows. Unknown routes silently redirect to the dashboard. About
+**No safety nets.** ~~No error boundary~~ — done: a render error shows an error
+page and is reported (`components/layout/ErrorBoundary.tsx`), one boundary around
+the pages of each layout and one around the whole app. ~~No global query error
+handler~~ — done, failed queries are reported (`App.tsx`), but the user still sees
+only what each page shows. Unknown routes silently redirect to the dashboard. About
 20 components still fetch in `useEffect` instead of TanStack Query.
 
 **Edge Functions on old foundations.** `supabase-js@2.7.1`, `std@0.168.0` and
@@ -757,11 +882,28 @@ lines together) that each do the same thing their own way. Safer now that CI
 exists, but still its own change rather than part of a feature.
 
 **More tests.** The harness exists and the riskiest logic is covered (see
-Done). `e2e/training.spec.ts` covers login → training session → answer in a
-browser, including what `recordAttempt` writes for a wrong-then-right and a
-right-at-once answer. Its Supabase is faked (`e2e/fakeSupabase.ts`), so RLS and
-the schema are not covered by it. Still uncovered: the "Lösung anzeigen" branch
-of `recordAttempt`, one-off runs, and the webhook's persistence half — the
+Done). The browser specs in `e2e/` are the yardstick for the rebuild: they were
+green against the version live on 2026-12-28 (but for the OCR file limit, which
+was not live yet) and must stay green while the parts behind them are replaced.
+
+- `training.spec.ts`: login → training session → answer, including what
+  `recordAttempt` writes for a wrong-then-right and a right-at-once answer;
+  continuing after a reload, after "Unterbrechen" and from another device.
+- `upload.spec.ts` and `ocr-upload.spec.ts`: CSV, batch documents with polling
+  and review, OCR. The single-PDF upload (`PDFUpload.tsx`) has no tab that leads
+  to it, so it has no spec.
+- `checkout.spec.ts`: both plans, the lifetime offer, the customer portal,
+  coming back before the webhook has arrived, and the model names on the page.
+- `error-page.spec.ts`: a page, and the app around the pages, failing to render.
+
+Their Supabase, Edge Functions, parser and Stripe are faked
+(`e2e/fakeSupabase.ts`), so RLS, the schema and the functions themselves are not
+covered by them. `e2e/testproject/` covers RLS and the schema: the app and direct
+API calls as three accounts, against the test project. It needs a password and
+therefore runs by hand, not in CI (`supabase/README.md`). Run it after every
+migration there, before the migration goes live, and after every change to a
+service that reads or writes tables. Still uncovered: the "Lösung anzeigen"
+branch of `recordAttempt`, one-off runs, and the webhook's persistence half — the
 entitlement decisions are tested, what they get written into is not.
 
 **A real logger.** 244 `console.*` calls; some log e-mail addresses and user
@@ -818,10 +960,10 @@ applied — keep that bar.
   refused, and ends in `raise exception` so that everything rolls back. Only
   then, and only with the owner's go-ahead, apply it as a named migration
   (`apply_migration`), regenerate `types.ts`, and repeat the check against the
-  deployed version. The repository keeps no migration files, so the SQL goes
-  into the commit message. A frontend that calls a new function must not reach
+  deployed version. Commit the SQL as a file in `supabase/migrations/`
+  (`supabase/README.md`). A frontend that calls a new function must not reach
   `main` before the function exists: the merge deploys it.
-- **Say what was not covered.** The browser tests in `e2e/` cover one path; any
-  other change to a component, hook or context is verified by reading it unless
-  it adds a spec there. Write that in the
-  PR rather than let a green run imply more.
+- **Say what was not covered.** The browser tests in `e2e/` cover the paths
+  listed under "More tests"; any other change to a component, hook or context is
+  verified by reading it unless it adds a spec there. Write that in the PR rather
+  than let a green run imply more.

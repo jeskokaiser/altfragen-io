@@ -2,12 +2,14 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: 'e2e',
+  // Needs the test project and a password: playwright.testproject.config.ts.
+  testIgnore: 'testproject/**',
   forbidOnly: !!process.env.CI,
   use: {
     ...devices['Desktop Chrome'],
     baseURL: 'http://localhost:4173',
     locale: 'de-DE',
-    // The app's service worker would send requests past `page.route`, to live Supabase.
+    // The app's service worker would answer page loads past `page.route`.
     serviceWorkers: 'block',
     // And should anything else slip past it: a dead proxy, so it fails instead of going live.
     proxy: { server: 'http://localhost:9', bypass: 'localhost' },

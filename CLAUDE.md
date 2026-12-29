@@ -21,6 +21,7 @@ npm ci               # install (not npm install -- see Lock file below)
 npm run dev          # vite dev server on :8080
 npm run test         # vitest; specs live next to the code as *.test.ts
 npm run test:e2e     # playwright, e2e/*.spec.ts; once: npx playwright install chromium
+npm run test:testproject  # playwright against the test project, by hand: supabase/README.md
 npm run verify       # the whole gate: typecheck, test, lint, colours, format, build, e2e
 ```
 
@@ -46,6 +47,7 @@ src/contexts/       Auth, Subscription, Theme, UserPreferences
 src/types/          hand-written domain types
 src/integrations/supabase/types.ts   GENERATED -- never hand-edit
 supabase/functions/ Deno Edge Functions (Stripe, PDF ingest, AI batches)
+supabase/migrations/ the database schema; see supabase/README.md
 ```
 
 Routes are split: public ones in `src/App.tsx`, everything behind auth in
@@ -79,9 +81,13 @@ default, so its migration must revoke that. If the client calls it with a
 user as a parameter, it checks that user against `auth.uid()` --
 `ai_private_credits_remaining` shows the pattern. Prefer `SECURITY INVOKER`,
 as `list_question_subjects()` is, when RLS already allows what the function
-reads. The repository keeps no migration files: apply schema changes as
-named migrations, after a rolled-back trial, and put the SQL in the commit
-message.
+reads.
+
+**The schema lives in `supabase/migrations/`.** Apply a change as a named
+migration, after a rolled-back trial, and commit the same SQL as
+`<version>_<name>.sql` with the version the live history shows. Never edit an
+applied file. `supabase/README.md` has the steps, how to build the database
+locally, and how to check that the live schema and the files still match.
 
 **`src/integrations/supabase/types.ts` is generated.** Regenerate it after any
 schema change -- via the Supabase MCP server's `generate_typescript_types`, or
@@ -155,11 +161,22 @@ and merge conflicts an agent can resolve, which the binary one does not.
 **Question visibility** is `private | university | public`. `university_id` is
 set only when visibility is `university`, and cleared otherwise -- the two
 fields must stay consistent, or a question ends up shared with no one, or with
-the wrong university. Nothing on the server enforces that they match; the client
-keeps them in step -- change visibility through `updateQuestion`, which sets
-`university_id` with it. Who may change them is enforced: the trigger
-`guard_question_ownership` refuses anyone but the owner, and nobody changes a
-question's owner through the API.
+the wrong university. Change visibility through `updateQuestion`, which sets
+`university_id` with it. For writes with a user's own token the database
+enforces the rule: they share only with the university in their own profile or publicly, both only
+with a university and a confirmed email there. The insert policy on `questions`
+checks new rows, the trigger `guard_question_ownership` checks changes -- edit
+the two together. The trigger also refuses anyone but the owner, and nobody
+changes a question's owner through the API. The delete policy lets an owner
+delete a question only while it is private. One shared with a university is for
+an admin of that university to delete, a public one for nobody. It looks at the
+visibility of that moment only, so whoever changes who may switch `visibility`
+has to think of deleting too.
+
+**Question images** live in the private bucket `exam-images`. Its read policy
+asks `questions` through `image_key`, so a change to the read policy of
+`questions` changes who sees images too. A client may set `image_key` only to an image it can already
+read (trigger `guard_question_image_key`): upload first, then update the question.
 
 **Universities** come from the user's profile (`AuthContext` exposes
 `universityId`). Shared questions and public comments are scoped to it.
@@ -179,6 +196,10 @@ records into `user_progress`, a session into `session_question_progress`. Readin
 a user's progress therefore means merging both, which is what
 `UserProgressService` is for -- including the choice of which row wins when a
 question has both (`ProgressPreference`, see `docs/modernisation.md`).
+`answer_attempts` and `question_difficulty_ratings` will replace the two.
+Older answers are copied and triggers mirror new ones, but the app still uses the
+old tables: do not read or write the new ones yet, see "Answers move to one table"
+in `docs/modernisation.md`.
 
 **AI commentary** is a batch pipeline, not a request/response call: questions
 are queued (`ai_commentary_job_queue`), dispatched to providers in batches
@@ -216,12 +237,14 @@ and `broadcast_logs` tables.
   statistics pages, the exam cohort comparison, the AI credit reads, and the
   dashboard's question list -- those through the
   Supabase double in
-  `src/test/supabaseDouble.ts`. One browser test (`e2e/training.spec.ts`) goes
-  from login through a session to its analytics page and checks what
-  `recordAttempt` writes; it runs against `e2e/fakeSupabase.ts`, which has no
-  RLS and never reaches live data. The rest of React and Stripe itself are
-  uncovered. Say what a change was actually verified against rather
-  than assuming a green run means correct -- "How a slice is verified" in
+  `src/test/supabaseDouble.ts`. Browser tests in `e2e/` cover login, a training
+  session up to its analytics page and what `recordAttempt` writes, continuing a
+  session, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
+  which has no RLS, fakes Edge Functions and Stripe, and never reaches live
+  data. The access rules have specs in `e2e/testproject/`, which run by hand
+  against the test project, not in CI. The rest of React and Stripe itself are
+  uncovered. Say what a change was actually verified against rather than assuming
+  a green run means correct -- "How a slice is verified" in
   `docs/modernisation.md` lists the checks the migration slices have used.
 - **Some files are very large**: `ExamCohortComparisonSection.tsx` (~1200
   lines), `QuestionDisplayWithAI.tsx` (~1100), `admin/CampaignManagement.tsx`
@@ -229,6 +252,9 @@ and `broadcast_logs` tables.
   Splitting them is welcome as its own change, not smuggled into a feature.
 - **`console.*` is used for logging throughout** (244 calls). Don't add more;
   a real logger is a pending cleanup.
+- **Safari can upload a picked file as an empty body** (26.5 and later, WebKit
+  bug 319985). Pass every file through `readIntoMemory`
+  (`src/utils/readIntoMemory.ts`) before sending it.
 - **Edge Functions are Deno**, not Node -- different globals, URL imports, and
   they deploy separately from the frontend.
 

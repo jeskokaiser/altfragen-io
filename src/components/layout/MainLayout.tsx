@@ -25,6 +25,7 @@ import TrainingSessionAnalyticsPage from '@/pages/TrainingSessionAnalytics';
 import QuestionSearchPage from '@/pages/QuestionSearch';
 import NotFoundPage from '@/pages/NotFound';
 import PublicHeader from '@/components/layout/PublicHeader';
+import { PageErrorBoundary } from '@/components/layout/ErrorBoundary';
 import { isProtectedRoute } from '@/lib/seo';
 
 const MainLayout: React.FC = () => {
@@ -75,25 +76,27 @@ const MainLayout: React.FC = () => {
       <CampaignToast />
       <CheckoutStatusNotification />
       <main id="main" tabIndex={-1} className="flex-1 focus:outline-none">
-        <Routes>
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/training" element={<Navigate to="/training/sessions" replace />} />
-          <Route path="/training/sessions" element={<TrainingSessionsPage />} />
-          <Route path="/training/session/:sessionId" element={<TrainingSessionRunnerPage />} />
-          <Route
-            path="/training/session/:sessionId/analytics"
-            element={<TrainingSessionAnalyticsPage />}
-          />
-          <Route path="/training/one-off" element={<TrainingSessionOneOffPage />} />
-          <Route path="/exam/:examId/analytics" element={<ExamAnalyticsPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/subscription" element={<SubscriptionPage />} />
-          <Route path="/unclear-questions/:filename" element={<UnclearQuestionsPage />} />
-          <Route path="/ai-commentary" element={<AICommentaryAdminPage />} />
-          <Route path="/tutorial" element={<TutorialPage />} />
-          <Route path="/search" element={<QuestionSearchPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+        <PageErrorBoundary>
+          <Routes>
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/training" element={<Navigate to="/training/sessions" replace />} />
+            <Route path="/training/sessions" element={<TrainingSessionsPage />} />
+            <Route path="/training/session/:sessionId" element={<TrainingSessionRunnerPage />} />
+            <Route
+              path="/training/session/:sessionId/analytics"
+              element={<TrainingSessionAnalyticsPage />}
+            />
+            <Route path="/training/one-off" element={<TrainingSessionOneOffPage />} />
+            <Route path="/exam/:examId/analytics" element={<ExamAnalyticsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/subscription" element={<SubscriptionPage />} />
+            <Route path="/unclear-questions/:filename" element={<UnclearQuestionsPage />} />
+            <Route path="/ai-commentary" element={<AICommentaryAdminPage />} />
+            <Route path="/tutorial" element={<TutorialPage />} />
+            <Route path="/search" element={<QuestionSearchPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </PageErrorBoundary>
       </main>
       <Footer />
     </div>

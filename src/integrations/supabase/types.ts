@@ -107,6 +107,7 @@ export type Database = {
           question_id: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           chatgpt_chosen_answer?: string | null
           chatgpt_comment_a?: string | null
@@ -314,6 +315,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           batch_id: string
           created_at?: string
@@ -354,6 +356,7 @@ export type Database = {
           target_level: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           claimed_at?: string | null
@@ -399,6 +402,7 @@ export type Database = {
           reason: string
           requested_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           last_claimed_at?: string | null
@@ -441,6 +445,7 @@ export type Database = {
           rate_limit_per_user_per_day: number | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           auto_trigger_enabled?: boolean | null
           batch_size?: number | null
@@ -482,6 +487,7 @@ export type Database = {
           question_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           last_full_content_hash?: string | null
           last_full_processed_at?: string | null
@@ -522,6 +528,7 @@ export type Database = {
           summary_general_comment: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -568,6 +575,7 @@ export type Database = {
           source: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           credits_delta: number
@@ -597,6 +605,7 @@ export type Database = {
           question_id: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           event_ts?: string
@@ -623,6 +632,71 @@ export type Database = {
           },
         ]
       }
+      answer_attempts: {
+        Row: {
+          answer: string | null
+          answered_at: string
+          attempts_count: number
+          id: string
+          is_correct: boolean | null
+          question_id: string
+          recorded_at: string
+          session_id: string | null
+          solution_viewed: boolean
+          source: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          answer?: string | null
+          answered_at?: string
+          attempts_count?: number
+          id: string
+          is_correct?: boolean | null
+          question_id: string
+          recorded_at?: string
+          session_id?: string | null
+          solution_viewed?: boolean
+          source?: string
+          user_id: string
+        }
+        Update: {
+          answer?: string | null
+          answered_at?: string
+          attempts_count?: number
+          id?: string
+          is_correct?: boolean | null
+          question_id?: string
+          recorded_at?: string
+          session_id?: string | null
+          solution_viewed?: boolean
+          source?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "answer_attempts_question_id_fkey"
+            columns: ["question_id"]
+            isOneToOne: false
+            referencedRelation: "questions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "answer_attempts_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "training_sessions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "answer_attempts_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       campaigns: {
         Row: {
           action_text: string | null
@@ -645,6 +719,7 @@ export type Database = {
           title: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           action_text?: string | null
           action_type?: string | null
@@ -701,6 +776,7 @@ export type Database = {
           reason: string | null
           received_at: string
         }
+        ComputedFields: never
         Insert: {
           confirmation_sent_at?: string | null
           contract: string
@@ -728,21 +804,22 @@ export type Database = {
       disposable_email_blocklist: {
         Row: {
           created_at: string
-          domains: Json
+          domains: NonNullable<Json>
           fetched_at: string
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          domains?: Json
+          domains?: NonNullable<Json>
           fetched_at?: string
           id?: string
           updated_at?: string
         }
         Update: {
           created_at?: string
-          domains?: Json
+          domains?: NonNullable<Json>
           fetched_at?: string
           id?: string
           updated_at?: string
@@ -761,6 +838,7 @@ export type Database = {
           total: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at: string
           errors?: number
@@ -803,6 +881,7 @@ export type Database = {
           university_id: string | null
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -858,6 +937,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
@@ -891,6 +971,43 @@ export type Database = {
             columns: ["question_id"]
             isOneToOne: false
             referencedRelation: "questions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      question_difficulty_ratings: {
+        Row: {
+          difficulty: number
+          question_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          difficulty: number
+          question_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          difficulty?: number
+          question_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "question_difficulty_ratings_question_id_fkey"
+            columns: ["question_id"]
+            isOneToOne: false
+            referencedRelation: "questions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "question_difficulty_ratings_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -931,6 +1048,7 @@ export type Database = {
           user_id: string | null
           visibility: string | null
         }
+        ComputedFields: never
         Insert: {
           ai_commentary_processed_at?: string | null
           ai_commentary_queued_at?: string | null
@@ -1025,6 +1143,7 @@ export type Database = {
           user_id: string
           viewed_solution: boolean
         }
+        ComputedFields: never
         Insert: {
           attempts_count?: number
           created_at?: string
@@ -1087,6 +1206,7 @@ export type Database = {
           updated_at: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           available_subjects?: string[] | null
           created_at?: string
@@ -1137,6 +1257,7 @@ export type Database = {
           updated_at: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email: string
@@ -1165,7 +1286,7 @@ export type Database = {
         Row: {
           created_at: string
           current_index: number
-          filter_settings: Json
+          filter_settings: NonNullable<Json>
           id: string
           question_ids: string[]
           status: string
@@ -1174,10 +1295,11 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           current_index?: number
-          filter_settings: Json
+          filter_settings: NonNullable<Json>
           id?: string
           question_ids: string[]
           status?: string
@@ -1189,7 +1311,7 @@ export type Database = {
         Update: {
           created_at?: string
           current_index?: number
-          filter_settings?: Json
+          filter_settings?: NonNullable<Json>
           id?: string
           question_ids?: string[]
           status?: string
@@ -1208,6 +1330,7 @@ export type Database = {
           name: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email_domain: string
@@ -1232,6 +1355,7 @@ export type Database = {
           university_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -1263,6 +1387,7 @@ export type Database = {
           question_id: string
           source: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           exam_id: string
@@ -1305,6 +1430,7 @@ export type Database = {
           university_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by: string
@@ -1348,6 +1474,7 @@ export type Database = {
           usage_count: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           date: string
@@ -1374,6 +1501,7 @@ export type Database = {
           question_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1412,6 +1540,7 @@ export type Database = {
           updated_at: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           archived_datasets?: string[] | null
           created_at?: string | null
@@ -1450,6 +1579,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           free_used_count?: number
@@ -1482,6 +1612,7 @@ export type Database = {
           user_difficulty: number | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           attempts_count?: number | null
           created_at?: string
@@ -1526,6 +1657,7 @@ export type Database = {
           offen: number | null
           reihenfolge: number | null
         }
+        ComputedFields: never
         Relationships: []
       }
       ai_commentary_priority_open: {
@@ -1534,6 +1666,7 @@ export type Database = {
           rank: number | null
           reason: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "ai_commentary_priority_question_id_fkey"
@@ -1667,18 +1800,40 @@ export type Database = {
         Returns: boolean
       }
       increment_ai_comment_usage: { Args: { p_date: string }; Returns: number }
-      is_admin: { Args: never; Returns: boolean }
+      is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_premium_user: { Args: { p_user_id: string }; Returns: boolean }
       is_verified_in_university: {
         Args: { p_university_id: string }
         Returns: boolean
       }
-      list_question_exam_names: { Args: never; Returns: string[] }
-      list_question_subjects: { Args: never; Returns: string[] }
-      public_landing_stats: { Args: never; Returns: Json }
-      public_offer_settings: { Args: never; Returns: Json }
+      list_question_exam_names: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
+      list_question_subjects: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
+      public_landing_stats: { Args: Record<PropertyKey, never>; Returns: Json }
+      public_offer_settings: { Args: Record<PropertyKey, never>; Returns: Json }
+      store_legacy_answer: {
+        Args: {
+          p_attempts_count: number
+          p_created_at: string
+          p_first_answer: string
+          p_id: string
+          p_is_correct: boolean
+          p_last_answer: string
+          p_overwrite: boolean
+          p_question_id: string
+          p_session_id: string
+          p_updated_at: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
       update_question_answer_stats: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           execution_time_ms: number
           updated_count: number

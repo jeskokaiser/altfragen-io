@@ -49,7 +49,6 @@ import { useAuth } from '@/contexts/AuthContext';
 
 interface PDFQuestionReviewProps {
   questions: Question[];
-  visibility: 'private' | 'university' | 'public';
   onSave: (questions: Question[]) => void;
   onCancel: () => void;
   filename: string;
@@ -64,7 +63,6 @@ interface PDFQuestionReviewProps {
 
 const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
   questions: initialQuestions,
-  visibility,
   onSave,
   onCancel,
   filename,
@@ -176,12 +174,7 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
       await new Promise((resolve) => setTimeout(resolve, 500));
 
       // Save all questions without validation
-      onSave(
-        questions.map((q) => ({
-          ...q,
-          visibility,
-        })),
-      );
+      onSave(questions);
     } finally {
       setIsSaving(false);
     }

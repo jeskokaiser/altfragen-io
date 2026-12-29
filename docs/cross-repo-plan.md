@@ -54,7 +54,7 @@ repositories without breaking the line between them. Written 2026-10-04.
 
    An agent reports what it checked, not just a green build.
 
-## The contract (v1)
+## The contract (v2)
 
 **C1. Uploads carry the user's token**
 
@@ -92,6 +92,8 @@ Applies to the parser and OCR, the Edge Functions `process-pdf` and
   origins:
   - `https://altfragen.io`, `https://www.altfragen.io`;
   - `https://deploy-preview-*--altfragen-io.netlify.app`;
+  - `https://next--altfragen-io.netlify.app`, the preview of the `next` branch
+    (added in v2);
   - `http://localhost:8080`.
 
 **C2. Service-to-service calls carry `AI_COMMENTARY_BACKEND_TOKEN`**
@@ -245,7 +247,7 @@ the backend:
 - **A6:** scaling (the dashboard question download, reads by id, progress by
   user, lazy routes).
 - **A7:** Lovable leftovers and maintainability (dead code, unused
-  dependencies, `strictNullChecks` per directory, the error boundary).
+  dependencies, `strictNullChecks` per directory).
 
 Run them in this order, each after the previous PR is merged, because they
 touch the same services and components.
@@ -427,7 +429,7 @@ normalized statuses and no longer uses public URLs for OCR.
    the exact statement and what to watch in the logs for the first hour, and
    stop for my go-ahead.
 
-Each database change: rolled-back trial, named migration, SQL in the commit.
+Each database change: rolled-back trial, named migration, SQL as a file (supabase/README.md).
 Update docs/modernisation.md. One PR.
 ```
 

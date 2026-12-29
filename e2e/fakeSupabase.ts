@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test';
+import { expect, type Page, type Request, type Route } from '@playwright/test';
 
 type Row = Record<string, unknown>;
 export type Tables = Record<string, Row[]>;
@@ -113,3 +113,36 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
     },
   );
 };
+
+/** Fake Supabase with `tables`, then log in through the form and land on the dashboard. */
+export const login = async (page: Page, tables: Tables) => {
+  await fakeSupabase(page, tables);
+  // The first visit redirects to the tutorial; this user has seen it.
+  await page.addInitScript((id) => localStorage.setItem(`hasSeenTutorial_${id}`, 'true'), USER.id);
+
+  await page.goto('/auth');
+  await page.getByLabel('E-Mail').fill(USER.email);
+  await page.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+  await expect(page).toHaveURL('/dashboard');
+};
+
+/**
+ * Answer an Edge Function. `reply` gets the request and returns the status and
+ * the JSON body. Call it after `login`: Playwright asks the newest route first.
+ */
+export const fakeFunction = (
+  page: Page,
+  name: string,
+  reply: (request: Request) => { status?: number; json: unknown },
+) =>
+  page.route(
+    (url) => url.pathname === `/functions/v1/${name}`,
+    (route) =>
+      route.request().method() === 'OPTIONS'
+        ? route.fallback()
+        : route.fulfill({
+            ...reply(route.request()),
+            headers: { 'access-control-allow-origin': '*' },
+          }),
+  );

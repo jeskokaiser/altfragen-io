@@ -9,7 +9,7 @@ map; details live in the documents it links to. Written 2026-10-31.
 | --------------------------------------- | -------------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------- |
 | React SPA (`src/`)                      | Netlify, `altfragen.io`                                              | this one                           | automatically from `main`                                      |
 | Edge Functions (`supabase/functions/`)  | Supabase (Deno)                                                      | this one                           | by hand: `supabase functions deploy <name>` or the MCP server  |
-| Postgres, Auth, Storage, pg_cron, Vault | Supabase project `ynzxzhpivcmkpipanltd`                              | this one owns the schema           | as named migrations via the MCP server (`CLAUDE.md`)           |
+| Postgres, Auth, Storage, pg_cron, Vault | Supabase project `ynzxzhpivcmkpipanltd`                              | this one, `supabase/migrations/`   | as named migrations via the MCP server (`supabase/README.md`)  |
 | Parser, OCR, subject worker, AI backend | Hetzner VPS behind Caddy, `api.altfragen.io` (proxied by Cloudflare) | `jeskokaiser/altfragen-io-backend` | by hand on the VPS: `git pull`, `docker compose up -d --build` |
 | Prometheus and Grafana                  | same VPS, `metrics.altfragen.io`                                     | backend                            | as above                                                       |
 
@@ -55,15 +55,16 @@ worker, which also polls every 60 s and writes `questions.subject`.
    `ai_answer_comments` and `ai_commentary_summaries`.
 5. `reconcile-stuck-ai-commentary-jobs` returns jobs whose lease expired.
 
-**Error reports.** `src/lib/errorReporting.ts` sends uncaught errors and
-failed queries of the SPA to GlitchTip, through Sentry's browser SDK, which
-GlitchTip speaks. `cleanEvent` keeps out what the privacy policy does not
-name: sending more means changing `Privacy.tsx` first. Errors a component
-catches itself are not reported, nor are Edge Functions and the backend yet.
-It is configured in Netlify, for the production context only:
-`VITE_GLITCHTIP_DSN` (without it nothing is sent), and for readable stack
-traces `SENTRY_URL`, `SENTRY_ORG`, `SENTRY_PROJECT` and the secret
-`SENTRY_AUTH_TOKEN` (without it no source maps are uploaded).
+**Error reports.** `src/lib/errorReporting.ts` sends uncaught errors, render
+errors (`ErrorBoundary.tsx`) and failed queries of the SPA to GlitchTip,
+through Sentry's browser SDK, which GlitchTip speaks. `cleanEvent` keeps out
+what the privacy policy does not name: sending more means changing
+`Privacy.tsx` first. Errors a component catches itself are reported only where
+it calls `reportError`, as saving an answer does; Edge Functions and the
+backend do not report yet. It is configured in Netlify, for the production
+context only: `VITE_GLITCHTIP_DSN` (without it nothing is sent), and for
+readable stack traces `SENTRY_URL`, `SENTRY_ORG`, `SENTRY_PROJECT` and the
+secret `SENTRY_AUTH_TOKEN` (without it no source maps are uploaded).
 
 **Payments.** `create-checkout` (monthly, semester), `create-lifetime-checkout`
 and `create-ai-credits-checkout` open Stripe Checkout; `customer-portal` opens
