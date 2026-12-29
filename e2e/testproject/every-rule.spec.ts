@@ -391,7 +391,7 @@ test('upcoming_exam_questions: the owner of the exam decides', async () => {
 test('question_comments: only the author changes a comment', async () => {
   const bens = await untyped('ben');
   const comments = (db: SupabaseClient) => db.from('question_comments');
-  // Not one of those whose comments other specs compare.
+  // One of each university, away from the questions with comments in the seed.
   const [OF_A, OF_B] = [questionId(150), questionId(180)];
   // Public and on a question of their university: Ben reads it.
   const [ofAnna] = await ok(
@@ -648,17 +648,20 @@ const uploadRefused = async (...file: Parameters<typeof upload>) => {
   const { error } = await upload(...file);
   expect(error, `${file[0]} may upload ${file[2]}`).toMatchObject({ statusCode: '403' });
 };
-/** Neither replaced nor deleted, nor there for everybody who has the address. */
+/** Neither replaced nor deleted. */
 const untouchable = async (login: Login, bucket: string, path: string) => {
   const files = (await untyped(login)).storage.from(bucket);
-  const other = new Blob(['anders'], { type: 'image/png' });
+  const other = new Blob([randomUUID()], { type: 'image/png' });
   expect((await files.upload(path, other, { upsert: true })).error, `${login}`).not.toBeNull();
   expect((await files.update(path, other)).error, `${login}`).not.toBeNull();
   expect((await files.remove([path])).data, `${login}`).toEqual([]);
 };
-const isPublic = async (bucket: string, path: string) => {
-  const address = anonymous.storage.from(bucket).getPublicUrl(path).data.publicUrl;
-  return (await fetch(address)).ok;
+/** Whether everybody who has the address gets the file: a private bucket is not even found. */
+const isPublic = async (bucket: string) => {
+  const response = await fetch(
+    anonymous.storage.from(bucket).getPublicUrl(`${MARK}.png`).data.publicUrl,
+  );
+  return response.ok || !(await response.text()).includes('Bucket not found');
 };
 
 test('exam-images: only an admin uploads past the parser', async () => {
@@ -676,13 +679,16 @@ test('exam-images: only an admin uploads past the parser', async () => {
   // The admin sees the own upload, others only once a question uses it.
   expect([await seenBy('dora'), await seenBy('ben')]).toEqual([true, false]);
 
+  const images = (await untyped('dora')).storage.from('exam-images');
+  const content = async () => (await images.download(`${MARK}.png`)).data?.text();
+  const before = await content();
+  expect(before).toBeTruthy();
   for (const login of ['ben', 'dora'] as const) {
     await untouchable(login, 'exam-images', `${MARK}.png`);
   }
   expect(await seenBy('dora')).toBe(true);
-  const images = (await untyped('dora')).storage.from('exam-images');
-  expect(await (await images.download(`${MARK}.png`)).data?.text()).toBe('künstlich');
-  expect(await isPublic('exam-images', `${MARK}.png`)).toBe(false);
+  expect(await content()).toBe(before);
+  expect(await isPublic('exam-images')).toBe(false);
 });
 
 test('temp_pdfs: a folder for everybody, and nothing outside of it', async () => {
@@ -698,7 +704,7 @@ test('temp_pdfs: a folder for everybody, and nothing outside of it', async () =>
     expect((await (await files(login)).download(file)).data, `${login}`).toBeNull();
     expect((await (await files(login)).remove([file])).data, `${login}`).toEqual([]);
   }
-  expect(await isPublic('temp_pdfs', file)).toBe(false);
+  expect(await isPublic('temp_pdfs')).toBe(false);
   expect((await (await files('ben')).download(file)).error).toBeNull();
   expect((await (await files('ben')).remove([file])).data).toHaveLength(1);
 });
@@ -710,4 +716,5 @@ test('questions, the bucket for OCR, is the server’s', async () => {
     const { data } = await (await untyped(login)).storage.from('questions').list();
     expect(data, `${login}`).toEqual([]);
   }
+  expect(await isPublic('questions')).toBe(false);
 });
