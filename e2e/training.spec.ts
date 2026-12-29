@@ -395,6 +395,8 @@ test('questions that are gone are skipped in both directions', async ({ page }) 
     await expect(page.getByRole('heading', { name: `Frage ${n} von 12` })).toBeVisible();
   }
 
+  // The last step has to be stored first, or it replaces what is set here.
+  await expect.poll(() => tables.training_sessions[0].current_index).toBe(0);
   // Coming back to one that has gone since goes on with the next.
   tables.training_sessions[0].current_index = 5;
   await page.reload();
