@@ -149,6 +149,52 @@ test('an answer that arrives late takes its place in the order', async () => {
   ]);
 });
 
+test('an answer that arrives late does not make its session look newer', async () => {
+  const { right, wrong } = await letters(MINE);
+  const times = async (session: string) => {
+    const db = await as('anna');
+    const [row] = await ok(
+      db
+        .from('session_question_progress')
+        .select('created_at, updated_at')
+        .eq('session_id', session),
+    );
+    return { first: Date.parse(row.created_at), newest: Date.parse(row.updated_at) };
+  };
+  const session = await newSession('anna', [MINE]);
+  const other = await newSession('anna', [MINE]);
+  await pause();
+  await pause();
+  const now = (Date.now() - START) / 1000;
+  const clicked = (at: number) => START + Math.round(at * 1000);
+  const at = (seconds: number) => Math.round((now + seconds) * 1000) / 1000;
+
+  await ok(save('anna', { session, letter: right, at: at(-3) }));
+  await ok(save('anna', { session: other, letter: wrong, at: at(-1.5) }));
+  // Clicked before the answer in the other session, but it only gets through now.
+  const late = { id: randomUUID(), session, letter: wrong, at: at(-2) };
+  await ok(save('anna', late));
+  expect(await times(session)).toEqual({ first: clicked(at(-3)), newest: clicked(at(-2)) });
+  expect((await times(other)).newest).toBe(clicked(at(-1.5)));
+
+  // Neither the same call again nor an even older answer moves it.
+  await ok(save('anna', late));
+  await ok(save('anna', { session, letter: null, at: at(-2.5) }));
+  expect((await times(session)).newest).toBe(clicked(at(-2)));
+  expect(await oldRow(session)).toMatchObject([{ last_answer: wrong, attempts_count: 3 }]);
+
+  // An old tab does not choose the time, it still gets that of its write.
+  const db = await as('anna');
+  await ok(
+    db
+      .from('session_question_progress')
+      .update({ last_answer: right, attempts_count: 4, updated_at: '2020-01-01T00:00:00Z' })
+      .eq('session_id', session)
+      .select('id'),
+  );
+  expect((await times(session)).newest).toBeGreaterThan(clicked(at(-1.5)));
+});
+
 test('with a clock that is days slow, answers count in the order they arrive', async () => {
   const { right, wrong } = await letters(MINE);
   // Several times: a random order would be right now and then.
