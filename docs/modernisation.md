@@ -205,11 +205,13 @@ that for good, at the cost of a grant for every function the client calls.
   `marketing_consent_at`, and nothing else. The update policy no longer reads
   `profiles` in its own check, which had made every update fail with "infinite
   recursion detected in policy", so saving a username works.
-- **Shared questions** (migration `guard_question_ownership`). Members still
-  edit the content of questions shared with their university. Deleting is for
-  the owner, and for admins of that university. Only the owner changes who a
-  question is shared with, and nobody changes its owner. A policy cannot
-  compare the old row with the new one, so a trigger does.
+- **Shared questions** (migrations `guard_question_ownership` and
+  `owners_delete_only_private_questions`). Members still edit the content of
+  questions shared with their university. The owner deletes a question only while
+  it is private; one shared with a university is for admins of that university to
+  delete, a public one for nobody. Only the owner changes who a question is shared
+  with, and nobody changes its owner. A policy cannot compare the old row with
+  the new one, so a trigger does.
 - **Where a question is shared** (migration
   `share_questions_only_with_own_university`). A signed-in user creates private
   questions without a university, questions for the university in their own
@@ -352,8 +354,13 @@ Next: the functions in `api`, then switch. What they have to respect:
   is that user's and contains the question, sets `source`, `attempts_count` and
   `recorded_at` itself, does not accept an `answered_at` in the future, and
   notices an id that is already taken by a different answer.
-- **Switch.** `user_progress` blocks deleting a question somebody has answered.
-  Here the answers go with the question. Decide that before the old table goes.
+- **Switch.** `user_progress` blocks deleting a question somebody has answered
+  outside a session, a private one included. Here the answers go with the
+  question. For private questions that is intended. The delete policy refuses
+  shared ones to their owner, but by the visibility of that moment, so check
+  before the switch that this is enough without the block. It ends with the old
+  table. `ai_commentary_summaries` blocks in the same way, and that one stays
+  until its foreign key cascades too.
 
 **The API row cap is handled where it bites.** The API returns at most 20,000
 rows per response and cuts the rest off without an error. That had been

@@ -45,7 +45,8 @@ these rows. To bring it up to date, apply the new files from `migrations/` and
 compare fingerprints. Fingerprints do not cover rows: when `seed.sql` has
 changed, make sure the address is the test project's, empty it (accounts, the
 tables in `public`, files) and run the file again. Never copy live rows, files,
-accounts or cron jobs into it.
+accounts or cron jobs into it. `delete_test_uploads_20261228` stops where there
+are questions but not the ones it is about: leave it out there.
 
 ## Browser tests against the test project
 

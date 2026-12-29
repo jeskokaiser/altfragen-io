@@ -273,6 +273,27 @@ test('a public question is readable for everybody, but only its owner changes it
   expect(await read(question().delete().eq('id', id).select('id'))).toEqual([]);
 });
 
+test('an owner deletes a private question, but not a shared one', async () => {
+  const anna = await as('anna');
+  const [{ id }] = await read(
+    anna.from('questions').insert(newQuestion(ACCOUNTS.anna.id)).select('id'),
+  );
+  const change = (to: object) => anna.from('questions').update(to).eq('id', id).select('id');
+  const remove = () => anna.from('questions').delete().eq('id', id).select('id');
+
+  expect(await read(change({ visibility: 'university', university_id: UNI_A }))).toHaveLength(1);
+  expect(await read(remove())).toEqual([]);
+  expect(await read(change({ visibility: 'public', university_id: null }))).toHaveLength(1);
+  expect(await read(remove())).toEqual([]);
+
+  expect(await read(change({ visibility: 'private' }))).toHaveLength(1);
+  for (const name of ['ben', 'cleo'] as const) {
+    const db = await as(name);
+    expect(await read(db.from('questions').delete().eq('id', id).select('id'))).toEqual([]);
+  }
+  expect(await read(remove())).toEqual([{ id }]);
+});
+
 test('a question only takes an image its editor can read', async () => {
   const ben = await as('ben');
   const question = { ...newQuestion(ACCOUNTS.ben.id), visibility: 'private' };
