@@ -14,8 +14,13 @@ export interface TrainingSession {
   updated_at: string;
 }
 
+/** The longest title `api.create_session` takes. */
+export const MAX_SESSION_TITLE_LENGTH = 500;
+
 // Convenience type for creating a new session
 export interface CreateTrainingSessionInput {
+  /** Made by the client: sent again with the same id, it stays one session. */
+  id: string;
   title: string;
   filter_settings: any; // FormValues
   question_ids: string[];

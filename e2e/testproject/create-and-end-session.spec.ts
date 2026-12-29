@@ -76,6 +76,8 @@ test('sent again, also at the same moment, it stays one session', async () => {
   const session = newSession();
   const anna = await api('anna');
   await Promise.all(range(1, 5).map(() => ok(anna.rpc('create_session', session))));
+  // The app takes this status for the reply of the function.
+  expect(await anna.rpc('create_session', session)).toMatchObject({ error: null, status: 204 });
   await ok(save('anna', { p_session_id: session.p_id, p_current_index: 2, p_status: 'paused' }));
   const before = await read('anna', session.p_id);
   await ok(anna.rpc('create_session', session));

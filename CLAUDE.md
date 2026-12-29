@@ -204,7 +204,8 @@ Older answers are copied, and triggers mirror what still goes into the old table
 A session saves its answers through `saveSessionAnswer`
 (`src/services/answerOutbox.ts`), which sends them to `api.save_answer` until they
 are stored; that function keeps the old row right as well. Its place and its end
-take the same way (`saveSessionState`, to `api.save_session_state`). It loads its questions
+take the same way (`saveSessionState`, to `api.save_session_state`). The dialog creates
+a session through `api.create_session`, with an id it makes itself. A session loads its questions
 five at a time through `useSessionQuestions`, with everything the screen shows for
 them; a query the screen makes per question belongs in there. Everything still reads
 the old tables: do not read the new ones yet, see "Answers move to one table" in

@@ -22,6 +22,7 @@ import { Question } from '@/types/Question';
 import FilterForm, { FilterFormRef } from './FilterForm';
 import { filterQuestions, prioritizeQuestions } from '@/utils/questionFilters';
 import { FormValues } from './types/FormValues';
+import { MAX_SESSION_TITLE_LENGTH, type CreateTrainingSessionInput } from '@/types/TrainingSession';
 import { toast } from 'sonner';
 import { fetchTrainingProgressMaps } from '@/services/UserProgressService';
 
@@ -75,12 +76,24 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
   // Update title when defaultTitle changes or dialog opens
   useEffect(() => {
     if (open && defaultTitle) {
-      setTitle(defaultTitle);
+      setTitle(defaultTitle.slice(0, MAX_SESSION_TITLE_LENGTH));
     }
   }, [open, defaultTitle]);
 
+  // The session sent last, until it is confirmed. It may be stored although the reply
+  // got lost, so the next click sends the same one again, with its id and questions.
+  const unconfirmedRef = useRef<CreateTrainingSessionInput | null>(null);
+
+  // Changes when the dialog closes, also by leaving the page.
+  const visitRef = useRef(0);
+
   useEffect(() => {
     if (open) setExamName('all');
+    return () => {
+      visitRef.current += 1;
+      // The user may delete it now, and sending it again would bring it back.
+      unconfirmedRef.current = null;
+    };
   }, [open]);
 
   const loadUserProgress = useCallback(async () => {
@@ -203,53 +216,66 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
     };
   }, []);
 
+  /** The questions for a new session, or null with a message when there are none. */
+  const selectQuestions = async (userId: string, values: FormValues) => {
+    const filtered = await filterQuestions(questions, values, questionResultsRef.current, userId);
+    if (filtered.length === 0) {
+      toast.error('Keine Fragen gefunden, die den Filterkriterien entsprechen.');
+      return null;
+    }
+    const prioritized = prioritizeQuestions(
+      filtered,
+      questionResultsRef.current,
+      values.questionCount,
+      values.isRandomSelection,
+      values.sortByAttempts,
+      attemptsCountRef.current,
+      values.sortDirection,
+    );
+
+    if (prioritized.length === 0) {
+      toast.error('Keine Fragen verfügbar für die Session.');
+      return null;
+    }
+    return prioritized.map((q) => q.id);
+  };
+
   const handleCreate = async () => {
     if (!user?.id) return;
     if (!formRef.current) return;
+    const visit = visitRef.current;
     setIsSubmitting(true);
     try {
       const values: FormValues = formRef.current.getValues();
+      const filterSettings = {
+        ...values,
+        ...(examName !== 'all' ? { examName } : {}),
+        ...(context || {}),
+      };
 
-      const filtered = await filterQuestions(
-        questions,
-        values,
-        questionResultsRef.current,
-        user.id,
-      );
-      if (filtered.length === 0) {
-        toast.error('Keine Fragen gefunden, die den Filterkriterien entsprechen.');
-        return;
+      let session = unconfirmedRef.current;
+      if (
+        !session ||
+        JSON.stringify([session.title, session.filter_settings]) !==
+          JSON.stringify([title, filterSettings])
+      ) {
+        const questionIds = await selectQuestions(user.id, values);
+        if (!questionIds || visitRef.current !== visit) return;
+        session = {
+          id: crypto.randomUUID(),
+          title,
+          filter_settings: filterSettings,
+          question_ids: questionIds,
+        };
+        unconfirmedRef.current = session;
       }
-      const prioritized = prioritizeQuestions(
-        filtered,
-        questionResultsRef.current,
-        values.questionCount,
-        values.isRandomSelection,
-        values.sortByAttempts,
-        attemptsCountRef.current,
-        values.sortDirection,
-      );
+      await createSession(session);
 
-      if (prioritized.length === 0) {
-        toast.error('Keine Fragen verfügbar für die Session.');
-        return;
-      }
-
-      const session = await createSession({
-        title: title,
-        filter_settings: {
-          ...values,
-          ...(examName !== 'all' ? { examName } : {}),
-          ...(context || {}),
-        },
-        question_ids: prioritized.map((q) => q.id),
-      });
-
-      if (session?.id) {
-        onOpenChange(false);
-        onCreated?.(session.id);
-        toast.success('Session erstellt');
-      }
+      toast.success('Session erstellt');
+      // Closed while it was on its way: the user has gone on with something else.
+      if (visitRef.current !== visit) return;
+      onOpenChange(false);
+      onCreated?.(session.id);
     } catch (e) {
       console.error(e);
       toast.error('Fehler beim Erstellen der Session');
@@ -274,6 +300,7 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
             <Input
               id="title"
               value={title}
+              maxLength={MAX_SESSION_TITLE_LENGTH}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="z. B. Innere Medizin – Falsch beantwortete"
             />

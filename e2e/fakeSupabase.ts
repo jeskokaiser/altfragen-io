@@ -55,6 +55,25 @@ const saveAnswer = (tables: Tables, call: Row) => {
   }
 };
 
+/** `api.create_session` in short: one row per id. Its limits need the real function. */
+const createSession = (tables: Tables, call: Row) => {
+  const sessions = (tables.training_sessions ??= []);
+  if (sessions.some((row) => row.id === call.p_id)) return;
+  const now = new Date().toISOString();
+  sessions.push({
+    id: call.p_id,
+    user_id: USER.id,
+    title: call.p_title,
+    filter_settings: call.p_filter_settings,
+    question_ids: call.p_question_ids,
+    current_index: 0,
+    total_questions: (call.p_question_ids as string[]).length,
+    status: 'active',
+    created_at: now,
+    updated_at: now,
+  });
+};
+
 /**
  * `api.load_session_questions` in short, without RLS: a question that is not in
  * `tables` keeps its position and has no content. The rest of its rules need the
@@ -144,6 +163,12 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
         if (request.headers()['content-profile'] !== 'api') return json(route, 404, {});
         saveAnswer(tables, request.postDataJSON());
         return json(route, 200, true);
+      }
+
+      if (url.pathname === '/rest/v1/rpc/create_session') {
+        if (request.headers()['content-profile'] !== 'api') return json(route, 404, {});
+        createSession(tables, request.postDataJSON());
+        return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
       }
 
       if (url.pathname === '/rest/v1/rpc/save_session_state') {

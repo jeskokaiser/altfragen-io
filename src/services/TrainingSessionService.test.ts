@@ -6,8 +6,9 @@ import {
   resetSupabaseDouble,
 } from '@/test/supabaseDouble';
 
+const getSession = vi.hoisted(() => vi.fn());
 vi.mock('@/integrations/supabase/client', async () => ({
-  supabase: (await import('@/test/supabaseDouble')).supabaseDouble,
+  supabase: { ...(await import('@/test/supabaseDouble')).supabaseDouble, auth: { getSession } },
 }));
 
 import { TrainingSessionService } from './TrainingSessionService';
@@ -38,6 +39,52 @@ describe('examIdOf', () => {
     expect(TrainingSessionService.examIdOf('exam')).toBeNull();
     expect(TrainingSessionService.examIdOf({ source: 'exam' })).toBeNull();
     expect(TrainingSessionService.examIdOf({ source: 'exam', examId: 42 })).toBeNull();
+  });
+});
+
+describe('create', () => {
+  const SESSION = {
+    id: 'session-1',
+    title: 'Innere Medizin',
+    filter_settings: { source: 'exam', examId: EXAM },
+    question_ids: ['q2', 'q1'],
+  };
+  const create = () => TrainingSessionService.create(USER, SESSION);
+
+  beforeEach(() => {
+    getSession.mockResolvedValue({ data: { session: { user: { id: USER } } } });
+  });
+
+  it('sends the session with the id of the client', async () => {
+    queueResponse('create_session', { data: null, status: 204 });
+
+    await create();
+
+    expect(queriesFor('create_session')[0].ops[0].args[0]).toEqual({
+      p_id: 'session-1',
+      p_title: 'Innere Medizin',
+      p_filter_settings: { source: 'exam', examId: EXAM },
+      p_question_ids: ['q2', 'q1'],
+    });
+  });
+
+  it('throws what the database refuses', async () => {
+    queueResponse('create_session', { error: { message: 'no', code: '22023' } });
+
+    await expect(create()).rejects.toEqual({ message: 'no', code: '22023' });
+  });
+
+  it('does not take another success for the reply of the function', async () => {
+    queueResponse('create_session', { data: '<html>', status: 200 });
+
+    await expect(create()).rejects.toThrow('not the reply');
+  });
+
+  it('creates nothing for the account another tab has logged in', async () => {
+    getSession.mockResolvedValue({ data: { session: { user: { id: 'user-2' } } } });
+
+    await expect(create()).rejects.toThrow('login has changed');
+    expect(recordedQueries).toEqual([]);
   });
 });
 

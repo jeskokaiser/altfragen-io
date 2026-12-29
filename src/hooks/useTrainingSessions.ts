@@ -3,6 +3,10 @@ import { saveSessionState, waitingState, type SessionState } from '@/services/an
 import { TrainingSessionService } from '@/services/TrainingSessionService';
 import type { CreateTrainingSessionInput, TrainingSession } from '@/types/TrainingSession';
 
+/** Malformed, refused, or an id that is taken: the same call would fail again. */
+const isRefusal = (error: unknown) =>
+  /^(22|23|42)...$/.test((error as { code?: string } | null)?.code ?? '');
+
 export const useTrainingSessions = (userId: string | undefined) => {
   const queryClient = useQueryClient();
 
@@ -18,6 +22,11 @@ export const useTrainingSessions = (userId: string | undefined) => {
       if (!userId) throw new Error('Missing userId');
       return TrainingSessionService.create(userId, input);
     },
+    // The input has its own id, so a call whose reply got lost can go out again.
+    retry: (failures, error) => failures < 2 && !isRefusal(error),
+    // Without a connection it fails after these tries. By default it would wait,
+    // and open the session whenever the connection is back.
+    networkMode: 'always',
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['training-sessions', userId] });
     },
