@@ -1,24 +1,27 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/contexts/AuthContext';
+import { ignoredKey } from '@/lib/questionQueryKeys';
 import { UnclearQuestionsService } from '@/services/UnclearQuestionsService';
 import { toast } from 'sonner';
 
 export const useUnclearQuestions = (questionId?: string) => {
-  const [isUnclear, setIsUnclear] = useState(false);
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [isLoading, setIsLoading] = useState(false);
+  const queryKey = ignoredKey(questionId, user?.id);
 
-  useEffect(() => {
-    // Never the previous question's status, or toggling would remove instead of add.
-    setIsUnclear(false);
-    if (!questionId) return;
-
-    let isCurrent = true;
-    UnclearQuestionsService.isQuestionUnclearForUser(questionId).then((unclear) => {
-      if (isCurrent) setIsUnclear(unclear);
-    });
-    return () => {
-      isCurrent = false;
-    };
-  }, [questionId]);
+  // Keyed by question: with the previous one's status, toggling would remove instead of add.
+  const { data: isUnclear = false } = useQuery({
+    queryKey,
+    queryFn: () => UnclearQuestionsService.isQuestionUnclearForUser(questionId),
+    enabled: !!questionId && !!user?.id,
+  });
+  const setIsUnclear = async (unclear: boolean) => {
+    // A read under way would put the older status back.
+    await queryClient.cancelQueries({ queryKey });
+    queryClient.setQueryData(queryKey, unclear);
+  };
 
   const toggleUnclear = async () => {
     if (!questionId) return;
@@ -29,13 +32,13 @@ export const useUnclearQuestions = (questionId?: string) => {
         const { error } = await UnclearQuestionsService.unmarkQuestionUnclear(questionId);
         if (error) throw error;
 
-        setIsUnclear(false);
+        await setIsUnclear(false);
         toast.success('Frage wurde aus unklaren Fragen entfernt');
       } else {
         const { error } = await UnclearQuestionsService.markQuestionUnclear(questionId);
         if (error) throw error;
 
-        setIsUnclear(true);
+        await setIsUnclear(true);
         toast.info('Frage als unklar markiert');
       }
     } catch (error) {

@@ -44,7 +44,9 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { MessageSquare } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getCommentsForQuestion } from '@/services/CommentService';
-import { recordAnswerAttempt, setUserDifficulty } from '@/services/UserProgressService';
+import { useQuestionRating } from '@/hooks/useQuestionRating';
+import { aiCommentaryKey, commentsKey } from '@/lib/questionQueryKeys';
+import { recordAnswerAttempt } from '@/services/UserProgressService';
 import { reportError } from '@/lib/errorReporting';
 
 interface QuestionDisplayWithAIProps {
@@ -96,7 +98,6 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(400);
   const [isResizing, setIsResizing] = useState(false);
-  const [difficultyUpdateKey, setDifficultyUpdateKey] = useState(0);
   const sidebarRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const panelHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -137,7 +138,7 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
 
   // Fetch AI commentary data
   const { data: aiCommentary, isLoading: aiLoading } = useQuery({
-    queryKey: ['ai-commentary', currentQuestion.id],
+    queryKey: aiCommentaryKey(currentQuestion.id),
     queryFn: () => AIAnswerCommentaryService.getCommentaryForQuestion(currentQuestion.id),
     enabled: !!currentQuestion.id,
   });
@@ -150,7 +151,7 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
 
   // Fetch comments to show their number in the SessionBar
   const { data: comments } = useQuery({
-    queryKey: ['question-comments', currentQuestion.id, user?.id],
+    queryKey: commentsKey(currentQuestion.id, user?.id),
     queryFn: () => getCommentsForQuestion(currentQuestion.id),
     enabled: !!currentQuestion.id && !!user?.id,
   });
@@ -221,7 +222,6 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
       setSelectedAnswer(null);
       setInitialAnswer(null);
       setCanShowAIContent(false);
-      setDifficultyUpdateKey(0);
     }
 
     // Initialize/restore state from userAnswerState if it exists
@@ -510,6 +510,8 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
 
   const { isLoading: unclearLoading, toggleUnclear } = useUnclearQuestions(currentQuestion.id);
 
+  const { rate } = useQuestionRating(currentQuestion.id, user?.id);
+
   // Toggle ChatGPT enhanced version: if currently chatgpt, switch to none; otherwise switch to chatgpt
   const handleToggleChatGPT = () => {
     const currentVersion = preferences?.enhancedAIVersion ?? 'none';
@@ -536,15 +538,12 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
     if (newDifficulty < 1 || newDifficulty > 5) return;
 
     try {
-      await setUserDifficulty(user.id, currentQuestion.id, newDifficulty);
+      await rate(newDifficulty);
 
       toast.info(`Schwierigkeitsgrad auf ${newDifficulty} gesetzt`);
 
       // Invalidate queries to refresh UI
       queryClient.invalidateQueries({ queryKey: ['user-progress', user.id] });
-
-      // Trigger re-render of DifficultyControls
-      setDifficultyUpdateKey((prev) => prev + 1);
     } catch (error) {
       console.error('Error updating difficulty:', error);
       toast.error('Fehler beim Aktualisieren des Schwierigkeitsgrads');
@@ -813,7 +812,6 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
         <div className="p-4 md:p-6">
           <div className="mb-4 flex items-start justify-between gap-3">
             <DifficultyControls
-              key={`${currentQuestion.id}-${difficultyUpdateKey}`}
               questionId={currentQuestion.id}
               difficulty={currentQuestion.difficulty || 3}
               disabled={false}

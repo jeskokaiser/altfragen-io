@@ -56,6 +56,40 @@ const saveAnswer = (tables: Tables, call: Row) => {
 };
 
 /**
+ * `api.load_session_questions` in short, without RLS: a question that is not in
+ * `tables` keeps its position and has no content. The rest of its rules need the
+ * real function, see e2e/testproject/load-session-questions.spec.ts.
+ */
+const loadSessionQuestions = (tables: Tables, call: Row) => {
+  const session = tables.training_sessions.find((row) => row.id === call.p_session_id);
+  if (!session) return null;
+  const ids = session.question_ids as string[];
+  const from = Number(call.p_from ?? session.current_index);
+  const of = (table: string, id: string) =>
+    (tables[table] ?? []).filter((row) => row.question_id === id);
+
+  return {
+    current_index: session.current_index,
+    total_questions: ids.length,
+    questions: ids.slice(from, from + Number(call.p_count ?? 5)).map((id, n) => {
+      const place = { position: from + n, question_id: id };
+      const question = tables.questions.find((row) => row.id === id);
+      if (!question) return { ...place, question: null };
+      return {
+        ...place,
+        question,
+        ai_comments: of('ai_answer_comments', id)[0] ?? null,
+        session_answer:
+          of('session_question_progress', id).find((row) => row.session_id === session.id) ?? null,
+        user_progress: of('user_progress', id)[0] ?? null,
+        is_ignored: of('user_ignored_questions', id).length > 0,
+        comments: of('question_comments', id),
+      };
+    }),
+  };
+};
+
+/**
  * Answers every Supabase request of the page from `tables`, and blocks every
  * other host, so a run needs no credentials and cannot touch live data.
  *
@@ -110,6 +144,14 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
         if (request.headers()['content-profile'] !== 'api') return json(route, 404, {});
         saveAnswer(tables, request.postDataJSON());
         return json(route, 200, true);
+      }
+
+      if (url.pathname === '/rest/v1/rpc/load_session_questions') {
+        if (request.headers()['content-profile'] !== 'api') return json(route, 404, {});
+        const loaded = loadSessionQuestions(tables, request.postDataJSON());
+        return loaded
+          ? json(route, 200, loaded)
+          : json(route, 403, { code: '42501', message: 'no such session of this user' });
       }
 
       const table = url.pathname.match(/^\/rest\/v1\/(\w+)$/)?.[1];

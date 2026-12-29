@@ -65,7 +65,7 @@ export const getCommentsForQuestion = async (questionId: string): Promise<Commen
 /**
  * Build a hierarchical structure of comments with replies nested under parent comments.
  */
-function buildThreadedComments(comments: CommentWithUser[]): CommentWithReplies[] {
+export function buildThreadedComments(comments: CommentWithUser[]): CommentWithReplies[] {
   const commentMap = new Map<string, CommentWithReplies>();
   const rootComments: CommentWithReplies[] = [];
 

@@ -10,6 +10,7 @@ import CommentForm from './CommentForm';
 import { getCommentsForQuestion, createComment, updateComment } from '@/services/CommentService';
 import { CommentWithReplies } from '@/types/Comment';
 import { useAuth } from '@/contexts/AuthContext';
+import { commentsKey } from '@/lib/questionQueryKeys';
 
 interface CommentsSectionProps {
   questionId: string;
@@ -29,13 +30,13 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({ questionId, questionV
     isLoading,
     error,
   } = useQuery({
-    queryKey: ['question-comments', questionId, user?.id],
+    queryKey: commentsKey(questionId, user?.id),
     queryFn: () => getCommentsForQuestion(questionId),
     enabled: !!questionId && !!user?.id,
   });
 
   const handleCommentsUpdate = () => {
-    queryClient.invalidateQueries({ queryKey: ['question-comments', questionId, user?.id] });
+    queryClient.invalidateQueries({ queryKey: commentsKey(questionId, user?.id) });
   };
 
   // Separate private notes and public comments

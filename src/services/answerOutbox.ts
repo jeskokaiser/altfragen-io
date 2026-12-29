@@ -195,11 +195,9 @@ export const saveSessionAnswer = (answer: SessionAnswer) => {
   void sendAnswers();
 };
 
-/** The answers to a question that the database may not have yet, oldest first. */
-export const waitingAnswers = (sessionId: string, questionId: string): WaitingAnswer[] =>
-  [...waiting.values()].filter(
-    (answer) => answer.sessionId === sessionId && answer.questionId === questionId,
-  );
+/** The answers of a session that the database may not have yet, oldest first. */
+export const waitingAnswers = (sessionId: string): WaitingAnswer[] =>
+  [...waiting.values()].filter((answer) => answer.sessionId === sessionId);
 
 /**
  * Sends the answers of this user from now on, beginning with those an earlier

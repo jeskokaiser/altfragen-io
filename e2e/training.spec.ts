@@ -19,10 +19,12 @@ const question = (id: string, text: string, correct: string) => ({
   created_at: now,
 });
 
+const WORDS = ['Erste', 'Zweite', 'Dritte', 'Vierte'];
+
 const seed = (): Tables => ({
   profiles: [{ id: USER.id, university_id: null, is_email_verified: true, username: 'e2e' }],
   subscribers: [{ user_id: USER.id, subscribed: true, subscription_tier: 'Premium' }],
-  questions: [question('q1', 'Erste Frage?', 'A'), question('q2', 'Zweite Frage?', 'C')],
+  questions: [question('q1', `${WORDS[0]} Frage?`, 'A'), question('q2', `${WORDS[1]} Frage?`, 'C')],
   training_sessions: [
     {
       id: 's1',
@@ -40,12 +42,16 @@ const seed = (): Tables => ({
   session_question_progress: [],
 });
 
-const seedThree = () => {
+/** The seeded session with `count` questions: q1, q2, ... */
+const seedMany = (count: number) => {
   const tables = seed();
-  tables.questions.push(question('q3', 'Dritte Frage?', 'B'));
+  const more = Array.from({ length: count - 2 }, (_, n) =>
+    question(`q${n + 3}`, `${WORDS[n + 2] ?? `${n + 3}.`} Frage?`, 'BD'[n] ?? 'A'),
+  );
+  tables.questions.push(...more);
   Object.assign(tables.training_sessions[0], {
-    question_ids: ['q1', 'q2', 'q3'],
-    total_questions: 3,
+    question_ids: tables.questions.map((row) => row.id),
+    total_questions: count,
   });
   return tables;
 };
@@ -125,15 +131,11 @@ test('ignoring a question leaves the AI comments of the next one closed', async 
   await page.getByRole('button', { name: 'Antwort B: Beta' }).click();
   await expect(page.getByText('Kommentar B q1')).toBeVisible();
 
-  const comments = page.waitForResponse((response) =>
-    /ai_answer_comments.*q2/.test(response.url()),
-  );
   await page.getByRole('button', { name: 'Frage ignorieren' }).click();
   await expect(page.getByRole('heading', { name: 'Frage 2 von 2' })).toBeVisible();
   expect(tables.user_ignored_questions).toMatchObject([{ user_id: USER.id, question_id: 'q1' }]);
-  await comments;
 
-  // The chevron state exists only once the comments of q2 have arrived.
+  // The comments of q2 came with its package, so the chevron state is there at once.
   const answerB = page.getByRole('button', { name: 'Antwort B: Beta' });
   await expect(answerB).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByText('Kommentar B q2')).toBeHidden();
@@ -144,12 +146,7 @@ test('ignoring a question leaves the AI comments of the next one closed', async 
 });
 
 test('ignoring questions quickly never jumps back or skips one', async ({ page }) => {
-  const tables = seed();
-  tables.questions.push(question('q3', 'Dritte Frage?', 'B'), question('q4', 'Vierte Frage?', 'D'));
-  Object.assign(tables.training_sessions[0], {
-    question_ids: ['q1', 'q2', 'q3', 'q4'],
-    total_questions: 4,
-  });
+  const tables = seedMany(4);
   await openSession(page, tables);
   // The stored index arrives late, and every update changes the session's timestamp.
   let updates = 0;
@@ -186,7 +183,7 @@ test('ignoring questions quickly never jumps back or skips one', async ({ page }
 });
 
 test('a step loads neither the session nor its questions again', async ({ page }) => {
-  const tables = seedThree();
+  const tables = seedMany(3);
   await openSession(page, tables);
 
   // As in the database, every update changes the session's timestamp.
@@ -199,8 +196,10 @@ test('a step loads neither the session nor its questions again', async ({ page }
   });
   const reads: string[] = [];
   page.on('request', (request) => {
-    const table = new URL(request.url()).pathname.match(/\/(training_sessions|questions)$/)?.[1];
-    if (table && request.method() === 'GET') reads.push(table);
+    const read = new URL(request.url()).pathname.match(
+      /\/(training_sessions|questions|load_session_questions)$/,
+    )?.[1];
+    if (read && !['PATCH', 'OPTIONS'].includes(request.method())) reads.push(read);
   });
 
   // An edit shows at once ...
@@ -233,18 +232,8 @@ test('a step loads neither the session nor its questions again', async ({ page }
   await expect(page.getByRole('heading', { name: 'Frage 2 von 3' })).toBeVisible();
 });
 
-const seedFour = () => {
-  const tables = seed();
-  tables.questions.push(question('q3', 'Dritte Frage?', 'B'), question('q4', 'Vierte Frage?', 'D'));
-  Object.assign(tables.training_sessions[0], {
-    question_ids: ['q1', 'q2', 'q3', 'q4'],
-    total_questions: 4,
-  });
-  return tables;
-};
-
 test('a session continued elsewhere resumes at the newer question', async ({ page }) => {
-  const tables = seedFour();
+  const tables = seedMany(4);
   await page.clock.install();
   await openSession(page, tables);
   await page.goBack();
@@ -265,7 +254,7 @@ test('a session continued elsewhere resumes at the newer question', async ({ pag
 });
 
 test('a late answer to an earlier step does not move the session back', async ({ page }) => {
-  const tables = seedFour();
+  const tables = seedMany(4);
   await openSession(page, tables);
 
   // The first step is stored at once, but its response arrives after the second one's.
@@ -296,33 +285,156 @@ test('a late answer to an earlier step does not move the session back', async ({
   await expect(page.getByRole('heading', { name: 'Frage 3 von 4' })).toBeVisible();
 });
 
-test('a step loads questions again that are missing', async ({ page }) => {
-  const tables = seed();
-  tables.questions[1] = question('q3', 'Dritte Frage?', 'B');
-  Object.assign(tables.training_sessions[0], {
-    question_ids: ['q1', 'q3', 'q2'],
-    total_questions: 3,
-  });
-  await openSession(page, tables);
+test('a session loads five questions at a time, and nothing else for each of them', async ({
+  page,
+}) => {
+  const tables = seedMany(12);
+  tables.training_sessions[0].current_index = 1;
+  tables.question_comments = [
+    {
+      id: 'k3',
+      question_id: 'q3',
+      user_id: USER.id,
+      content: 'Meine Notiz',
+      is_private: true,
+      parent_id: null,
+      created_at: now,
+      updated_at: now,
+      user_name: null,
+    },
+  ];
+  tables.user_progress = [
+    { id: 'u3', user_id: USER.id, question_id: 'q3', attempts_count: 4, user_difficulty: 5 },
+  ];
+  await login(page, tables);
 
-  const reads: string[] = [];
+  const packages: number[] = [];
+  let requests: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
-    if (url.pathname.endsWith('/questions') && request.method() === 'GET') {
-      reads.push(url.searchParams.get('id') ?? '');
+    if (!url.hostname.endsWith('.supabase.co') || request.method() === 'OPTIONS') return;
+    if (url.pathname.endsWith('/load_session_questions')) {
+      const { p_from, p_count } = request.postDataJSON();
+      expect(p_count).toBe(5);
+      packages.push(p_from);
+    } else {
+      requests.push(`${request.method()} ${url.pathname}`);
     }
   });
-  tables.questions.push(question('q2', 'Zweite Frage?', 'C'));
-  await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+  await page.goto('/training/session/s1');
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 12' })).toBeVisible();
+  await expect.poll(() => packages).toEqual([0, 5]);
+  await page.waitForTimeout(500);
+  requests = [];
+
+  await page.getByRole('button', { name: 'Antwort C: Gamma' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
   await expect(page.getByText('Dritte Frage?')).toBeVisible();
+  // What came with the package is shown.
+  await expect(page.getByRole('radio', { name: '5' })).toBeChecked();
+  await expect(page.getByRole('button', { name: /Kommentare.*1/ })).toBeVisible();
+  await expect.poll(() => tables.training_sessions[0].current_index).toBe(2);
+  await page.waitForTimeout(500);
+  expect(requests.sort()).toEqual([
+    'PATCH /rest/v1/training_sessions',
+    'POST /rest/v1/rpc/save_answer',
+  ]);
+
+  // The next package comes with the first question of the one before it.
+  for (let n = 4; n <= 5; n++) {
+    await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+    await expect(page.getByRole('heading', { name: `Frage ${n} von 12` })).toBeVisible();
+  }
+  expect(packages).toEqual([0, 5]);
+  await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 6 von 12' })).toBeVisible();
+  await expect.poll(() => packages).toEqual([0, 5, 10]);
+});
+
+test('questions that are gone are skipped in both directions', async ({ page }) => {
+  const tables = seedMany(12);
+  // A whole package among them, and the last one.
+  const gone = ['q2', 'q6', 'q7', 'q8', 'q9', 'q10', 'q12'];
+  tables.questions = tables.questions.filter((row) => !gone.includes(String(row.id)));
+  await openSession(page, tables);
+
+  const ignore = page.getByRole('button', { name: 'Frage ignorieren' });
+  for (const n of [3, 4, 5, 11]) {
+    await ignore.click();
+    await expect(page.getByRole('heading', { name: `Frage ${n} von 12` })).toBeVisible();
+  }
+  for (const n of [5, 4, 3, 1]) {
+    await page.getByRole('button', { name: 'Zurück' }).click();
+    await expect(page.getByRole('heading', { name: `Frage ${n} von 12` })).toBeVisible();
+  }
+
+  // Coming back to one that has gone since goes on with the next.
+  tables.training_sessions[0].current_index = 5;
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Frage 11 von 12' })).toBeVisible();
+  // Nothing is left behind it.
+  await ignore.click();
+  await expect(page).toHaveURL('/training/session/s1/analytics');
+  expect(tables.training_sessions[0].status).toBe('completed');
+});
+
+test('coming back behind the last question left shows that one', async ({ page }) => {
+  const tables = seedMany(3);
+  tables.questions = tables.questions.filter((row) => row.id !== 'q3');
+  tables.training_sessions[0].current_index = 2;
+  await login(page, tables);
+  await page.goto('/training/session/s1');
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 3' })).toBeVisible();
+});
+
+test('a package that does not load is fetched again', async ({ page }) => {
+  const tables = seedMany(7);
+  await login(page, tables);
+  let connected = false;
+  await page.route('**/rpc/load_session_questions', (route) =>
+    connected || route.request().method() === 'OPTIONS' ? route.fallback() : route.abort(),
+  );
+
+  await page.goto('/training/session/s1');
+  await expect(page.getByText('Die Frage konnte nicht geladen werden.')).toBeVisible({
+    timeout: 15_000,
+  });
+  connected = true;
+  await page.getByRole('button', { name: 'Erneut versuchen' }).click();
+  await expect(page.getByText('Erste Frage?')).toBeVisible();
+
+  // The second package failed as well. A step asks for it again.
+  const second = page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/load_session_questions') && request.postDataJSON()?.p_from === 5,
+  );
+  await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+  await second;
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 7' })).toBeVisible();
+});
+
+test('a rating and an ignored question of this visit are still known after going back', async ({
+  page,
+}) => {
+  const tables = seedMany(3);
+  await openSession(page, tables);
+
+  await page.getByRole('radio', { name: '5' }).click();
+  await expect(page.getByRole('radio', { name: '5' })).toBeChecked();
+  await expect.poll(() => tables.user_progress).toMatchObject([{ user_difficulty: 5 }]);
   await page.getByRole('button', { name: 'Frage ignorieren' }).click();
   await expect(page.getByText('Zweite Frage?')).toBeVisible();
-  // Only the missing one, and only until it is there.
-  expect(reads).toEqual(['in.(q2)']);
+  await expect(page.getByRole('radio', { name: '3' })).toBeChecked();
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(page.getByText('Erste Frage?')).toBeVisible();
+  await expect(page.getByRole('radio', { name: '5' })).toBeChecked();
+  // It knows as well that this one is ignored: another click takes that back.
+  await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+  await expect.poll(() => tables.user_ignored_questions).toEqual([]);
 });
 
 test('a reload keeps the place and the answers given so far', async ({ page }) => {
-  const tables = seedThree();
+  const tables = seedMany(3);
   const progress = (id: string) =>
     tables.session_question_progress.find((row) => row.question_id === id);
   await openSession(page, tables);
@@ -359,7 +471,7 @@ test('a reload keeps the place and the answers given so far', async ({ page }) =
 });
 
 test('an interrupted session shows its results and continues to the end', async ({ page }) => {
-  const tables = seedThree();
+  const tables = seedMany(3);
   await openSession(page, tables);
 
   await page.getByRole('button', { name: 'Antwort A: Alpha' }).click();
@@ -398,7 +510,7 @@ test('an interrupted session shows its results and continues to the end', async 
 });
 
 test('answers given without a connection go out later, each of them once', async ({ page }) => {
-  const tables = seedThree();
+  const tables = seedMany(3);
   await openSession(page, tables);
 
   // The first call arrives, but its reply is lost. The next ones do not get through.
@@ -450,7 +562,7 @@ test('answers given without a connection go out later, each of them once', async
 });
 
 test('an answer that could not be sent survives closing the page', async ({ page }) => {
-  const tables = seedThree();
+  const tables = seedMany(3);
   await openSession(page, tables);
   let connected = false;
   await page.route('**/rpc/save_answer', (route) => (connected ? route.fallback() : route.abort()));
@@ -472,8 +584,8 @@ test('an answer that could not be sent survives closing the page', async ({ page
     .toMatchObject([{ question_id: 'q1', initial_answer: 'B', attempts_count: 1 }]);
 });
 
-test('an answer given before the stored one has loaded stays', async ({ page }) => {
-  const tables = seedThree();
+test('a question waits for its stored answer', async ({ page }) => {
+  const tables = seedMany(3);
   tables.session_question_progress.push({
     id: 'p1',
     user_id: USER.id,
@@ -490,21 +602,18 @@ test('an answer given before the stored one has loaded stays', async ({ page }) 
 
   let release = () => {};
   const released = new Promise<void>((resolve) => (release = resolve));
-  await page.route('**/rest/v1/session_question_progress*', async (route) => {
-    const stored = structuredClone(tables.session_question_progress[0]);
-    await released;
-    await route.fulfill({ json: stored, headers: { 'access-control-allow-origin': '*' } });
+  await page.route('**/rpc/load_session_questions', async (route) => {
+    if (route.request().method() === 'POST') await released;
+    await route.fallback();
   });
   await page.goto('/training/session/s1');
+  // Answered without it, the second answer would look like the first.
+  await expect(page.getByText('Frage wird geladen')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Antwort A: Alpha' })).toHaveCount(0);
+  release();
+  await expect(page.getByRole('button', { name: 'Antwort B: Beta, falsch' })).toBeVisible();
   await page.getByRole('button', { name: 'Antwort A: Alpha' }).click();
   await expect(page.getByRole('button', { name: 'Antwort A: Alpha, richtig' })).toBeVisible();
-
-  const loaded = page.waitForResponse('**/rest/v1/session_question_progress*');
-  release();
-  await loaded;
-  await page.waitForTimeout(300);
-  await expect(page.getByRole('button', { name: 'Antwort A: Alpha, richtig' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Weiter' })).toBeEnabled();
 
   // Going back shows both, the earlier one included.
   await page.getByRole('button', { name: 'Weiter' }).click();

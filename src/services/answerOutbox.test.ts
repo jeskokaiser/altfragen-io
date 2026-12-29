@@ -89,7 +89,7 @@ describe('saving', () => {
     ]);
     expect(events).toEqual(['saved']);
     expect(Object.keys(storage)).toEqual([]);
-    expect(outbox.waitingAnswers('s1', 'q1')).toEqual([]);
+    expect(outbox.waitingAnswers('s1')).toEqual([]);
   });
 
   it('sends the viewed solution without a letter', async () => {
@@ -129,7 +129,7 @@ describe('without a connection', () => {
     start();
     outbox.saveSessionAnswer(answer('q1'));
     await settle();
-    expect(outbox.waitingAnswers('s1', 'q1')).toHaveLength(1);
+    expect(outbox.waitingAnswers('s1')).toHaveLength(1);
     expect(events).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(2_000);
@@ -250,7 +250,7 @@ describe('across visits', () => {
     vi.stubGlobal('localStorage', storage);
     await loadPage();
     start();
-    expect(outbox.waitingAnswers('s1', 'q1').map((row) => row.answer)).toEqual(['B', 'A']);
+    expect(outbox.waitingAnswers('s1').map((row) => row.answer)).toEqual(['B', 'A']);
     await settle();
     expect(sent()).toEqual(['q1B', 'q1A']);
     expect(Object.keys(storage)).toEqual([]);
@@ -295,7 +295,7 @@ describe('across visits', () => {
     loggedIn = 'u2';
     await settle();
     expect(events).toEqual([]);
-    expect(outbox.waitingAnswers('s1', 'q1')).toHaveLength(1);
+    expect(outbox.waitingAnswers('s1')).toHaveLength(1);
   });
 
   it('skips a stored answer that cannot be read', async () => {

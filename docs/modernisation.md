@@ -493,13 +493,37 @@ tables, which `save_answer` keeps right, so going back is a revert.
   no other caller left.
 - From the second failure in a row a notice says that answers are not saved yet.
 - Going back to a question shows what was answered in this visit instead of
-  reading it again, and a stored answer that loads late no longer replaces a new one.
+  reading it again.
 - Leaving the session waits up to three seconds for its status and the last answer,
   because the analysis counts what is in the database. It shows no question
   meanwhile: a second click on the last one would make a right answer wrong.
 
-Next: load the questions with `api.load_session_questions`, then store position
-and end with `api.save_session_state`. Neither is sent again after an error yet.
+**The training loads through packages.** The second step:
+`src/hooks/useSessionQuestions.ts` calls `api.load_session_questions` through
+`src/services/sessionQuestions.ts`. Going back is a revert here as well, except for
+the positions named below.
+
+- Packages of five at fixed places (0-4, 5-9, ...): the one with the current
+  question and the one after it, so 5 to 9 questions are ready when the connection
+  drops. Each is loaded once per visit and never reused by the next one, which has
+  to see the newer answers.
+- What comes with a question goes into the queries the training screen already
+  uses (`src/lib/questionQueryKeys.ts`) and counts as fresh for 30 minutes there.
+  After that, or without a package, the screen reads it one by one as before. So
+  a comment, a rating or an ignored question of this visit changes only the query,
+  never the package.
+- The question appears together with its stored answer. Answers on their way and
+  those of this visit are laid over it.
+- A question that is gone is skipped, in the direction the user is going, and the
+  number in the heading jumps. The stored position now counts the gone ones, as the
+  database function does.
+- A package that fails is tried three times, then with every step, when the network
+  or the window comes back, and by a button when its question is the current one.
+- A question whose package is there costs two requests, the answer and the position,
+  plus the address of an image, and for free users the count of AI comments.
+
+Next: store position and end with `api.save_session_state`, which is not sent again
+after an error yet, and create sessions with `api.create_session`.
 What is left to respect:
 
 - **Compare again** right before the switch. An account that gets a profile only
@@ -956,8 +980,8 @@ measured 105 kB gzip. Add a reload on `vite:preloadError`, since
   unpaged, and are counted in the browser. One counting function would do.
 - **Exam analytics:** `includes` and `find` sit inside loops
   (`ExamAnalytics.tsx:143,169`), about 2.7 s at 5,000 questions.
-- **Training:** each question costs about ten requests. They include a
-  network `getUser()` and a storage `list` search per image.
+- **Training:** ~~each question costs about ten requests~~, two since the
+  questions come in packages. A storage `list` search per image is left.
 - **Service worker:** it caches every bundle forever under one name, network
   first, so it grows by ~1.4 MB per deploy and never speeds anything up.
 - **Startup:** `AuthContext` adds a network `getUser()` and `useAuthGuard` a

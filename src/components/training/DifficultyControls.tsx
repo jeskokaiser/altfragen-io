@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { toast } from 'sonner';
 import DifficultyBadge from './DifficultyBadge';
 import DifficultyToggle from './DifficultyToggle';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchUserQuestionProgress, setUserDifficulty } from '@/services/UserProgressService';
+import { useQuestionRating } from '@/hooks/useQuestionRating';
 
 interface DifficultyControlsProps {
   questionId: string;
@@ -22,33 +22,11 @@ const DifficultyControls: React.FC<DifficultyControlsProps> = ({
   year,
   subject,
 }) => {
-  const [currentDifficulty, setCurrentDifficulty] = useState(difficulty);
-  const [attemptsCount, setAttemptsCount] = useState(0);
   const { user } = useAuth();
-
-  useEffect(() => {
-    if (disabled) {
-      setCurrentDifficulty(difficulty);
-      setAttemptsCount(0);
-      return;
-    }
-
-    const loadUserProgress = async () => {
-      if (!user) return;
-
-      try {
-        const progress = await fetchUserQuestionProgress(user.id, questionId);
-
-        // The user's own difficulty overrides the question's default.
-        setAttemptsCount(progress?.attemptsCount ?? 0);
-        setCurrentDifficulty(progress?.userDifficulty ?? difficulty);
-      } catch (error) {
-        console.error('Error fetching user progress:', error);
-      }
-    };
-
-    loadUserProgress();
-  }, [questionId, difficulty, user, disabled]);
+  const { rating, rate } = useQuestionRating(questionId, disabled ? undefined : user?.id);
+  // The user's own difficulty overrides the question's default.
+  const currentDifficulty = rating?.userDifficulty ?? difficulty;
+  const attemptsCount = rating?.attemptsCount ?? 0;
 
   const handleDifficultyChange = async (value: string) => {
     if (disabled) return;
@@ -62,9 +40,7 @@ const DifficultyControls: React.FC<DifficultyControlsProps> = ({
     }
 
     try {
-      await setUserDifficulty(user.id, questionId, newDifficulty);
-
-      setCurrentDifficulty(newDifficulty);
+      await rate(newDifficulty);
       toast.info('Persönlicher Schwierigkeitsgrad aktualisiert');
     } catch (error) {
       console.error('Error updating difficulty:', error);
