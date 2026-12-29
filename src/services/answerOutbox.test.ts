@@ -234,6 +234,22 @@ describe('errors of the database', () => {
     });
     expect(events).toEqual(['saved']);
   });
+
+  it('marks a viewed solution on that path, and leaves a right answer right', async () => {
+    double.queueResponse('save_answer', refusal('23503', 409));
+    double.queueResponse('session_question_progress', {
+      data: { id: 'p1', attempts_count: 1, is_correct: true, initial_answer: 'A' },
+    });
+    start();
+    outbox.saveSessionAnswer(answer('q1', 'solution_viewed'));
+    await settle();
+    expect(double.payloadOf(double.queriesFor('session_question_progress')[1], 'update')).toEqual({
+      last_answer: 'solution_viewed',
+      attempts_count: 2,
+      is_correct: true,
+      viewed_solution: true,
+    });
+  });
 });
 
 describe('the state of a session', () => {

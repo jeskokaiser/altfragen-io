@@ -169,13 +169,17 @@ for (const account of ['anna', 'ben', 'cleo'] as const) {
         expect(q.session_answer).toEqual(own(answers));
         expect(q.user_progress).toEqual(own(progress));
         expect(q.is_ignored).toBe(ignored.some(isIts));
+        // Without what another spec adds while this one reads.
+        const seeded = (c: Fields) => !String(c.content).startsWith('e2e-');
         // The name comes from `profiles`, where everybody reads only their own.
-        expect(new Set(q.comments)).toEqual(
+        expect(new Set(q.comments.filter(seeded))).toEqual(
           new Set(
-            comments.filter(isIts).map((c) => ({
-              ...c,
-              user_name: c.user_id === ACCOUNTS[account].id ? account : null,
-            })),
+            comments
+              .filter((c) => isIts(c) && seeded(c))
+              .map((c) => ({
+                ...c,
+                user_name: c.user_id === ACCOUNTS[account].id ? account : null,
+              })),
           ),
         );
       }

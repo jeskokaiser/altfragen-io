@@ -1134,7 +1134,8 @@ API calls as six accounts, against the test project. `every-rule.spec.ts` there 
 a test for every table, view, function in `public` and bucket. It needs a password
 and therefore runs by hand, not in CI (`supabase/README.md`). Run it after every
 migration there, before the migration goes live, and after every change to a
-service that reads or writes tables. Still uncovered: one-off runs, and the
+service that reads or writes tables. Still uncovered: one-off runs, an account
+without a profile saving on the old path (`recordAttempt`) in a browser, and the
 webhook's persistence half — the entitlement decisions are tested, what they get
 written into is not.
 

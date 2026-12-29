@@ -16,8 +16,12 @@ import {
   type Login,
 } from './project';
 
-// Every table, function and bucket the API reaches, one by one, so that no rule
-// goes without a test. What the rules mean for people is in access.spec.ts.
+// Every table, view, function in `public` and bucket, one by one, so that no rule
+// goes without a test. What the rules mean for people is in access.spec.ts, and
+// the functions in `api` have specs of their own.
+//
+// Emil and Finn own the rows added here where they can: the other specs count
+// what Anna, Ben and Cleo have, and may run at the same time.
 //
 // These tests see what the API lets through, not each rule by itself: it finds a
 // row to change or delete only by reading it. Where people read nothing but their
@@ -127,7 +131,7 @@ const newQuestion = (user_id: string) => ({
 });
 
 const cleanUpAll = async () => {
-  for (const login of ['ben', 'cleo'] as const) {
+  for (const login of ['emil', 'finn'] as const) {
     const db = await untyped(login);
     const mine = await ok(db.from('questions').select('id').like('filename', `${MARK}%`));
     // A question with an answer in the old table cannot be deleted.
@@ -138,7 +142,11 @@ const cleanUpAll = async () => {
   const admin = await untyped('dora');
   await ok(admin.from('campaigns').delete().like('title', `${MARK}%`).select('id'));
   await ok(admin.from('university_moderators').delete().eq('user_id', ben.id).select('id'));
-  await cleanUp(MARK);
+  const pdfs = (await untyped('ben')).storage.from('temp_pdfs');
+  const { data: files } = await pdfs.list(ben.id);
+  if (files?.length) await pdfs.remove(files.map(({ name }) => `${ben.id}/${name}`));
+  // Dora as well: she may delete what Anna has shared here.
+  await cleanUp(MARK, ['anna', 'ben', 'dora', 'emil', 'finn']);
 };
 test.beforeAll(cleanUpAll);
 test.afterAll(cleanUpAll);
@@ -153,14 +161,63 @@ for (const table of [...tables('closed'), ...tables('closed view')]) {
   });
 }
 
+/**
+ * The row most likely to slip through a rule that is too wide: about the caller,
+ * and about a question they can read, for Ben even their own.
+ */
+const LIKELY: Record<Of<'hidden' | 'read-only'>, (me: string, question: string) => Row> = {
+  ai_commentary_batch_jobs: (_, id) => ({ provider: 'e2e', batch_id: MARK, question_ids: [id] }),
+  ai_commentary_job_queue: (_, id) => ({ question_id: id }),
+  ai_commentary_state: (_, id) => ({ question_id: id }),
+  ai_private_credits_ledger: (me) => ({
+    user_id: me,
+    credits_delta: 1,
+    source: MARK,
+    ref: randomUUID(),
+  }),
+  ai_private_quota_ledger: (me, id) => ({ user_id: me, question_id: id, kind: 'full' }),
+  disposable_email_blocklist: () => ({ id: MARK }),
+  job_progress: () => ({
+    id: MARK,
+    status: 'pending',
+    message: MARK,
+    created_at: '2000-01-01',
+    updated_at: '2000-01-01',
+  }),
+  subject_jobs: (me) => ({ id: randomUUID(), user_id: me, type: 'assign', status: 'pending' }),
+  ai_answer_comments: (_, id) => ({ question_id: id }),
+  ai_commentary_settings: () => ({}),
+  ai_commentary_summaries: (_, id) => ({ question_id: id }),
+  answer_attempts: (me, id) => ({
+    id: randomUUID(),
+    user_id: me,
+    question_id: id,
+    answer: 'A',
+    is_correct: true,
+  }),
+  question_difficulty_ratings: (me, id) => ({ user_id: me, question_id: id, difficulty: 1 }),
+  subscribers: (me) => ({ user_id: me, email: MARK, subscribed: true }),
+  universities: () => ({ name: MARK, email_domain: 'e2e.test' }),
+};
+const addsNothing = async (table: Of<'hidden' | 'read-only'>) => {
+  await refused((await untyped(null)).from(table).insert(LIKELY[table](ben.id, questionId(181))));
+  for (const [login, me, question] of [
+    ['ben', ben.id, 261],
+    ['dora', dora.id, 1],
+  ] as const) {
+    await refused(
+      (await untyped(login)).from(table).insert(LIKELY[table](me, questionId(question))),
+    );
+  }
+};
+
 for (const table of tables('hidden')) {
   test(`${table}: hidden`, async () => {
     for (const login of [null, 'anna', 'ben', 'cleo', 'dora'] as const) {
       const db = await untyped(login);
       expect(await ok(db.from(table).select('*').limit(1)), `${login}`).toEqual([]);
-      // The rule comes before the columns that are missing here.
-      await refused(db.from(table).insert({}));
     }
+    await addsNothing(table);
   });
 }
 
@@ -169,7 +226,6 @@ for (const table of tables('read-only')) {
     // What an account can read it could also change, if a rule allowed that.
     for (const login of ['ben', 'dora'] as const) {
       const db = await untyped(login);
-      await refused(db.from(table).insert({}));
       const [row] = await ok(db.from(table).select('*').limit(1));
       if (login === 'ben') expect(row, 'the seed has a row to try it on').toBeTruthy();
       if (!row) continue;
@@ -179,7 +235,7 @@ for (const table of tables('read-only')) {
       await changesNothing(db.from(table).delete().eq(column, value).select(column));
       expect(await ok(db.from(table).select('*').eq(column, value).limit(1))).toEqual([row]);
     }
-    await refused((await untyped(null)).from(table).insert({}));
+    await addsNothing(table);
   });
 }
 
@@ -228,8 +284,7 @@ const OWN: Record<Of<'own'>, Own> = {
   user_preferences: {
     owner: 'user_id',
     row: () => ({ enhanced_ai_version: 'none' }),
-    // As it was: the app's own tests read this row at the same time.
-    change: { enhanced_ai_version: 'none' },
+    change: { immediate_feedback: true },
     may: ['update'],
     found: 'user_id',
   },
@@ -251,8 +306,8 @@ const OWN: Record<Of<'own'>, Own> = {
 for (const table of tables('own')) {
   test(`${table}: everybody has their own rows`, async () => {
     const { owner, row, change, may, found } = OWN[table];
-    const bens = await untyped('ben');
-    const cleos = await untyped('cleo');
+    const emils = await untyped('emil');
+    const finns = await untyped('finn');
     const nobody = await untyped(null);
 
     /** A new row of this account, not stored yet, with a question and a session to refer to. */
@@ -269,77 +324,79 @@ for (const table of tables('own')) {
         [owner]: me,
       };
     };
-    const bensRow = await prepare(bens, ben.id);
-    const cleosRow = await prepare(cleos, cleo.id);
+    const emilsRow = await prepare(emils, emil.id);
+    const finnsRow = await prepare(finns, finn.id);
 
-    await refused(nobody.from(table).insert(bensRow));
-    await refused(cleos.from(table).insert(bensRow));
+    await refused(nobody.from(table).insert(emilsRow));
+    await refused(finns.from(table).insert(emilsRow));
     const added = found
-      ? bens.from(table).upsert(bensRow, { onConflict: found })
-      : bens.from(table).insert(bensRow);
+      ? emils.from(table).upsert(emilsRow, { onConflict: found })
+      : emils.from(table).insert(emilsRow);
     const [before] = await ok(added.select('*'));
     const here = (db: SupabaseClient) => db.from(table).select('*').eq('id', before.id);
 
     expect(await ok(here(nobody))).toEqual([]);
-    expect(await ok(here(cleos))).toEqual([]);
-    expect(await ok(cleos.from(table).update(change).eq('id', before.id).select('id'))).toEqual([]);
-    expect(await ok(cleos.from(table).delete().eq('id', before.id).select('id'))).toEqual([]);
+    expect(await ok(here(finns))).toEqual([]);
+    expect(await ok(finns.from(table).update(change).eq('id', before.id).select('id'))).toEqual([]);
+    expect(await ok(finns.from(table).delete().eq('id', before.id).select('id'))).toEqual([]);
     // Taking the row over does not work either.
-    await refused(cleos.from(table).upsert({ ...cleosRow, id: before.id }));
-    expect(await ok(here(bens))).toEqual([before]);
+    await refused(finns.from(table).upsert({ ...finnsRow, id: before.id }));
+    expect(await ok(here(emils))).toEqual([before]);
 
-    const mine = await ok(bens.from(table).update(change).eq('id', before.id).select('*'));
+    const mine = await ok(emils.from(table).update(change).eq('id', before.id).select('*'));
     if (may.includes('update')) {
-      expect(mine).toMatchObject([{ id: before.id, [owner]: ben.id }]);
+      expect(mine).toMatchObject([{ id: before.id, [owner]: emil.id }]);
       await refused(
-        bens
+        emils
           .from(table)
-          .update({ [owner]: cleo.id })
+          .update({ [owner]: finn.id })
           .eq('id', before.id),
       );
     } else {
       expect(mine).toEqual([]);
     }
-    const gone = await ok(bens.from(table).delete().eq('id', before.id).select('id'));
+    const gone = await ok(emils.from(table).delete().eq('id', before.id).select('id'));
     expect(gone).toHaveLength(may.includes('delete') ? 1 : 0);
   });
 }
 
 test('upcoming_exam_questions: the owner of the exam decides', async () => {
-  const bens = await untyped('ben');
-  const cleos = await untyped('cleo');
+  const emils = await untyped('emil');
+  const finns = await untyped('finn');
   const [exam] = await ok(
-    bens
+    emils
       .from('upcoming_exams')
-      .insert({ title: MARK, due_date: '2099-01-01', created_by: ben.id })
+      .insert({ title: MARK, due_date: '2099-01-01', created_by: emil.id })
       .select('id'),
   );
-  // A public question, so only the exam keeps Cleo out.
+  // A public question, so only the exam keeps Finn out.
   const row = { exam_id: exam.id, question_id: questionId(181), source: 'personal' };
   const table = (db: SupabaseClient) => db.from('upcoming_exam_questions');
   const here = (db: SupabaseClient) => table(db).select('source').eq('exam_id', exam.id);
 
   await refused(table(await untyped(null)).insert(row));
-  await refused(table(cleos).insert(row));
-  expect(await ok(table(bens).insert(row).select('source'))).toHaveLength(1);
+  await refused(table(finns).insert(row));
+  expect(await ok(table(emils).insert(row).select('source'))).toHaveLength(1);
 
-  expect(await ok(here(bens))).toHaveLength(1);
-  expect(await ok(here(cleos))).toEqual([]);
+  expect(await ok(here(emils))).toHaveLength(1);
+  expect(await ok(here(finns))).toEqual([]);
   expect(await ok(here(await untyped(null)))).toEqual([]);
-  expect(await ok(table(cleos).delete().eq('exam_id', exam.id).select('source'))).toEqual([]);
+  expect(await ok(table(finns).delete().eq('exam_id', exam.id).select('source'))).toEqual([]);
   // Nobody changes a link, not even its owner: it is removed and added.
-  const changed = table(bens).update({ source: 'university' }).eq('exam_id', exam.id);
+  const changed = table(emils).update({ source: 'university' }).eq('exam_id', exam.id);
   expect(await ok(changed.select('source'))).toEqual([]);
-  expect(await ok(table(bens).delete().eq('exam_id', exam.id).select('source'))).toHaveLength(1);
+  expect(await ok(table(emils).delete().eq('exam_id', exam.id).select('source'))).toHaveLength(1);
 });
 
 test('question_comments: only the author changes a comment', async () => {
   const bens = await untyped('ben');
   const comments = (db: SupabaseClient) => db.from('question_comments');
+  // Not one of those whose comments other specs compare.
+  const [OF_A, OF_B] = [questionId(150), questionId(180)];
   // Public and on a question of their university: Ben reads it.
   const [ofAnna] = await ok(
     comments(await untyped('anna'))
-      .insert({ question_id: questionId(1), user_id: anna.id, content: MARK, is_private: false })
+      .insert({ question_id: OF_A, user_id: anna.id, content: MARK, is_private: false })
       .select('*'),
   );
   const here = () => comments(bens).select('*').eq('id', ofAnna.id);
@@ -352,11 +409,16 @@ test('question_comments: only the author changes a comment', async () => {
 
   const [mine] = await ok(
     comments(bens)
-      .insert({ question_id: questionId(1), user_id: ben.id, content: MARK, is_private: false })
+      .insert({ question_id: OF_A, user_id: ben.id, content: MARK, is_private: false })
       .select('id'),
   );
   expect(await ok(comments(bens).update(change).eq('id', mine.id).select('id'))).toHaveLength(1);
   await refused(comments(bens).update({ user_id: anna.id }).eq('id', mine.id));
+  // The other university does not get to read it, on no way.
+  await refused(comments(bens).update({ question_id: OF_B }).eq('id', mine.id));
+  await ok(comments(bens).update({ is_private: true }).eq('id', mine.id).select('id'));
+  await ok(comments(bens).update({ question_id: OF_B }).eq('id', mine.id).select('id'));
+  await refused(comments(bens).update({ is_private: false }).eq('id', mine.id));
   expect(await ok(comments(bens).delete().eq('id', mine.id).select('id'))).toHaveLength(1);
 });
 
@@ -475,7 +537,7 @@ const SOMEBODY = anna.id;
 const NOBODY = '00000000-0000-4000-b000-000000000000';
 const FUNCTIONS: {
   [F in keyof Functions]: [
-    'server' | 'users' | 'everybody',
+    'server' | 'users' | 'everybody' | 'leftover',
     Functions[F]['Args'] | ((me: string) => Functions[F]['Args']),
   ];
 } = {
@@ -524,39 +586,35 @@ const FUNCTIONS: {
   is_admin: ['everybody', {}],
   public_landing_stats: ['everybody', {}],
   public_offer_settings: ['everybody', {}],
-  // Left over from a removed feature, their tables are gone.
-  exam_recon_find_similar_canonicals: [
-    'everybody',
-    { p_workspace_id: NOBODY, p_canonical_id: NOBODY },
-  ],
   exam_recon_normalize_text: ['everybody', { p_text: 'a' }],
   exam_recon_prompt_hash: ['everybody', { p_text: 'a' }],
-  exam_recon_resolve_canonical: ['everybody', { p_canonical_id: NOBODY }],
+  // Everybody may call these two of a removed feature. They fail: its tables are gone.
+  exam_recon_find_similar_canonicals: [
+    'leftover',
+    { p_workspace_id: NOBODY, p_canonical_id: NOBODY },
+  ],
+  exam_recon_resolve_canonical: ['leftover', { p_canonical_id: NOBODY }],
 };
 
-test('functions: each answers only those it is meant for', async () => {
-  for (const [name, [who, args]] of Object.entries(FUNCTIONS)) {
-    const answers = async (login: 'ben' | 'dora' | null) => {
+for (const [name, [who, args]] of Object.entries(FUNCTIONS)) {
+  test(`function ${name}: for ${who}`, async () => {
+    const answer = async (login: 'ben' | 'dora' | null) => {
       const me = login ? { ben, dora }[login].id : NOBODY;
-      const { error } = await (
-        await untyped(login)
-      ).rpc(name, typeof args === 'function' ? args(me) : args);
-      return error?.code !== '42501';
+      const db = await untyped(login);
+      const { error } = await db.rpc(name, typeof args === 'function' ? args(me) : args);
+      return error?.code ?? 'fine';
     };
-    expect({
-      name,
-      everybody: await answers(null),
-      users: await answers('ben'),
-      // An admin is a user like any other here.
-      admins: await answers('dora'),
-    }).toEqual({
-      name,
-      everybody: who === 'everybody',
-      users: who !== 'server',
-      admins: who !== 'server',
-    });
-  }
-  // The functions in `api` have specs of their own.
+    const [yes, no] = [who === 'leftover' ? '42P01' : 'fine', '42501'];
+    expect(await answer(null), 'without a login').toBe(
+      who === 'server' || who === 'users' ? no : yes,
+    );
+    expect(await answer('ben'), 'a user').toBe(who === 'server' ? no : yes);
+    // No more than any other user.
+    expect(await answer('dora'), 'an admin').toBe(who === 'server' ? no : yes);
+  });
+}
+
+test('functions: those in `api` need a login', async () => {
   const nobody = (await untyped(null)).schema('api');
   await refused(
     nobody.rpc('create_session', {
@@ -590,6 +648,18 @@ const uploadRefused = async (...file: Parameters<typeof upload>) => {
   const { error } = await upload(...file);
   expect(error, `${file[0]} may upload ${file[2]}`).toMatchObject({ statusCode: '403' });
 };
+/** Neither replaced nor deleted, nor there for everybody who has the address. */
+const untouchable = async (login: Login, bucket: string, path: string) => {
+  const files = (await untyped(login)).storage.from(bucket);
+  const other = new Blob(['anders'], { type: 'image/png' });
+  expect((await files.upload(path, other, { upsert: true })).error, `${login}`).not.toBeNull();
+  expect((await files.update(path, other)).error, `${login}`).not.toBeNull();
+  expect((await files.remove([path])).data, `${login}`).toEqual([]);
+};
+const isPublic = async (bucket: string, path: string) => {
+  const address = anonymous.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+  return (await fetch(address)).ok;
+};
 
 test('exam-images: only an admin uploads past the parser', async () => {
   for (const login of [null, 'anna', 'emil'] as const) {
@@ -605,6 +675,14 @@ test('exam-images: only an admin uploads past the parser', async () => {
   };
   // The admin sees the own upload, others only once a question uses it.
   expect([await seenBy('dora'), await seenBy('ben')]).toEqual([true, false]);
+
+  for (const login of ['ben', 'dora'] as const) {
+    await untouchable(login, 'exam-images', `${MARK}.png`);
+  }
+  expect(await seenBy('dora')).toBe(true);
+  const images = (await untyped('dora')).storage.from('exam-images');
+  expect(await (await images.download(`${MARK}.png`)).data?.text()).toBe('künstlich');
+  expect(await isPublic('exam-images', `${MARK}.png`)).toBe(false);
 });
 
 test('temp_pdfs: a folder for everybody, and nothing outside of it', async () => {
@@ -620,6 +698,7 @@ test('temp_pdfs: a folder for everybody, and nothing outside of it', async () =>
     expect((await (await files(login)).download(file)).data, `${login}`).toBeNull();
     expect((await (await files(login)).remove([file])).data, `${login}`).toEqual([]);
   }
+  expect(await isPublic('temp_pdfs', file)).toBe(false);
   expect((await (await files('ben')).download(file)).error).toBeNull();
   expect((await (await files('ben')).remove([file])).data).toHaveLength(1);
 });
@@ -627,5 +706,8 @@ test('temp_pdfs: a folder for everybody, and nothing outside of it', async () =>
 test('questions, the bucket for OCR, is the server’s', async () => {
   for (const login of [null, 'ben', 'dora'] as const) {
     await uploadRefused(login, 'questions', `${MARK}.pdf`, 'application/pdf');
+    // The seed has a file there.
+    const { data } = await (await untyped(login)).storage.from('questions').list();
+    expect(data, `${login}`).toEqual([]);
   }
 });

@@ -81,24 +81,24 @@ of a session, `create-and-end-session.spec.ts` those that create one and end it.
    ```
 
    and, in the test project only, the questions the tests have shared. A shared
-   question stays shared, so only an admin of its university could delete it:
+   question stays shared, so its owner cannot delete it:
 
    ```sql
    delete from public.questions where filename like 'e2e-%';
    ```
 
 The tests refuse the live project's address, and a build that contains it does
-not start. They remove what they add, except what no account may delete: the
-questions they have shared (step 3), an account's row in `user_preferences`, rows
-in `user_ai_comment_usage` and `user_private_ai_quota` dated 2000-01-01, and the
+not start. They remove what they add, except for the questions they have shared
+(step 3) and what no account may delete: rows in `user_preferences`, rows in
+`user_ai_comment_usage` and `user_private_ai_quota` dated 2000-01-01, and the
 image `e2e-rules.png`. A few `updated_at` times of the seed move as well.
 Behind an HTTPS proxy Node also needs `NODE_USE_ENV_PROXY=1`.
 
-`access.spec.ts` names the seed's questions by number. Whoever changes `seed.sql`
-or an access rule updates it in the same commit.
+`access.spec.ts` and `every-rule.spec.ts` name rows of the seed. Whoever changes
+`seed.sql` or an access rule updates them in the same commit.
 
 `every-rule.spec.ts` goes through every table, view, function in `public` and
-bucket and tries reading, adding, changing and deleting. Its lists `TABLES` and
+bucket: what may be read, and who may add, change and delete. Its lists `TABLES` and
 `FUNCTIONS` say who may do what. A new table or function fails the typecheck, in
 CI as well, until it has a line there; the functions in `api` have specs of their
 own instead. Whoever changes a rule should see a test fail with the rule opened

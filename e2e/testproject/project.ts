@@ -94,11 +94,11 @@ export const as = async (account: Login): Promise<Client> => {
 
 /**
  * Remove what a spec has added under its `mark`, also what an aborted run left
- * behind. Questions it has shared stay: no account here may delete them. The
- * SQL in supabase/README.md does.
+ * behind. Questions it has shared stay: their owner may not delete them. The SQL
+ * in supabase/README.md does.
  */
-export const cleanUp = async (mark: string) => {
-  for (const account of Object.keys(LOGINS) as Login[]) {
+export const cleanUp = async (mark: string, accounts: Login[] = NAMES) => {
+  for (const account of accounts) {
     const db = await as(account);
     for (const { error } of await Promise.all([
       db.from('training_sessions').delete().like('title', `${mark}%`),

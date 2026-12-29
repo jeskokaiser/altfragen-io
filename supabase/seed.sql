@@ -104,9 +104,10 @@ begin
   cross join lateral (select format('Testklausur %s', exam_no + 1) as exam,
     (array['Anatomie', 'Physiologie', 'Biochemie', 'Pathologie', 'Pharmakologie', 'Innere Medizin'])[n % 6 + 1] as subject) as names;
 
-  -- Rows without files behind them: enough for the access rules. No question uses the last one.
+  -- Rows without files behind them: enough for the access rules. No question uses the last image.
   insert into storage.objects (bucket_id, name)
-  values ('exam-images', 'testbild-uni-a.png'), ('exam-images', 'testbild-anna.png'), ('exam-images', 'testbild-ohne-frage.png');
+  values ('exam-images', 'testbild-uni-a.png'), ('exam-images', 'testbild-anna.png'), ('exam-images', 'testbild-ohne-frage.png'),
+    ('questions', 'testupload.pdf');
 
   insert into public.ai_answer_comments (question_id, processing_status,
       chatgpt_chosen_answer, chatgpt_general_comment, chatgpt_comment_a, chatgpt_comment_b, chatgpt_comment_c, chatgpt_comment_d, chatgpt_comment_e,
