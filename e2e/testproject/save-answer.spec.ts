@@ -163,33 +163,145 @@ test('with a clock that is days slow, answers count in the order they arrive', a
   }
 });
 
-test('rows somebody else puts into the session change nothing', async () => {
-  const { right } = await letters(MINE);
+test('nobody puts rows into the session of somebody else', async () => {
   const session = await newSession('anna', [MINE]);
+  const bensSession = await newSession('ben', [FOREIGN]);
   const bens = await as('ben');
-  await ok(
+  const row = { user_id: ACCOUNTS.ben.id, question_id: FOREIGN, last_answer: 'B' };
+  const { error: inserted } = await bens
+    .from('session_question_progress')
+    .insert({ ...row, session_id: session });
+  expect(inserted?.code).toBe('42501');
+
+  // Nor by way of a session of his own, where the same row is fine.
+  const { id } = await ok(
     bens
+      .from('session_question_progress')
+      .insert({ ...row, session_id: bensSession })
+      .select('id')
+      .single(),
+  );
+  const { error: moved } = await bens
+    .from('session_question_progress')
+    .update({ session_id: session })
+    .eq('id', id);
+  expect(moved?.code).toBe('42501');
+});
+
+// The mirror gives up on a row whose answer is no letter, and on the next write
+// as well, because that one brings the row before it along. So these leave
+// behind an old row that `answer_attempts` knows nothing or too little about.
+test('an old answer the mirror has missed still counts as the first', async () => {
+  const { right, wrong } = await letters(MINE);
+  const session = await newSession('anna', [MINE]);
+  const db = await as('anna');
+  const { id } = await ok(
+    db
       .from('session_question_progress')
       .insert({
         session_id: session,
-        user_id: ACCOUNTS.ben.id,
+        user_id: ACCOUNTS.anna.id,
         question_id: MINE,
-        last_answer: 'B',
-        initial_answer: 'C',
-        attempts_count: 2,
-        is_correct: true,
-        created_at: '2026-01-01T00:00:00Z',
-        updated_at: '2099-01-01T00:00:00Z',
+        last_answer: 'X',
+        initial_answer: wrong,
+        attempts_count: 1,
+        is_correct: false,
+      })
+      .select('id')
+      .single(),
+  );
+  await ok(
+    db.from('session_question_progress').update({ last_answer: wrong }).eq('id', id).select('id'),
+  );
+  expect(await attempts(session)).toEqual([]);
+  await pause();
+
+  const at = (Date.now() - START) / 1000;
+  const answer = { id: randomUUID(), session, letter: right, at };
+  expect(await ok(save('anna', answer))).toBe(false);
+  expect(await ok(save('anna', answer))).toBe(false);
+  expect(await attempts(session)).toEqual([
+    [wrong, false, 'legacy', 1],
+    [right, false, 'app', 1],
+  ]);
+  expect(await oldRow(session)).toMatchObject([
+    { initial_answer: wrong, last_answer: right, attempts_count: 2, is_correct: false },
+  ]);
+});
+
+test('with a clock that is behind, an old answer still comes first', async () => {
+  const { right, wrong } = await letters(MINE);
+  const session = await newSession('anna', [MINE]);
+  await pause();
+  const db = await as('anna');
+  await ok(
+    db
+      .from('session_question_progress')
+      .insert({
+        session_id: session,
+        user_id: ACCOUNTS.anna.id,
+        question_id: MINE,
+        last_answer: wrong,
+        initial_answer: wrong,
+        attempts_count: 1,
+        is_correct: false,
       })
       .select('id'),
   );
-  expect(await ok(save('anna', { session, letter: right }))).toBe(true);
-  expect(await ok(save('anna', { session, letter: null, at: 60 }))).toBe(true);
+  // After the session began, but before the old answer. With a clock here that is
+  // off by more than a second it is not, and this proves nothing.
+  const at = (Date.now() - START) / 1000 - 1.5;
+  expect(await ok(save('anna', { session, letter: right, at }))).toBe(false);
   expect(await attempts(session)).toEqual([
-    [right, true, 'app', 1],
+    [wrong, false, 'legacy', 1],
+    [right, false, 'app', 1],
+  ]);
+  expect(await oldRow(session)).toMatchObject([
+    { initial_answer: wrong, last_answer: right, attempts_count: 2, is_correct: false },
+  ]);
+});
+
+test('an old row the mirror has lost track of is brought up to date', async () => {
+  const { right, wrong } = await letters(MINE);
+  const session = await newSession('anna', [MINE]);
+  const db = await as('anna');
+  const { id } = await ok(
+    db
+      .from('session_question_progress')
+      .insert({
+        session_id: session,
+        user_id: ACCOUNTS.anna.id,
+        question_id: MINE,
+        last_answer: right,
+        initial_answer: right,
+        attempts_count: 1,
+        is_correct: true,
+      })
+      .select('id')
+      .single(),
+  );
+  const update = (row: { last_answer: string; attempts_count: number; is_correct: boolean }) =>
+    ok(db.from('session_question_progress').update(row).eq('id', id).select('id'));
+  await update({ last_answer: wrong, attempts_count: 2, is_correct: false });
+  await update({ last_answer: 'X', attempts_count: 3, is_correct: true });
+  await update({ last_answer: 'solution_viewed', attempts_count: 4, is_correct: true });
+  expect(await attempts(session)).toEqual([
+    [right, true, 'legacy', 1],
+    [wrong, false, 'legacy', 1],
+  ]);
+  await pause();
+
+  // Viewing the solution keeps the result, so it shows which one was read.
+  const at = (Date.now() - START) / 1000;
+  expect(await ok(save('anna', { session, letter: null, at }))).toBe(true);
+  expect(await attempts(session)).toEqual([
+    [right, true, 'legacy', 1],
+    [null, true, 'legacy', 3],
     [null, true, 'app', 1],
   ]);
-  expect(await oldRow(session)).toMatchObject([{ attempts_count: 2, is_correct: true }]);
+  expect(await oldRow(session)).toMatchObject([
+    { initial_answer: right, attempts_count: 5, is_correct: true },
+  ]);
 });
 
 test('an old tab goes on with the same question, and nothing counts twice', async () => {
