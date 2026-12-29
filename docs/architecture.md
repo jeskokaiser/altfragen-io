@@ -99,6 +99,7 @@ the backend as `docs/app-contract.md`. Neither side changes it alone.
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | App conventions, domain rules, landmines                  | `CLAUDE.md` (this repo)                                                            |
 | App cleanup: done and still open                          | `docs/modernisation.md`                                                            |
+| UX tests on phones: the design                            | `docs/ux-tests.md`                                                                 |
 | App/backend contract and phased plan                      | `docs/cross-repo-plan.md`                                                          |
 | Backend services, CI, VPS facts                           | `CLAUDE.md` in the backend repo                                                    |
 | Backend security review and host audit (2026-10)          | `docs/security-review-2026-10.md`, `docs/vps-audit-2026-10.md` in the backend repo |
