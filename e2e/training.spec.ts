@@ -148,12 +148,8 @@ test('ignoring a question leaves the AI comments of the next one closed', async 
 test('ignoring questions quickly never jumps back or skips one', async ({ page }) => {
   const tables = seedMany(4);
   await openSession(page, tables);
-  // The stored index arrives late, and every update changes the session's timestamp.
-  let updates = 0;
-  await page.route('**/rest/v1/training_sessions*', async (route) => {
-    if (route.request().method() === 'PATCH') {
-      tables.training_sessions[0].updated_at = `2026-01-01T00:00:0${++updates}Z`;
-    }
+  // The stored index arrives late.
+  await page.route(/\/(training_sessions|save_session_state)/, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     await route.fallback();
   });
@@ -186,14 +182,6 @@ test('a step loads neither the session nor its questions again', async ({ page }
   const tables = seedMany(3);
   await openSession(page, tables);
 
-  // As in the database, every update changes the session's timestamp.
-  let updates = 0;
-  await page.route('**/rest/v1/training_sessions*', async (route) => {
-    if (route.request().method() === 'PATCH') {
-      tables.training_sessions[0].updated_at = `2026-01-01T00:00:0${++updates}Z`;
-    }
-    await route.fallback();
-  });
   const reads: string[] = [];
   page.on('request', (request) => {
     const read = new URL(request.url()).pathname.match(
@@ -253,36 +241,75 @@ test('a session continued elsewhere resumes at the newer question', async ({ pag
   await expect.poll(() => tables.training_sessions[0].current_index).toBe(3);
 });
 
-test('a late answer to an earlier step does not move the session back', async ({ page }) => {
+test('steps taken while an earlier one is being stored cannot be overtaken by it', async ({
+  page,
+}) => {
   const tables = seedMany(4);
   await openSession(page, tables);
 
-  // The first step is stored at once, but its response arrives after the second one's.
-  let first = true;
   let release = () => {};
   const released = new Promise<void>((resolve) => (release = resolve));
-  await page.route('**/rest/v1/training_sessions*', async (route) => {
-    if (route.request().method() !== 'PATCH' || !first) return route.fallback();
-    first = false;
-    Object.assign(tables.training_sessions[0], route.request().postDataJSON());
-    await released;
-    await route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+  const steps: number[] = [];
+  await page.route('**/rpc/save_session_state', async (route) => {
+    if (route.request().method() === 'POST') {
+      steps.push(route.request().postDataJSON().p_current_index);
+      if (steps.length === 1) await released;
+    }
+    await route.fallback();
   });
 
   const ignore = page.getByRole('button', { name: 'Frage ignorieren' });
-  await ignore.click();
-  await expect(page.getByRole('heading', { name: 'Frage 2 von 4' })).toBeVisible();
-  await ignore.click();
-  await expect(page.getByRole('heading', { name: 'Frage 3 von 4' })).toBeVisible();
-  await expect.poll(() => tables.training_sessions[0].current_index).toBe(2);
-  const late = page.waitForResponse((response) => response.status() === 204);
+  for (const n of [2, 3, 4]) {
+    await ignore.click();
+    await expect(page.getByRole('heading', { name: `Frage ${n} von 4` })).toBeVisible();
+  }
+  expect(steps).toEqual([1]);
   release();
-  await late;
-  await page.waitForTimeout(300);
+  await expect.poll(() => tables.training_sessions[0].current_index).toBe(3);
+  // The one in between was out of date before its turn came.
+  expect(steps).toEqual([1, 3]);
 
   await page.goBack();
   await page.getByRole('button', { name: 'Fortsetzen' }).click();
-  await expect(page.getByRole('heading', { name: 'Frage 3 von 4' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Frage 4 von 4' })).toBeVisible();
+});
+
+test('place and end of a session go out later when the connection was gone', async ({ page }) => {
+  const tables = seedMany(3);
+  await openSession(page, tables);
+  let connected = false;
+  await page.route(/\/(training_sessions|save_session_state)/, (route) =>
+    connected || ['GET', 'OPTIONS'].includes(route.request().method())
+      ? route.fallback()
+      : route.abort(),
+  );
+  const session = tables.training_sessions[0];
+
+  await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+  await expect(page.getByText('Zweite Frage?')).toBeVisible();
+  await page.getByRole('button', { name: 'Unterbrechen' }).click();
+  await expect(page).toHaveURL('/training/session/s1/analytics');
+  // The app knows both already, the database neither.
+  await expect(page.getByText('Pausiert')).toBeVisible();
+  expect(session).toMatchObject({ current_index: 0, status: 'active' });
+
+  await page.getByRole('button', { name: 'Session fortsetzen' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 3' })).toBeVisible();
+  await page.getByRole('button', { name: 'Frage ignorieren' }).click();
+  await expect(page.getByText('Dritte Frage?')).toBeVisible();
+  await page.getByRole('button', { name: 'Antwort B: Beta' }).click();
+  await page.getByRole('button', { name: 'Fertig' }).click();
+  await expect(page).toHaveURL('/training/session/s1/analytics');
+  await expect(page.getByText('Abgeschlossen')).toBeVisible();
+  // The answer has gone out, so nothing is said about answers.
+  await expect(page.getByText('1 von 3 Fragen beantwortet (33%)')).toBeVisible();
+  await expect(page.getByText('Antworten sind noch nicht gespeichert')).toHaveCount(0);
+
+  connected = true;
+  await expect
+    .poll(() => session, { timeout: 40_000 })
+    .toMatchObject({ current_index: 2, status: 'completed' });
+  await expect(page.getByText('Abgeschlossen')).toBeVisible();
 });
 
 test('a session loads five questions at a time, and nothing else for each of them', async ({
@@ -336,8 +363,8 @@ test('a session loads five questions at a time, and nothing else for each of the
   await expect.poll(() => tables.training_sessions[0].current_index).toBe(2);
   await page.waitForTimeout(500);
   expect(requests.sort()).toEqual([
-    'PATCH /rest/v1/training_sessions',
     'POST /rest/v1/rpc/save_answer',
+    'POST /rest/v1/rpc/save_session_state',
   ]);
 
   // The next package comes with the first question of the one before it.

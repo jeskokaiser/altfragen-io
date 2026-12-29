@@ -11,7 +11,7 @@ import { saveSessionAnswer, sendAnswers } from '@/services/answerOutbox';
 import { withAnswer } from '@/services/sessionQuestions';
 import { useQueryClient } from '@tanstack/react-query';
 
-/** How long leaving the session waits for its status and the last answer to be stored. */
+/** How long leaving the session waits for its end and the last answer to be stored. */
 const LONGEST_GOODBYE_MS = 3000;
 
 const TrainingSessionRunner: React.FC = () => {
@@ -19,7 +19,7 @@ const TrainingSessionRunner: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const { session, isLoading, setIndex, setStatus } = useTrainingSession(sessionId, user?.id);
+  const { session, isLoading, saveState } = useTrainingSession(sessionId, user?.id);
 
   // Where the user has moved to: from then on this leads the stored index.
   const [moved, setMoved] = useState<(Target & { from: number }) | null>(null);
@@ -43,31 +43,21 @@ const TrainingSessionRunner: React.FC = () => {
     // Update UI immediately
     setMoved({ index, step, from: position });
     setJustAnswered(new Set());
-    // Sync to database in background
-    setIndex(index).catch((error) => {
-      console.error('Error updating session index:', error);
-    });
+    saveState(index);
   };
 
   const leave = async (status: 'paused' | 'completed') => {
     setIsLeaving(true);
-    try {
-      // The analysis shows both. Without a connection they follow later.
-      await Promise.race([
-        Promise.all([setStatus(status), sendAnswers()]),
-        new Promise((resolve) => setTimeout(resolve, LONGEST_GOODBYE_MS)),
-      ]);
-      // Invalidate all relevant query keys to ensure analytics page shows fresh data
-      if (sessionId) {
-        queryClient.invalidateQueries({ queryKey: ['training-session', sessionId] });
-        queryClient.invalidateQueries({ queryKey: ['training-session', sessionId, user?.id] });
-        queryClient.invalidateQueries({ queryKey: ['session-questions', sessionId] });
-        queryClient.invalidateQueries({ queryKey: ['session-progress', sessionId] });
-      }
-    } catch (error) {
-      // Still navigate even if status update fails
-      console.error('Error updating session status:', error);
-    }
+    saveState(position, status);
+    // The analysis shows both. Without a connection they follow later.
+    await Promise.race([
+      sendAnswers(),
+      new Promise((resolve) => setTimeout(resolve, LONGEST_GOODBYE_MS)),
+    ]);
+    // The analysis reads all of it afresh.
+    ['training-session', 'session-questions', 'session-progress'].forEach((key) =>
+      queryClient.invalidateQueries({ queryKey: [key, sessionId] }),
+    );
     navigate(`/training/session/${sessionId}/analytics`);
   };
 

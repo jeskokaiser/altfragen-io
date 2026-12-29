@@ -5,7 +5,10 @@ import { sendAnswers, startAnswerOutbox } from '@/services/answerOutbox';
 
 const TOAST_ID = 'answers-stuck';
 
-/** Sends the user's training answers in the background and says when that fails. */
+/**
+ * Sends the user's training answers and the place in a session in the background,
+ * and says when answers do not get through.
+ */
 export const useAnswerOutbox = (userId: string | undefined) => {
   const queryClient = useQueryClient();
 
@@ -16,6 +19,16 @@ export const useAnswerOutbox = (userId: string | undefined) => {
       if (event.type === 'saved') {
         // An analysis opened before the answer was in counts it now.
         queryClient.invalidateQueries({ queryKey: ['session-progress', event.answer.sessionId] });
+      } else if (event.type === 'state-saved') {
+        const { sessionId, status } = event.state;
+        queryClient.invalidateQueries({
+          queryKey: ['training-session', sessionId, userId],
+          // During the session nothing is read back, only the next visit checks: it
+          // would be the whole question list on every step.
+          refetchType: status ? 'active' : 'none',
+        });
+        // The lists show progress and status.
+        queryClient.invalidateQueries({ queryKey: ['training-sessions', userId] });
       } else if (event.type === 'refused') {
         toast.error('Eine Antwort konnte nicht gespeichert werden');
       } else if (event.type === 'stuck') {
