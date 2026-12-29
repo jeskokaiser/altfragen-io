@@ -15,7 +15,7 @@ import { commentsKey } from '@/lib/questionQueryKeys';
 interface CommentsSectionProps {
   questionId: string;
   questionVisibility: 'private' | 'university' | 'public' | null;
-  /** How long loaded comments count as fresh, if not as long as other data. */
+  /** How long loaded comments count as fresh, if not the app's usual five minutes. */
   staleTime?: number;
 }
 
@@ -39,7 +39,8 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({
     queryKey: commentsKey(questionId, user?.id),
     queryFn: () => getCommentsForQuestion(questionId),
     enabled: !!questionId && !!user?.id,
-    staleTime,
+    // Left out, not undefined, which would count as 0.
+    ...(staleTime !== undefined && { staleTime }),
   });
 
   const handleCommentsUpdate = () => {

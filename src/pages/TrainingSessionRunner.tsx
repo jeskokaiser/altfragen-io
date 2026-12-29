@@ -121,7 +121,7 @@ const TrainingSessionRunner: React.FC = () => {
               size="sm"
               onClick={() => goTo(moved.from, moved.step === 1 ? -1 : 1)}
             >
-              Zur letzten Frage
+              Zurück zu Frage {moved.from + 1}
             </Button>
           )}
           <Button variant="ghost" size="sm" onClick={() => leave('paused')}>

@@ -440,7 +440,7 @@ test('ignoring a question that has been left does not move the session', async (
   await page.getByRole('button', { name: 'Frage ignorieren' }).click();
   await ignoring;
   await page.getByRole('button', { name: 'Zurück' }).click();
-  await expect(page.getByRole('button', { name: 'Zur letzten Frage' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Zurück zu Frage 6' })).toBeVisible();
   release();
   await expect.poll(() => tables.user_ignored_questions).toHaveLength(1);
   await page.waitForTimeout(500);
@@ -463,7 +463,7 @@ test('a solution asked for on a question that has been left does not count', asy
   await page.getByRole('button', { name: 'Lösung anzeigen' }).click();
   await counting;
   await page.getByRole('button', { name: 'Zurück' }).click();
-  await expect(page.getByRole('button', { name: 'Zur letzten Frage' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Zurück zu Frage 6' })).toBeVisible();
   const counted = page.waitForResponse('**/rpc/increment_ai_comment_usage');
   release();
   await counted;
@@ -482,7 +482,7 @@ test('without a connection there is a way back from a question that is not loade
   await expect(page.getByText('Die Frage konnte nicht geladen werden.')).toBeVisible({
     timeout: 15_000,
   });
-  await page.getByRole('button', { name: 'Zur letzten Frage' }).click();
+  await page.getByRole('button', { name: 'Zurück zu Frage 6' }).click();
   await expect(page.getByRole('heading', { name: 'Frage 6 von 12' })).toBeFocused();
   await context.setOffline(false);
 
