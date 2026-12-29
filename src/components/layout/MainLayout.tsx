@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { useAuthGuard } from '@/hooks/useAuthGuard';
+import { useAnswerOutbox } from '@/hooks/useAnswerOutbox';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { useAuth } from '@/contexts/AuthContext';
@@ -34,6 +35,8 @@ const MainLayout: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const protectedPath = isProtectedRoute(location.pathname);
+  // Here and not in the training, so that answers still go out after leaving it.
+  useAnswerOutbox(user?.id);
 
   useEffect(() => {
     if (protectedPath && isAuthenticated && user && location.pathname !== '/tutorial') {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTrainingSession } from '@/hooks/useTrainingSessions';
@@ -7,7 +7,34 @@ import { Question } from '@/types/Question';
 import { AnswerState } from '@/types/Answer';
 import QuestionDisplayWithAI from '@/components/training/QuestionDisplayWithAI';
 import { TrainingSessionService } from '@/services/TrainingSessionService';
+import { saveSessionAnswer, sendAnswers, waitingAnswers } from '@/services/answerOutbox';
 import { useQueryClient } from '@tanstack/react-query';
+
+/** How long leaving the session waits for the last answer, which the analysis needs. */
+const LAST_ANSWER_MS = 3000;
+
+/** The first and the last answer to a question, as the question display restores them. */
+const answerState = (
+  first: string | null | undefined,
+  last: string,
+  viewedSolution: boolean,
+  isFirstAttempt: boolean,
+): AnswerState => ({
+  value: last,
+  isFirstAttempt,
+  viewedSolution,
+  attempts: first && first !== last ? [first, last] : [last],
+  originalAnswer: first || undefined,
+});
+
+/** The state after one more answer. */
+const withAnswer = (before: AnswerState | undefined, answer: string): AnswerState =>
+  answerState(
+    before ? (before.originalAnswer ?? before.value) : answer,
+    answer,
+    answer === 'solution_viewed',
+    !before,
+  );
 
 const TrainingSessionRunnerPage: React.FC = () => {
   const { sessionId } = useParams();
@@ -20,6 +47,9 @@ const TrainingSessionRunnerPage: React.FC = () => {
   // Where the user has moved to: from then on this leads the stored index.
   const [moved, setMoved] = useState<{ sessionId: string; index: number } | null>(null);
   const [questionProgress, setQuestionProgress] = useState<Map<string, AnswerState>>(new Map());
+  // Answers of this visit. They join `questionProgress` with the next step: while
+  // the question is open, its display knows them better.
+  const answeredHere = useRef(new Map<string, AnswerState>());
 
   const currentIndex =
     moved && moved.sessionId === session?.id ? moved.index : (session?.current_index ?? 0);
@@ -65,31 +95,36 @@ const TrainingSessionRunnerPage: React.FC = () => {
           questionId: currentQuestion.id,
         });
 
-        if (progress) {
-          // Construct attempts array from initial and last answer
-          const attempts: string[] = [];
-          if (progress.initial_answer) {
-            attempts.push(progress.initial_answer);
-          }
-          // Add last answer if different from initial
-          if (progress.last_answer && progress.last_answer !== progress.initial_answer) {
-            attempts.push(progress.last_answer);
-          }
+        const last = progress?.last_answer || progress?.initial_answer;
+        let state = last
+          ? answerState(
+              progress.initial_answer,
+              last,
+              progress.viewed_solution || false,
+              progress.attempts_count === 1,
+            )
+          : undefined;
 
-          // Use last_answer if available, otherwise initial_answer
-          const finalAnswer = progress.last_answer || progress.initial_answer;
-
-          if (finalAnswer) {
-            const answerState: AnswerState = {
-              value: finalAnswer,
-              isFirstAttempt: progress.attempts_count === 1,
-              viewedSolution: progress.viewed_solution || false,
-              attempts: attempts,
-              originalAnswer: progress.initial_answer || undefined,
-            };
-
-            setQuestionProgress((prev) => new Map(prev).set(currentQuestion.id, answerState));
+        // Answered while this was loading: only the first answer is still news.
+        const here = answeredHere.current.get(currentQuestion.id);
+        if (here) {
+          if (state) {
+            const first = state.originalAnswer ?? state.value;
+            answeredHere.current.set(
+              currentQuestion.id,
+              answerState(first, here.value, here.viewedSolution, false),
+            );
           }
+          return;
+        }
+
+        // An earlier visit may have left answers that are still on their way.
+        for (const { answer } of waitingAnswers(session.id, currentQuestion.id)) {
+          state = withAnswer(state, answer);
+        }
+        if (state) {
+          const loaded = state;
+          setQuestionProgress((prev) => new Map(prev).set(currentQuestion.id, loaded));
         }
       } catch (error) {
         console.error('Error loading question progress:', error);
@@ -99,13 +134,27 @@ const TrainingSessionRunnerPage: React.FC = () => {
     loadProgress();
   }, [session?.id, user?.id, currentQuestion?.id]);
 
+  const goTo = (index: number) => {
+    // Update UI immediately
+    setMoved({ sessionId: session.id, index });
+    setQuestionProgress((prev) => new Map([...prev, ...answeredHere.current]));
+    // Sync to database in background
+    setIndex(index).catch((error) => {
+      console.error('Error updating session index:', error);
+    });
+    loadMissingQuestions();
+  };
+
+  const lastAnswerSent = () =>
+    Promise.race([sendAnswers(), new Promise((resolve) => setTimeout(resolve, LAST_ANSWER_MS))]);
+
   const handleNext = async () => {
     if (!session) return;
     const nextIndex = currentIndex + 1;
     if (nextIndex >= (session.total_questions || 0)) {
       // Update status to completed and wait for it to finish
       try {
-        await setStatus('completed');
+        await Promise.all([setStatus('completed'), lastAnswerSent()]);
         // Invalidate all relevant query keys to ensure analytics page shows fresh data
         if (sessionId) {
           queryClient.invalidateQueries({ queryKey: ['training-session', sessionId] });
@@ -122,30 +171,17 @@ const TrainingSessionRunnerPage: React.FC = () => {
       }
       return;
     }
-    // Update UI immediately
-    setMoved({ sessionId: session.id, index: nextIndex });
-    // Sync to database in background
-    setIndex(nextIndex).catch((error) => {
-      console.error('Error updating session index:', error);
-    });
-    loadMissingQuestions();
+    goTo(nextIndex);
   };
 
   const handlePrevious = async () => {
     if (!session) return;
-    const prevIndex = Math.max(0, currentIndex - 1);
-    // Update UI immediately
-    setMoved({ sessionId: session.id, index: prevIndex });
-    // Sync to database in background
-    setIndex(prevIndex).catch((error) => {
-      console.error('Error updating session index:', error);
-    });
-    loadMissingQuestions();
+    goTo(Math.max(0, currentIndex - 1));
   };
 
   const handleQuit = async () => {
     try {
-      await setStatus('paused');
+      await Promise.all([setStatus('paused'), lastAnswerSent()]);
       // Invalidate all relevant query keys to ensure analytics page shows fresh data
       if (sessionId) {
         queryClient.invalidateQueries({ queryKey: ['training-session', sessionId] });
@@ -161,17 +197,12 @@ const TrainingSessionRunnerPage: React.FC = () => {
     }
   };
 
-  // This handler is just for notifying the component about state changes
-  // The actual database write is handled by onSessionRecordAttempt below
-  const handleAnswer = async () => {
-    // Clear cached progress for this question so it's refetched next time
-    if (currentQuestion) {
-      setQuestionProgress((prev) => {
-        const newMap = new Map(prev);
-        newMap.delete(currentQuestion.id);
-        return newMap;
-      });
-    }
+  // Only notes the answer for going back to the question. onSessionRecordAttempt saves it.
+  const handleAnswer = (answer: string) => {
+    if (!currentQuestion) return;
+    const before =
+      answeredHere.current.get(currentQuestion.id) ?? questionProgress.get(currentQuestion.id);
+    answeredHere.current.set(currentQuestion.id, withAnswer(before, answer));
   };
 
   // Nothing loads the edited question again, so going back to it needs the new version here.
@@ -207,7 +238,7 @@ const TrainingSessionRunnerPage: React.FC = () => {
           userAnswerState={currentAnswerState}
           onQuit={handleQuit}
           onQuestionUpdate={handleQuestionUpdate}
-          onSessionRecordAttempt={async (answer, isCorrect, viewedSolution, isFirstAttempt) => {
+          onSessionRecordAttempt={async (answer, isCorrect, _viewedSolution, isFirstAttempt) => {
             if (!session || !user || !currentQuestion) return;
 
             // Safety check: if isCorrect is not explicitly provided, calculate it
@@ -218,14 +249,13 @@ const TrainingSessionRunnerPage: React.FC = () => {
                 ? currentQuestion.correctAnswer.toUpperCase().startsWith(answer.toUpperCase())
                 : false);
 
-            await TrainingSessionService.recordAttempt({
+            saveSessionAnswer({
               sessionId: session.id,
               userId: user.id,
               questionId: currentQuestion.id,
               answer,
               isCorrect: finalIsCorrect,
-              viewedSolution,
-              isFirstAttempt,
+              isFirstAttempt: isFirstAttempt ?? false,
             });
           }}
         />

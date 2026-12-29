@@ -272,7 +272,8 @@ will replace `user_progress` and `session_question_progress`, and
 (migration `create_answer_attempts`). Since 2026-12-28 triggers mirror what the
 old path writes into them (migration `mirror_answers`), and the older rows have
 been copied (migration `copy_old_answers`). Nothing reads them yet, and no API
-role may write except through `api.save_answer`, which the app does not call yet. One row is one answer; its id
+role may write except through `api.save_answer`, which the training calls (see
+"The training saves through it" below). One row is one answer; its id
 comes from the client, so an answer sent twice after a network error is stored
 once. `is_correct` is the outcome as `recordAttempt` works it out — a second
 answer does not count — and cannot be recomputed from the letter.
@@ -464,7 +465,30 @@ same moment (the old path reads the count and then writes it back), or where the
 mirror gave up on an old tab's answer after the first `app` row. That one leaves
 an `answer mirror: …` warning in the logs, and the answer is really missing.
 
-Next: the new training screen on these four functions, which is the switch. What
+**The training saves through it.** `TrainingSessionRunner.tsx` hands every answer
+to `src/services/answerOutbox.ts`, the client of `api.save_answer`. It is the
+first of three steps onto the four functions. The statistics keep reading the old
+tables, which `save_answer` keeps right, so going back is a revert.
+
+- An answer stays in memory and in `localStorage` (`unsaved_answer_<user>_<id>`)
+  until the database has confirmed it, and the next visit sends what is left. One
+  account never sends the answers of another; they wait for its next login.
+- One at a time, in order. No reply, an expired login or a gateway error ends the
+  round, any other error of the database holds back only later answers to the same
+  question. The next round starts after 2 to 60 seconds, with a new answer, or
+  when the network or the tab comes back.
+- `42501`, `22023`, `23505` and `23514` are given up, with a message to the user.
+  `23503`, an account without a profile, goes through `recordAttempt`, which has
+  no other caller left.
+- From the second failure in a row a notice says that answers are not saved yet.
+- Going back to a question shows what was answered in this visit instead of
+  reading it again, and a stored answer that loads late no longer replaces a new one.
+- Leaving the session waits up to three seconds for the last answer, because the
+  analysis counts what is in the database.
+
+Next: load the questions with `api.load_session_questions`, then store position
+and end with `api.save_session_state` (today "Fertig" does not leave the session
+while the browser is offline, because the status waits for the network). What
 is left to respect:
 
 - **Compare again** right before the switch. An account that gets a profile only
@@ -725,13 +749,9 @@ still pass the platform's `verify_jwt` gate until the legacy keys go.
 failed~~ — done, see above. While it did, the consent ticked at sign-up reached
 only the sign-up metadata, without a timestamp. Backfill it from there.
 
-**Answers in saved sessions can be lost.** `recordAttempt`
-(`TrainingSessionService.ts:241-327`) reads the row, then inserts or updates
-`attempts_count + 1`; two tabs or quick answers race, and the caller swallows
-every error by design (`QuestionDisplayWithAI.tsx:428-431`), so a failed save
-is invisible while the session moves on. One database function with
-`INSERT … ON CONFLICT DO UPDATE`, and a visible error. This is the write that
-CLAUDE.md already calls the one that matters most and has no spec.
+~~**Answers in saved sessions can be lost.**~~ — done: they go through
+`api.save_answer`, are sent again until they are stored, and the user sees when
+that fails. See "The training saves through it" above.
 
 **The session runner loses questions.** `fetchQuestionDetails`
 (`DatabaseService.ts:322-360`) wraps query builders in `Promise.allSettled`;

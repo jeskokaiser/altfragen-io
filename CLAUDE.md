@@ -200,9 +200,12 @@ a user's progress therefore means merging both, which is what
 `UserProgressService` is for -- including the choice of which row wins when a
 question has both (`ProgressPreference`, see `docs/modernisation.md`).
 `answer_attempts` and `question_difficulty_ratings` will replace the two.
-Older answers are copied and triggers mirror new ones, but the app still uses the
-old tables: do not read or write the new ones yet, see "Answers move to one table"
-in `docs/modernisation.md`.
+Older answers are copied, and triggers mirror what still goes into the old tables.
+A session saves its answers through `saveSessionAnswer`
+(`src/services/answerOutbox.ts`), which sends them to `api.save_answer` until they
+are stored; that function keeps the old row right as well. Everything still reads
+the old tables: do not read the new ones yet, see "Answers move to one table" in
+`docs/modernisation.md`.
 
 **AI commentary** is a batch pipeline, not a request/response call: questions
 are queued (`ai_commentary_job_queue`), dispatched to providers in batches
@@ -241,8 +244,8 @@ and `broadcast_logs` tables.
   dashboard's question list -- those through the
   Supabase double in
   `src/test/supabaseDouble.ts`. Browser tests in `e2e/` cover login, a training
-  session up to its analytics page and what `recordAttempt` writes, continuing a
-  session, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
+  session up to its analytics page, answers sent again after a lost connection,
+  continuing a session, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
   which has no RLS, fakes Edge Functions and Stripe, and never reaches live
   data. The access rules have specs in `e2e/testproject/`, which run by hand
   against the test project, not in CI. The rest of React and Stripe itself are
