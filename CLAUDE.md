@@ -203,7 +203,8 @@ question has both (`ProgressPreference`, see `docs/modernisation.md`).
 Older answers are copied, and triggers mirror what still goes into the old tables.
 A session saves its answers through `saveSessionAnswer`
 (`src/services/answerOutbox.ts`), which sends them to `api.save_answer` until they
-are stored; that function keeps the old row right as well. It loads its questions
+are stored; that function keeps the old row right as well. Its place and its end
+take the same way (`saveSessionState`, to `api.save_session_state`). It loads its questions
 five at a time through `useSessionQuestions`, with everything the screen shows for
 them; a query the screen makes per question belongs in there. Everything still reads
 the old tables: do not read the new ones yet, see "Answers move to one table" in
@@ -246,7 +247,8 @@ and `broadcast_logs` tables.
   dashboard's question list -- those through the
   Supabase double in
   `src/test/supabaseDouble.ts`. Browser tests in `e2e/` cover login, a training
-  session up to its analytics page, answers sent again after a lost connection,
+  session up to its analytics page, answers and the place in a session sent again
+  after a lost connection,
   continuing a session, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
   which has no RLS, fakes Edge Functions and Stripe, and never reaches live
   data. The access rules have specs in `e2e/testproject/`, which run by hand

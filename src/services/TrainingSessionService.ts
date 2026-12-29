@@ -1,9 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
-import type {
-  TrainingSession,
-  CreateTrainingSessionInput,
-  TrainingSessionStatus,
-} from '@/types/TrainingSession';
+import type { TrainingSession, CreateTrainingSessionInput } from '@/types/TrainingSession';
 
 /**
  * Question IDs go into the URL as an `in.(...)` filter, so a long list is split
@@ -105,24 +101,6 @@ export class TrainingSessionService {
 
     if (error) throw error;
     return (data as TrainingSession) ?? null;
-  }
-
-  static async updateStatus(sessionId: string, status: TrainingSessionStatus): Promise<void> {
-    const { error } = await supabase
-      .from('training_sessions')
-      .update({ status })
-      .eq('id', sessionId);
-
-    if (error) throw error;
-  }
-
-  static async updateIndex(sessionId: string, currentIndex: number): Promise<void> {
-    const { error } = await supabase
-      .from('training_sessions')
-      .update({ current_index: currentIndex })
-      .eq('id', sessionId);
-
-    if (error) throw error;
   }
 
   static async appendQuestions(sessionId: string, questionIds: string[]): Promise<void> {

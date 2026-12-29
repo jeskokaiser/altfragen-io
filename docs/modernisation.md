@@ -494,7 +494,7 @@ tables, which `save_answer` keeps right, so going back is a revert.
 - From the second failure in a row a notice says that answers are not saved yet.
 - Going back to a question shows what was answered in this visit instead of
   reading it again.
-- Leaving the session waits up to three seconds for its status and the last answer,
+- Leaving the session waits up to three seconds for its end and the last answer,
   because the analysis counts what is in the database. It shows no question
   meanwhile: a second click on the last one would make a right answer wrong.
 
@@ -525,8 +525,34 @@ the positions named below.
 - A question whose package is there costs two requests, the answer and the position,
   plus the address of an image, and for free users the count of AI comments.
 
-Next: store position and end with `api.save_session_state`, which is not sent again
-after an error yet, and create sessions with `api.create_session`.
+**The training stores its place and its end through `api.save_session_state`.** The
+first half of the third step. Both go through the outbox of the answers and are sent
+again until the database has confirmed them. Going back is a revert.
+
+- One state per session waits, the newest. A step without a status takes over that
+  of the one it replaces. Calls go out one after the other, so an older one no longer
+  overtakes a newer one, unless it was given up after 15 seconds and still arrives.
+- It waits in memory only, not in `localStorage`. If the tab closes before it is out,
+  the session goes on where the database last had it, with every answer still there.
+  A state sent days later could throw back a session that has gone on on another
+  device (an open tab can still do that), and the privacy policy names only answers
+  as kept there.
+- It waits behind the answers given before it. Leaving gives all of them three
+  seconds, then they go on in the background as long as the tab is open.
+- Leaving stores the position along with the status, as the function wants it. So a
+  tab that was left open further back takes the session back there when it is left.
+- After a failure, of an answer as well, a step waits for the attempt that is already
+  due, up to a minute. Only an answer, leaving the session, or the network or the tab
+  coming back makes one at once.
+- Its failures say nothing to the user: the notice speaks of answers, and appears
+  only while one waits. A refused state is reported and given up.
+- `useTrainingSession` lays a waiting state over what it reads, so the analysis and
+  the next visit know it before the database does. The lists do not: they catch up
+  when it has been stored.
+- The function returns nothing, which the API answers with 204. Any other success is
+  not its reply. An empty 404 looks the same through the client library.
+
+Next: create sessions with `api.create_session`.
 What is left to respect:
 
 - **Compare again** right before the switch. An account that gets a profile only

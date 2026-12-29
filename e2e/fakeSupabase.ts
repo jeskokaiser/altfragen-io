@@ -146,6 +146,21 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
         return json(route, 200, true);
       }
 
+      if (url.pathname === '/rest/v1/rpc/save_session_state') {
+        if (request.headers()['content-profile'] !== 'api') return json(route, 404, {});
+        const { p_session_id, p_current_index, p_status } = request.postDataJSON();
+        const session = tables.training_sessions.find((row) => row.id === p_session_id);
+        if (!session) {
+          return json(route, 403, { code: '42501', message: 'no such session of this user' });
+        }
+        Object.assign(session, {
+          current_index: p_current_index,
+          status: p_status ?? session.status,
+          updated_at: new Date().toISOString(),
+        });
+        return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+      }
+
       if (url.pathname === '/rest/v1/rpc/load_session_questions') {
         if (request.headers()['content-profile'] !== 'api') return json(route, 404, {});
         const loaded = loadSessionQuestions(tables, request.postDataJSON());

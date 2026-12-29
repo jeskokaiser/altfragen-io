@@ -39,6 +39,7 @@ const loadPage = async () => {
   vi.resetModules();
   double = await import('@/test/supabaseDouble');
   double.setUsualResponse('save_answer', { data: true });
+  double.setUsualResponse('save_session_state', { data: null, status: 204 });
   const auth = {
     getSession: async () => ({ data: { session: loggedIn && { user: { id: loggedIn } } } }),
   };
@@ -232,6 +233,127 @@ describe('errors of the database', () => {
       viewed_solution: false,
     });
     expect(events).toEqual(['saved']);
+  });
+});
+
+describe('the state of a session', () => {
+  const state = (index: number, status?: 'paused' | 'completed') => ({
+    userId: 'u1',
+    sessionId: 's1',
+    index,
+    status,
+  });
+  const states = () =>
+    double
+      .queriesFor('save_session_state')
+      .map(({ ops }) => ops[0].args[0] as Record<string, unknown>)
+      .map((call) => [call.p_session_id, call.p_current_index, call.p_status]);
+
+  it('goes out after the answers before it, and is not kept for the next visit', async () => {
+    start();
+    outbox.saveSessionAnswer(answer('q1'));
+    outbox.saveSessionState(state(1));
+    expect(Object.keys(storage)).toHaveLength(1);
+    expect(outbox.waitingState('s1')).toMatchObject({ index: 1 });
+    expect(outbox.waitingAnswers('s1')).toHaveLength(1);
+    await settle();
+    expect(states()).toEqual([['s1', 1, undefined]]);
+    expect(events).toEqual(['saved', 'state-settled']);
+    expect(outbox.waitingState('s1')).toBeUndefined();
+  });
+
+  it('sends only the newest, also when that comes while an older one is out', async () => {
+    start();
+    outbox.saveSessionState(state(1));
+    while (states().length === 0) await Promise.resolve();
+    outbox.saveSessionState(state(2));
+    outbox.saveSessionState(state(3));
+    await outbox.sendAnswers();
+    expect(states().map(([, index]) => index)).toEqual([1, 3]);
+    expect(outbox.waitingState('s1')).toBeUndefined();
+  });
+
+  it('is sent again until it is confirmed, without a word about answers', async () => {
+    double.queueResponse('save_session_state', NO_REPLY);
+    double.queueResponse('save_session_state', refusal('57014', 500));
+    // Successful, but not from the function.
+    double.queueResponse('save_session_state', { data: '<html>', status: 200 });
+    start();
+    outbox.saveSessionState(state(2, 'completed'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(states()).toEqual(Array(4).fill(['s1', 2, 'completed']));
+    expect(events).toEqual(['state-settled']);
+  });
+
+  it('keeps the end when a step follows, and takes a newer end', async () => {
+    for (let i = 0; i < 3; i += 1) double.queueResponse('save_session_state', NO_REPLY);
+    start();
+    outbox.saveSessionState(state(2, 'completed'));
+    await settle();
+    outbox.saveSessionState(state(1));
+    await outbox.sendAnswers();
+    outbox.saveSessionState(state(1, 'paused'));
+    await outbox.sendAnswers();
+    expect(states()).toEqual([
+      ['s1', 2, 'completed'],
+      ['s1', 1, 'completed'],
+      ['s1', 1, 'paused'],
+    ]);
+  });
+
+  it('does not hold up answers or other sessions when the database refuses to store it', async () => {
+    double.queueResponse('save_session_state', refusal('57014', 500));
+    start();
+    outbox.saveSessionState(state(1));
+    outbox.saveSessionState({ ...state(4), sessionId: 's2' });
+    outbox.saveSessionAnswer(answer('q1'));
+    await settle();
+    expect(events).toEqual(['state-settled', 'saved']);
+    expect(outbox.waitingState('s1')).toMatchObject({ index: 1 });
+  });
+
+  it('is given up when it is refused, without bothering the user', async () => {
+    double.queueResponse('save_session_state', refusal('42501', 403));
+    start();
+    outbox.saveSessionState(state(1));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(states()).toHaveLength(1);
+    // The page reads again what the database has.
+    expect(events).toEqual(['state-settled']);
+    expect(reportError).toHaveBeenCalledWith(expect.anything(), 'save-session-state');
+  });
+
+  it('never goes out under another account', async () => {
+    double.queueResponse('save_session_state', NO_REPLY);
+    const stop = start('u1');
+    outbox.saveSessionState(state(1));
+    await settle();
+    stop();
+    const stopOther = start('u2');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(states()).toHaveLength(1);
+    stopOther();
+    start('u1');
+    await settle();
+    expect(states()).toHaveLength(2);
+  });
+
+  it('does not keep the notice about answers once those are through', async () => {
+    double.queueResponse('save_answer', NO_REPLY);
+    double.queueResponse('save_answer', NO_REPLY);
+    double.queueResponse('save_session_state', NO_REPLY);
+    start();
+    outbox.saveSessionAnswer(answer('q1'));
+    await settle();
+    outbox.saveSessionState(state(1));
+    await settle();
+    // A step waits for the next attempt instead of making one more.
+    expect(calls()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(events).toEqual(['stuck']);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(events).toEqual(['stuck', 'saved', 'recovered']);
+    expect(outbox.waitingState('s1')).toMatchObject({ index: 1 });
   });
 });
 
