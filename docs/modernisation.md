@@ -368,6 +368,36 @@ the app any more.
   `mirror_session_question_progress`, and leave their questions out when you
   repair with `store_legacy_answer`: both would count those answers twice.
 
+Loading, `api.load_session_questions` (migration `load_session_questions`), up
+to ten questions of a session at a time, each with everything the training screen
+reads one by one today: the question, AI comments, the answer in this session,
+the user's rating, whether they ignore it, comments.
+
+- It only reads, with the caller's rights, so the policies decide as they do for
+  the tables. Not in it: signed addresses of images, which SQL cannot make, and
+  `ai_commentary_summaries`, which the app loads and never shows.
+- `position` is the place in `question_ids`, counted from 0. Without `p_from` it
+  begins at `current_index`. A question that is gone or no longer readable keeps
+  its position and comes as `question: null`; the client skips it. Today the
+  runner leaves it out and everything behind it moves up, and stores its
+  `current_index` in that shorter list. So the few open sessions with such a gap
+  go on a little earlier than they were left, and once a client stores the new
+  positions, going back to the old runner lands too far along in such a session.
+- The names are those of the columns, so `mapQuestionRowWithStats`,
+  `withoutErrorText` and `toAISources` still apply. The three old models come only
+  where no new one has a general comment, the rule of `AIAnswerCommentaryService`.
+  A column added for another model has to be added here as well.
+- Users write their sessions themselves, so nothing in the row can be trusted to
+  keep a package small: `question_ids` even takes a nested list.
+- `session_answer` and `user_progress` come from the old tables. The old path and
+  `save_answer` both keep the session's row right, and accounts without a profile
+  have their answers only there. Replace both before the old tables go.
+- A package is a snapshot. What the user does afterwards, the client has to lay
+  over it.
+- `42501` means no login or not the caller's session, `22023` a malformed call. An
+  expired token does not get that far, the API refuses it with 401.
+  Sending it again is always safe.
+
 The copy, a pg_cron job that has removed itself:
 
 - It read both old tables in the order of user and question, about 1,000 rows
@@ -403,7 +433,7 @@ same moment (the old path reads the count and then writes it back), or where the
 mirror gave up on an old tab's answer after the first `app` row. That one leaves
 an `answer mirror: …` warning in the logs, and the answer is really missing.
 
-Next: the functions that create a session, load its questions and end it, then
+Next: the functions that create a session and end it, then
 switch. What is left to respect:
 
 - **Compare again** right before the switch. An account that gets a profile only
