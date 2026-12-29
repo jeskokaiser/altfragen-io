@@ -205,13 +205,15 @@ that for good, at the cost of a grant for every function the client calls.
   `marketing_consent_at`, and nothing else. The update policy no longer reads
   `profiles` in its own check, which had made every update fail with "infinite
   recursion detected in policy", so saving a username works.
-- **Shared questions** (migrations `guard_question_ownership` and
-  `owners_delete_only_private_questions`). Members still edit the content of
-  questions shared with their university. The owner deletes a question only while
-  it is private; one shared with a university is for admins of that university to
-  delete, a public one for nobody. Only the owner changes who a question is shared
-  with, and nobody changes its owner. A policy cannot compare the old row with
-  the new one, so a trigger does.
+- **Shared questions** (migrations `guard_question_ownership`,
+  `owners_delete_only_private_questions` and `shared_questions_stay_shared`).
+  Members still edit the content of questions shared with their university. The
+  owner deletes a question only while it is private; one shared with a university
+  is for admins of that university to delete, a public one for nobody while it is
+  public. Only the owner changes who a question is shared with, never back to
+  private -- it could be deleted then, with everybody's answers -- and nobody
+  changes its owner. A policy cannot compare the old row with the new one, so a
+  trigger does.
 - **Where a question is shared** (migration
   `share_questions_only_with_own_university`). A signed-in user creates private
   questions without a university, questions for the university in their own
@@ -264,19 +266,22 @@ had the same count and the same hash. The baseline records what is there, dead
 parts included: the exam reconstruction's functions, for one, name tables that
 no longer exist.
 
-**Answers move to one table, steps 1 to 3 of 4.** `answer_attempts`
+**Answers move to one table, steps 1 to 3 of 4, and the functions of the training.** `answer_attempts`
 will replace `user_progress` and `session_question_progress`, and
 `question_difficulty_ratings` the rating that sits in `user_progress` today
 (migration `create_answer_attempts`). Since 2026-12-28 triggers mirror what the
 old path writes into them (migration `mirror_answers`), and the older rows have
 been copied (migration `copy_old_answers`). Nothing reads them yet, and no API
-role may write. One row is one answer; its id
+role may write except through `api.save_answer`, which the training calls (see
+"The training saves through it" below). One row is one answer; its id
 comes from the client, so an answer sent twice after a network error is stored
 once. `is_correct` is the outcome as `recordAttempt` works it out — a second
 answer does not count — and cannot be recomputed from the letter.
 `attempts_count` is more than 1 only for an old row that stands for several
-attempts: sum it, do not count rows. The schema `api` is where the functions go that the browser will call instead of
-tables; it is empty and not exposed yet.
+attempts: sum it, do not count rows. The schema `api` is where the functions go
+that the browser will call instead of tables. It is exposed since 2026-12-29
+(Supabase dashboard, Project Settings, Data API, Exposed schemas); `private` must
+never be.
 
 How an old row maps, in the trigger as in the copy:
 
@@ -312,6 +317,130 @@ The mirror, the triggers `mirror_answer` on the two old tables:
 - A lock on the new tables or on `profiles` now holds up answers. Change those
   tables with a short `lock_timeout` and build indexes `concurrently`.
 
+Saving, `api.save_answer` (migrations `save_answer`, `save_answer_brings_old_row`
+and `late_answer_keeps_its_time`), for sessions only: one-off runs have no entry
+in the app any more.
+
+- It runs with the caller's rights, so the read policy of `questions` decides
+  which question may be answered. The writing half is
+  `private.store_answer`, `SECURITY DEFINER` in a schema that must never be
+  exposed: it trusts its caller on whether the letter is right.
+- The client makes `p_id` once per click and sends the same one again until it
+  gets a reply. A known id with the same answer returns the stored result; with
+  another answer it is refused (`23505`). `42501` means that session, question or
+  login do not fit, `22023` a malformed call, `23503` an account without a
+  profile, which the old path still saves for, `23514` an old row whose answer is
+  no letter, which only a hand-made call leaves behind. Sending those again does not help;
+  after a network error, a timeout (`57014`, `55P03`) or a deadlock (`40P01`) it
+  does.
+- `p_answered_at` is the time of the click, by the device's clock. An answer that
+  arrives after a later one takes its place in the order, and the later one no
+  longer counts as the first. Two times are wrong for certain, before the session
+  began and in the future: such answers count in the order they arrive. The
+  client cannot tell, so it sends the answers to a question one after the other.
+- A known id is looked up only after session and question have been checked. If
+  the question has become unreadable since, a repeated call gets `42501` although
+  the answer is stored.
+- The rule is that of `recordAttempt`: only the first answer in a session can be
+  right, viewing the solution keeps what was. The server compares the first
+  character of `correct_answer`, as the app does. One difference: a letter after
+  the viewed solution never counts, where the old path left it to the client.
+- What came before is read from `answer_attempts`. So it first brings in the old
+  row, with the mapping above, in case the mirror has missed it or its latest
+  state. That ends with the first `app` row of the question: from then on the old
+  row counts those answers too. What the mirror misses after that is not repaired.
+- On a question answered on both paths, server times (old path) meet device times.
+  An answer never goes in before a `legacy` one: it counts in the order it
+  arrives, even if the click was in fact earlier.
+- One gap is left. While the very first answer of the old path is still being
+  written, `save_answer` cannot see it and takes its own for the first. That
+  takes two tabs answering the same question at the same moment.
+- In the same transaction it brings the row in `session_question_progress` up to
+  date. That is why every statistic stays right and the app can go back to the
+  old path at any time. This part goes with the old table.
+- The mirror looks away while it does (setting `private.answer_is_stored`). An
+  old tab that goes on with such a question adds one row per answer instead of
+  the mapping above.
+- `updated_at` of that row is the time of the newest answer, not of its arrival
+  (migration `late_answer_keeps_its_time`), so an answer sent again days later does
+  not pass for newer than one given in another session since. For this the trigger
+  `trg_sqp_updated` looks away as well; every other update still gets the time of
+  the write. That goes for accounts without a profile too, whose answers take the
+  old path: their late answers still count from their arrival.
+- The price: a device clock that is behind now makes later answers too early by as
+  much, not only the first one, but never earlier than the session. They can lose
+  against an answer in another session or be missing from today's count.
+- To go back, restore the trigger first: the older function under this trigger
+  would not move `updated_at` at all.
+- Every query on `answer_attempts` names the user, not only the session. Since
+  `save_answer_brings_old_row` the policies `sqp_insert` and `sqp_update` also
+  keep rows of others out of a session; there were none before. No test can set
+  such a row up any more, so keep the `user_id` conditions when you change this.
+- Once there are rows with `source = 'app'`, never bring back an older version of
+  `mirror_session_question_progress`, and leave their questions out when you
+  repair with `store_legacy_answer`: both would count those answers twice.
+
+Loading, `api.load_session_questions` (migration `load_session_questions`), up
+to ten questions of a session at a time, each with everything the training screen
+reads one by one today: the question, AI comments, the answer in this session,
+the user's rating, whether they ignore it, comments.
+
+- It only reads, with the caller's rights, so the policies decide as they do for
+  the tables. Not in it: signed addresses of images, which SQL cannot make, and
+  `ai_commentary_summaries`, which the app loads and never shows.
+- `position` is the place in `question_ids`, counted from 0. Without `p_from` it
+  begins at `current_index`. A question that is gone or no longer readable keeps
+  its position and comes as `question: null`; the client skips it. Today the
+  runner leaves it out and everything behind it moves up, and stores its
+  `current_index` in that shorter list. So the few open sessions with such a gap
+  go on a little earlier than they were left, and once a client stores the new
+  positions, going back to the old runner lands too far along in such a session.
+- The names are those of the columns, so `mapQuestionRowWithStats`,
+  `withoutErrorText` and `toAISources` still apply. The three old models come only
+  where no new one has a general comment, the rule of `AIAnswerCommentaryService`.
+  A column added for another model has to be added here as well.
+- Users write their sessions themselves, so nothing in the row can be trusted to
+  keep a package small: `question_ids` even takes a nested list.
+- `session_answer` and `user_progress` come from the old tables. The old path and
+  `save_answer` both keep the session's row right, and accounts without a profile
+  have their answers only there. Replace both before the old tables go.
+- A package is a snapshot. What the user does afterwards, the client has to lay
+  over it.
+- `42501` means no login or not the caller's session, `22023` a malformed call. An
+  expired token does not get that far, the API refuses it with 401.
+  Sending it again is always safe.
+
+Creating and ending, `api.create_session` and `api.save_session_state` (migration
+`create_and_end_session`). Both run with the caller's rights and leave the rows
+that `TrainingSessionService` leaves today.
+
+- The client makes `p_id` once per click and keeps it with the finished list of
+  questions until it gets a reply: every new selection is shuffled again, and a
+  known id with other questions is refused (`23505`). Sent again unchanged it
+  succeeds and changes nothing, however far the session has got by then. Title and
+  filters are not compared.
+- Creating returns nothing: the client goes on with its own id. It must not send
+  the call again once the session has been deleted, which would bring it back empty.
+- New limits, refused with `22023`: 500 characters of title, 10,000 questions,
+  20,000 bytes of filters. Today neither the title nor the free number of questions
+  (`QuestionCountSelect.tsx`) has one: give both fields theirs with the switch.
+- The questions are not checked, only that they are different ones. One that has
+  become unreadable must not stop the whole session; loading and answering check
+  each of them.
+- `save_session_state` stores the position, on every step, and with a status also
+  that the session is `paused` or `completed`. The last call carries both, so it
+  makes up for a step that got lost. `save_answer` does not move the position:
+  skipping and going back move without an answer, and an answer sent again would
+  throw the session back.
+- What arrives last wins, so the client sends these calls one after the other. A
+  newer one may replace a waiting one of the same session, but has to take over its
+  status, or the end is lost. As today, going on with a paused session
+  leaves it `paused`, and quitting a completed one makes it `paused` again.
+- Every call moves `updated_at`, which sorts the lists.
+- `42501` means no login or not the caller's session, `22023` a malformed call or
+  a position the session does not have. As with `save_answer`, sending those again
+  does not help.
+
 The copy, a pg_cron job that has removed itself:
 
 - It read both old tables in the order of user and question, about 1,000 rows
@@ -339,7 +468,39 @@ may be above zero, but have to be explained:
 - `time_differs`: something other than an answer, usually a rating, moved the old
   `updated_at`.
 
-Next: the functions in `api`, then switch. What they have to respect:
+Questions that `api.save_answer` has written are compared separately
+(`app_questions`). `app_not_in_old` has to be zero. The other three,
+`app_attempts_differ`, `app_outcome_differs` and `app_answer_differs`, may be above
+zero only where an old tab and the new path answered the same question at the
+same moment (the old path reads the count and then writes it back), or where the
+mirror gave up on an old tab's answer after the first `app` row. That one leaves
+an `answer mirror: …` warning in the logs, and the answer is really missing.
+
+**The training saves through it.** `TrainingSessionRunner.tsx` hands every answer
+to `src/services/answerOutbox.ts`, the client of `api.save_answer`. It is the
+first of three steps onto the four functions. The statistics keep reading the old
+tables, which `save_answer` keeps right, so going back is a revert.
+
+- An answer stays in memory and in `localStorage` (`unsaved_answer_<user>_<id>`)
+  until the database has confirmed it, and the next visit sends what is left. One
+  account never sends the answers of another; they wait for its next login.
+- One at a time, in order. No reply, an expired login, another account logged in
+  from another tab, or a gateway error ends the round, any other error of the database holds back only later answers to the same
+  question. The next round starts after 2 to 60 seconds, with a new answer, or
+  when the network or the tab comes back.
+- `42501`, `22023`, `23505` and `23514` are given up, with a message to the user.
+  `23503`, an account without a profile, goes through `recordAttempt`, which has
+  no other caller left.
+- From the second failure in a row a notice says that answers are not saved yet.
+- Going back to a question shows what was answered in this visit instead of
+  reading it again, and a stored answer that loads late no longer replaces a new one.
+- Leaving the session waits up to three seconds for its status and the last answer,
+  because the analysis counts what is in the database. It shows no question
+  meanwhile: a second click on the last one would make a right answer wrong.
+
+Next: load the questions with `api.load_session_questions`, then store position
+and end with `api.save_session_state`. Neither is sent again after an error yet.
+What is left to respect:
 
 - **Compare again** right before the switch. An account that gets a profile only
   now is missing its older answers, and an answer the mirror gave up on is out of
@@ -350,16 +511,12 @@ Next: the functions in `api`, then switch. What they have to respect:
   `on conflict do update`.
 - **Newest row.** With equal `answered_at` the session's row wins, as in
   `ProgressPreference` today, then the higher `id`.
-- **Save function.** It takes the user from `auth.uid()`, checks that the session
-  is that user's and contains the question, sets `source`, `attempts_count` and
-  `recorded_at` itself, does not accept an `answered_at` in the future, and
-  notices an id that is already taken by a different answer.
 - **Switch.** `user_progress` blocks deleting a question somebody has answered
   outside a session, a private one included. Here the answers go with the
-  question. For private questions that is intended. The delete policy refuses
-  shared ones to their owner, but by the visibility of that moment, so check
-  before the switch that this is enough without the block. It ends with the old
-  table. `ai_commentary_summaries` blocks in the same way, and that one stays
+  question. For private questions that is intended. An owner can
+  neither delete a shared one nor make it private first. An admin of the
+  university still deletes one shared there, now with everybody's answers: check
+  before the switch that this is wanted. The block ends with the old table. `ai_commentary_summaries` blocks in the same way, and that one stays
   until its foreign key cascades too.
 
 **The API row cap is handled where it bites.** The API returns at most 20,000
@@ -603,13 +760,9 @@ still pass the platform's `verify_jwt` gate until the legacy keys go.
 failed~~ — done, see above. While it did, the consent ticked at sign-up reached
 only the sign-up metadata, without a timestamp. Backfill it from there.
 
-**Answers in saved sessions can be lost.** `recordAttempt`
-(`TrainingSessionService.ts:241-327`) reads the row, then inserts or updates
-`attempts_count + 1`; two tabs or quick answers race, and the caller swallows
-every error by design (`QuestionDisplayWithAI.tsx:428-431`), so a failed save
-is invisible while the session moves on. One database function with
-`INSERT … ON CONFLICT DO UPDATE`, and a visible error. This is the write that
-CLAUDE.md already calls the one that matters most and has no spec.
+~~**Answers in saved sessions can be lost.**~~ — done: they go through
+`api.save_answer`, are sent again until they are stored, and the user sees when
+that fails. See "The training saves through it" above.
 
 **The session runner loses questions.** `fetchQuestionDetails`
 (`DatabaseService.ts:322-360`) wraps query builders in `Promise.allSettled`;
@@ -676,7 +829,7 @@ and `guard_question_ownership` hold signed-in users to the rule. A check
 constraint — `(visibility = 'university') = (university_id is not null)` —
 would keep the two columns in step for every other writer too. One question violates it today
 (shared, without a university, from before the editor fix); it has to be
-repaired or set back to private before the constraint can be added.
+repaired before the constraint can be added.
 
 **`getFilterOptions` runs into the row cap.** `QuestionSearchService` builds
 the search filters' subject and exam-name lists from full reads of the
@@ -886,9 +1039,9 @@ Done). The browser specs in `e2e/` are the yardstick for the rebuild: they were
 green against the version live on 2026-12-28 (but for the OCR file limit, which
 was not live yet) and must stay green while the parts behind them are replaced.
 
-- `training.spec.ts`: login → training session → answer, including what
-  `recordAttempt` writes for a wrong-then-right and a right-at-once answer;
-  continuing after a reload, after "Unterbrechen" and from another device.
+- `training.spec.ts`: login → training session → answer, including what is
+  stored for a wrong-then-right and a right-at-once answer; answers sent again after
+  a lost connection; continuing after a reload, after "Unterbrechen" and from another device.
 - `upload.spec.ts` and `ocr-upload.spec.ts`: CSV, batch documents with polling
   and review, OCR. The single-PDF upload (`PDFUpload.tsx`) has no tab that leads
   to it, so it has no spec.

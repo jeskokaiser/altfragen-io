@@ -53,10 +53,14 @@ are questions but not the ones it is about: leave it out there.
 `e2e/testproject/` runs the real app and direct API calls as the three accounts
 of `seed.sql`. `access.spec.ts` checks who can read and write what, `app.spec.ts`
 the way from login to a finished session and a CSV upload, `mirror.spec.ts` that
-answers also reach the new answer tables. CI does not run them,
-because they need a password:
+answers also reach the new answer tables, `save-answer.spec.ts` the function that
+will save them, `load-session-questions.spec.ts` the one that loads the questions
+of a session, `create-and-end-session.spec.ts` those that create one and end it. CI does not run them, because they need a password:
 
-1. Set a random password for the three accounts, as above.
+1. Set a random password for the three accounts, as above. The API has to expose
+   the schema `api` as well, which the test project does since 2026-12-29
+   (`alter role authenticator set pgrst.db_schemas = 'public, graphql_public, api'`,
+   which wins over the dashboard).
 2. Take the address and the publishable key from the dashboard of the **test**
    project and run
 
@@ -75,10 +79,17 @@ because they need a password:
    where user_id in (select id from auth.users where email like '%.test');
    ```
 
+   and, in the test project only, the questions the tests have shared. A shared
+   question stays shared, so none of the three accounts can delete it:
+
+   ```sql
+   delete from public.questions where filename like 'e2e-access%';
+   ```
+
 The tests refuse the live project's address, and a build that contains it does
-not start. They remove what they add, with two exceptions: a few `updated_at`
-times of the seed move, and an account's first login creates its row in
-`user_preferences`.
+not start. They remove what they add, with three exceptions: the questions they
+have shared (step 3), a few `updated_at` times of the seed that move, and an
+account's row in `user_preferences`, which its first login creates.
 Behind an HTTPS proxy Node also needs `NODE_USE_ENV_PROXY=1`.
 
 `access.spec.ts` names the seed's questions by number. Whoever changes `seed.sql`
@@ -121,8 +132,8 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/schema-
 
 Every line must be equal. A line that differs means somebody changed the live
 schema without a file here, or the other way round. The query covers the objects
-in `public` with their grants and default privileges, the functions in `api`,
-the triggers on `auth.users`, the storage buckets and the storage policies. It
+in `public` with their grants and default privileges, the functions in `api` and
+`private`, the triggers on `auth.users`, the storage buckets and the storage policies. It
 leaves out two storage policies for a role no client uses, which are not in the
 baseline either, and does not look at cron jobs, extensions, Vault,
 publications, role settings or other schemas.

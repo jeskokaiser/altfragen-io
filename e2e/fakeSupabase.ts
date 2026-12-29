@@ -18,6 +18,44 @@ export const PASSWORD = 'e2e-password';
 const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 /**
+ * `api.save_answer` in short: one row per id, only the first answer can be
+ * right, and the old row follows. The rest of its rules need the real function,
+ * see e2e/testproject/save-answer.spec.ts.
+ */
+const saveAnswer = (tables: Tables, call: Row) => {
+  const attempts = (tables.answer_attempts ??= []);
+  if (attempts.some((row) => row.id === call.p_id)) return;
+  const said = call.p_answer ?? 'solution_viewed';
+  attempts.push({ id: call.p_id, question_id: call.p_question_id, answer: said });
+
+  const question = tables.questions.find((row) => row.id === call.p_question_id);
+  const progress = (tables.session_question_progress ??= []);
+  const before = progress.find(
+    (row) => row.session_id === call.p_session_id && row.question_id === call.p_question_id,
+  );
+  const now = new Date().toISOString();
+  const latest = { last_answer: said, viewed_solution: call.p_solution_viewed, updated_at: now };
+  if (before) {
+    Object.assign(before, latest, {
+      attempts_count: Number(before.attempts_count) + 1,
+      is_correct: call.p_solution_viewed ? before.is_correct : false,
+    });
+  } else {
+    progress.push({
+      id: crypto.randomUUID(),
+      user_id: USER.id,
+      session_id: call.p_session_id,
+      question_id: call.p_question_id,
+      initial_answer: said,
+      attempts_count: 1,
+      is_correct: question?.correct_answer === said,
+      created_at: now,
+      ...latest,
+    });
+  }
+};
+
+/**
  * Answers every Supabase request of the page from `tables`, and blocks every
  * other host, so a run needs no credentials and cannot touch live data.
  *
@@ -66,6 +104,13 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
         });
       }
       if (url.pathname === '/auth/v1/user') return json(route, 200, USER);
+
+      if (url.pathname === '/rest/v1/rpc/save_answer') {
+        // Only the schema `api` has it.
+        if (request.headers()['content-profile'] !== 'api') return json(route, 404, {});
+        saveAnswer(tables, request.postDataJSON());
+        return json(route, 200, true);
+      }
 
       const table = url.pathname.match(/^\/rest\/v1\/(\w+)$/)?.[1];
       if (!table) return json(route, 200, []); // database functions, Edge Functions

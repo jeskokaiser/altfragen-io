@@ -397,6 +397,151 @@ test('an interrupted session shows its results and continues to the end', async 
   await expect(page.getByRole('button', { name: 'Fortsetzen' })).toHaveCount(0);
 });
 
+test('answers given without a connection go out later, each of them once', async ({ page }) => {
+  const tables = seedThree();
+  await openSession(page, tables);
+
+  // The first call arrives, but its reply is lost. The next ones do not get through.
+  let connected = false;
+  const calls: string[] = [];
+  await page.route('**/rpc/save_answer', async (route) => {
+    if (route.request().method() === 'OPTIONS' || connected) return route.fallback();
+    calls.push(route.request().postDataJSON().p_id);
+    if (calls.length === 1) {
+      tables.answer_attempts = [{ id: calls[0], question_id: 'q1', answer: 'B' }];
+      tables.session_question_progress.push({
+        id: 'p1',
+        user_id: USER.id,
+        session_id: 's1',
+        question_id: 'q1',
+        initial_answer: 'B',
+        last_answer: 'B',
+        attempts_count: 1,
+        is_correct: false,
+        viewed_solution: false,
+        updated_at: now,
+      });
+    }
+    return route.abort();
+  });
+
+  await page.getByRole('button', { name: 'Antwort B: Beta' }).click();
+  await page.getByRole('button', { name: 'Antwort A: Alpha' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByText('Zweite Frage?')).toBeVisible();
+  await page.getByRole('button', { name: 'Antwort C: Gamma' }).click();
+  await expect(page.getByText('Antworten sind noch nicht gespeichert')).toBeVisible();
+
+  // Going back shows what was answered, although the database does not know it yet.
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(page.getByRole('button', { name: 'Antwort A: Alpha, richtig' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Antwort B: Beta, falsch' })).toBeVisible();
+
+  connected = true;
+  await expect(page.getByText('Alle Antworten sind gespeichert')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Antworten sind noch nicht gespeichert')).toBeHidden();
+  expect(tables.session_question_progress).toMatchObject([
+    { question_id: 'q1', initial_answer: 'B', last_answer: 'A', attempts_count: 2 },
+    { question_id: 'q2', initial_answer: 'C', attempts_count: 1, is_correct: true },
+  ]);
+  expect(tables.session_question_progress[0].is_correct).toBe(false);
+  expect(new Set(calls).size).toBe(1);
+  expect(await page.evaluate('Object.keys(localStorage).join()')).not.toContain('unsaved_answer');
+});
+
+test('an answer that could not be sent survives closing the page', async ({ page }) => {
+  const tables = seedThree();
+  await openSession(page, tables);
+  let connected = false;
+  await page.route('**/rpc/save_answer', (route) => (connected ? route.fallback() : route.abort()));
+
+  await page.getByRole('button', { name: 'Antwort B: Beta' }).click();
+  await expect(page.getByRole('button', { name: 'Antwort B: Beta, falsch' })).toBeVisible();
+  await page.goto('about:blank');
+  expect(tables.session_question_progress).toEqual([]);
+
+  // Still no connection for answers: the page knows this one all the same.
+  await page.goto('/training/session/s1');
+  await expect(page.getByRole('button', { name: 'Antwort B: Beta, falsch' })).toBeVisible();
+
+  connected = true;
+  // Any page of the app sends it.
+  await page.goto('/dashboard');
+  await expect
+    .poll(() => tables.session_question_progress)
+    .toMatchObject([{ question_id: 'q1', initial_answer: 'B', attempts_count: 1 }]);
+});
+
+test('an answer given before the stored one has loaded stays', async ({ page }) => {
+  const tables = seedThree();
+  tables.session_question_progress.push({
+    id: 'p1',
+    user_id: USER.id,
+    session_id: 's1',
+    question_id: 'q1',
+    initial_answer: 'B',
+    last_answer: 'B',
+    attempts_count: 1,
+    is_correct: false,
+    viewed_solution: false,
+    updated_at: now,
+  });
+  await login(page, tables);
+
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/rest/v1/session_question_progress*', async (route) => {
+    const stored = structuredClone(tables.session_question_progress[0]);
+    await released;
+    await route.fulfill({ json: stored, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto('/training/session/s1');
+  await page.getByRole('button', { name: 'Antwort A: Alpha' }).click();
+  await expect(page.getByRole('button', { name: 'Antwort A: Alpha, richtig' })).toBeVisible();
+
+  const loaded = page.waitForResponse('**/rest/v1/session_question_progress*');
+  release();
+  await loaded;
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('button', { name: 'Antwort A: Alpha, richtig' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Weiter' })).toBeEnabled();
+
+  // Going back shows both, the earlier one included.
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByText('Zweite Frage?')).toBeVisible();
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(page.getByRole('button', { name: 'Antwort B: Beta, falsch' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Antwort A: Alpha, richtig' })).toBeVisible();
+});
+
+test('finishing on a slow connection leaves no blank question to answer again', async ({
+  page,
+}) => {
+  const tables = seed();
+  tables.training_sessions[0].current_index = 1;
+  await login(page, tables);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/rpc/save_answer', async (route) => {
+    if (route.request().method() === 'POST') await released;
+    await route.fallback();
+  });
+
+  await page.goto('/training/session/s1');
+  await page.getByRole('button', { name: 'Antwort C: Gamma' }).click();
+  await page.getByRole('button', { name: 'Fertig' }).click();
+  await expect(page.getByText('Session wird gespeichert')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Antwort C: Gamma' })).toHaveCount(0);
+  await page.keyboard.press('3');
+
+  // The analysis opens after a few seconds all the same, and counts the answer once it is in.
+  await expect(page).toHaveURL('/training/session/s1/analytics');
+  await expect(page.getByText('0 von 2 Fragen beantwortet (0%)')).toBeVisible();
+  release();
+  await expect(page.getByText('1 von 2 Fragen beantwortet (50%)')).toBeVisible();
+  expect(tables.session_question_progress).toMatchObject([{ attempts_count: 1, is_correct: true }]);
+});
+
 for (const { action, button, saved } of [
   { action: 'asking for the solution', button: 'Lösung anzeigen', saved: [] },
   {

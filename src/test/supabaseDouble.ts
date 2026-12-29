@@ -21,6 +21,8 @@ export interface SupabaseResult {
   error?: unknown;
   /** The total a `{ count: 'exact' }` select reports. */
   count?: number | null;
+  /** The HTTP status, 0 for no reply. Only database functions report it. */
+  status?: number;
 }
 
 export interface RecordedQuery {
@@ -29,6 +31,7 @@ export interface RecordedQuery {
 }
 
 const responses = new Map<string, SupabaseResult[]>();
+const usualResponses = new Map<string, SupabaseResult>();
 
 /** Every query built since the last reset, in the order they were started. */
 export const recordedQueries: RecordedQuery[] = [];
@@ -40,9 +43,15 @@ export const queueResponse = (table: string, result: SupabaseResult) => {
   responses.set(table, queued);
 };
 
+/** What `table` answers when nothing is queued, instead of an empty list. */
+export const setUsualResponse = (table: string, result: SupabaseResult) => {
+  usualResponses.set(table, result);
+};
+
 /** Clears queued responses and recorded queries. Call it in `beforeEach`. */
 export const resetSupabaseDouble = () => {
   responses.clear();
+  usualResponses.clear();
   recordedQueries.length = 0;
 };
 
@@ -61,7 +70,7 @@ export const payloadOf = (
 };
 
 const nextResponse = (table: string): SupabaseResult =>
-  responses.get(table)?.shift() ?? { data: [], error: null };
+  responses.get(table)?.shift() ?? usualResponses.get(table) ?? { data: [], error: null };
 
 const CHAIN_METHODS = [
   'select',
@@ -119,16 +128,21 @@ const createBuilder = (table: string) => {
 };
 
 /**
- * Drop-in for the `supabase` client, covering the query builder and `rpc`. A
+ * Drop-in for the `supabase` client, covering the query builder and `rpc`, in
+ * another schema as well. A
  * database function call is recorded like a query against a table of the
  * function's name, with a single `rpc` op holding its arguments, and takes the
  * responses queued under that name.
  */
+const rpc = (fn: string, args?: Record<string, unknown>) => {
+  recordedQueries.push({ table: fn, ops: [{ method: 'rpc', args: [args] }] });
+  const { data = null, error = null, status = error ? 400 : 200 } = nextResponse(fn);
+  const call = Promise.resolve({ data, error, status });
+  return Object.assign(call, { abortSignal: () => call });
+};
+
 export const supabaseDouble = {
   from: (table: string) => createBuilder(table),
-  rpc: (fn: string, args?: Record<string, unknown>) => {
-    recordedQueries.push({ table: fn, ops: [{ method: 'rpc', args: [args] }] });
-    const { data = null, error = null } = nextResponse(fn);
-    return Promise.resolve({ data, error });
-  },
+  rpc,
+  schema: (_name: string) => ({ rpc }),
 };

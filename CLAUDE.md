@@ -81,7 +81,9 @@ default, so its migration must revoke that. If the client calls it with a
 user as a parameter, it checks that user against `auth.uid()` --
 `ai_private_credits_remaining` shows the pattern. Prefer `SECURITY INVOKER`,
 as `list_question_subjects()` is, when RLS already allows what the function
-reads.
+reads. A function the browser calls goes into the schema `api`, with the caller's
+rights; what needs more goes into `private`, which is never exposed.
+`api.save_answer` shows the pattern.
 
 **The schema lives in `supabase/migrations/`.** Apply a change as a named
 migration, after a rolled-back trial, and commit the same SQL as
@@ -90,8 +92,9 @@ applied file. `supabase/README.md` has the steps, how to build the database
 locally, and how to check that the live schema and the files still match.
 
 **`src/integrations/supabase/types.ts` is generated.** Regenerate it after any
-schema change -- via the Supabase MCP server's `generate_typescript_types`, or
-`npx supabase gen types typescript --project-id ynzxzhpivcmkpipanltd`. It had
+schema change, for the schemas `public` and `api` -- via the Supabase MCP server's
+`generate_typescript_types`, or `npx supabase gen types typescript --project-id
+ynzxzhpivcmkpipanltd --schema public,api`. It had
 drifted for months once: the app compiled, and the drift surfaced as `as any`
 casts and columns silently read as `undefined` at runtime. If a column looks
 absent from the types, regenerate before reaching for a cast.
@@ -170,8 +173,8 @@ the two together. The trigger also refuses anyone but the owner, and nobody
 changes a question's owner through the API. The delete policy lets an owner
 delete a question only while it is private. One shared with a university is for
 an admin of that university to delete, a public one for nobody. It looks at the
-visibility of that moment only, so whoever changes who may switch `visibility`
-has to think of deleting too.
+visibility of that moment only, so the trigger also refuses to make a shared
+question private again. Only the service role and SQL can.
 
 **Question images** live in the private bucket `exam-images`. Its read policy
 asks `questions` through `image_key`, so a change to the read policy of
@@ -197,9 +200,12 @@ a user's progress therefore means merging both, which is what
 `UserProgressService` is for -- including the choice of which row wins when a
 question has both (`ProgressPreference`, see `docs/modernisation.md`).
 `answer_attempts` and `question_difficulty_ratings` will replace the two.
-Older answers are copied and triggers mirror new ones, but the app still uses the
-old tables: do not read or write the new ones yet, see "Answers move to one table"
-in `docs/modernisation.md`.
+Older answers are copied, and triggers mirror what still goes into the old tables.
+A session saves its answers through `saveSessionAnswer`
+(`src/services/answerOutbox.ts`), which sends them to `api.save_answer` until they
+are stored; that function keeps the old row right as well. Everything still reads
+the old tables: do not read the new ones yet, see "Answers move to one table" in
+`docs/modernisation.md`.
 
 **AI commentary** is a batch pipeline, not a request/response call: questions
 are queued (`ai_commentary_job_queue`), dispatched to providers in batches
@@ -238,8 +244,8 @@ and `broadcast_logs` tables.
   dashboard's question list -- those through the
   Supabase double in
   `src/test/supabaseDouble.ts`. Browser tests in `e2e/` cover login, a training
-  session up to its analytics page and what `recordAttempt` writes, continuing a
-  session, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
+  session up to its analytics page, answers sent again after a lost connection,
+  continuing a session, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
   which has no RLS, fakes Edge Functions and Stripe, and never reaches live
   data. The access rules have specs in `e2e/testproject/`, which run by hand
   against the test project, not in CI. The rest of React and Stripe itself are
