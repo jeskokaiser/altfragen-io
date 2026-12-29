@@ -253,9 +253,10 @@ and `broadcast_logs` tables.
   continuing a session, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
   which has no RLS, fakes Edge Functions and Stripe, and never reaches live
   data. The access rules have specs in `e2e/testproject/`, which run by hand
-  against the test project, not in CI. The rest of React and Stripe itself are
-  uncovered. Say what a change was actually verified against rather than assuming
-  a green run means correct -- "How a slice is verified" in
+  against the test project, not in CI; a new table or function in `public` needs a
+  line in `every-rule.spec.ts` there, or the typecheck fails. The rest of React
+  and Stripe itself are uncovered. Say what a change was actually verified against
+  rather than assuming a green run means correct -- "How a slice is verified" in
   `docs/modernisation.md` lists the checks the migration slices have used.
 - **Some files are very large**: `ExamCohortComparisonSection.tsx` (~1200
   lines), `QuestionDisplayWithAI.tsx` (~1100), `admin/CampaignManagement.tsx`

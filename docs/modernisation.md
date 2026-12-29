@@ -888,6 +888,10 @@ entitlement survives a sign-out until the next read lands
   (`UserPreferencesContext.tsx:50-62`).
 - Saving a private note duplicates older notes into it
   (`CommentsSection.tsx:51-89`).
+- An admin cannot switch a campaign off, let it end in the past, or save one that
+  is off: the read rule of `campaigns` shows only running ones, and the database
+  refuses a change the admin could not read afterwards (`CampaignService.ts`). It
+  needs a read rule for admins.
 - "Ignore" on a question already marked unclear un-marks it.
 - Exam analytics shows "NaN%" for an exam without questions.
 - Exam days count as overdue from 02:00, because `due_date` is parsed as UTC
@@ -1113,7 +1117,8 @@ green against the version live on 2026-12-28 (but for the OCR file limit, which
 was not live yet) and must stay green while the parts behind them are replaced.
 
 - `training.spec.ts`: login → training session → answer, including what is
-  stored for a wrong-then-right and a right-at-once answer; answers sent again after
+  stored for a wrong-then-right and a right-at-once answer and for a viewed
+  solution; answers sent again after
   a lost connection; continuing after a reload, after "Unterbrechen" and from another device.
 - `upload.spec.ts` and `ocr-upload.spec.ts`: CSV, batch documents with polling
   and review, OCR. The single-PDF upload (`PDFUpload.tsx`) has no tab that leads
@@ -1125,12 +1130,13 @@ was not live yet) and must stay green while the parts behind them are replaced.
 Their Supabase, Edge Functions, parser and Stripe are faked
 (`e2e/fakeSupabase.ts`), so RLS, the schema and the functions themselves are not
 covered by them. `e2e/testproject/` covers RLS and the schema: the app and direct
-API calls as three accounts, against the test project. It needs a password and
-therefore runs by hand, not in CI (`supabase/README.md`). Run it after every
+API calls as six accounts, against the test project. `every-rule.spec.ts` there has
+a test for every table, view, function in `public` and bucket. It needs a password
+and therefore runs by hand, not in CI (`supabase/README.md`). Run it after every
 migration there, before the migration goes live, and after every change to a
-service that reads or writes tables. Still uncovered: the "Lösung anzeigen"
-branch of `recordAttempt`, one-off runs, and the webhook's persistence half — the
-entitlement decisions are tested, what they get written into is not.
+service that reads or writes tables. Still uncovered: one-off runs, and the
+webhook's persistence half — the entitlement decisions are tested, what they get
+written into is not.
 
 **A real logger.** 244 `console.*` calls; some log e-mail addresses and user
 objects (`Auth.tsx:193,318`).

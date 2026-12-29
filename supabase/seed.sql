@@ -1,5 +1,5 @@
--- Artificial data for a local database or the test project: three accounts,
--- 300 questions, answers, sessions. NEVER for the live project. `supabase db
+-- Artificial data for a local database or the test project: three accounts with
+-- 300 questions, answers and sessions, three without any. NEVER for the live project. `supabase db
 -- reset` runs this file by itself after the migrations.
 --
 -- Everything here is made up. Contents are the same on every run, except that
@@ -8,6 +8,9 @@
 --   anna@uni-a.test   University A, free     owns most questions
 --   ben@uni-a.test    University A, premium
 --   cleo@uni-b.test   University B, free     must not see what University A shares
+--   dora@uni-a.test   University A, admin
+--   emil@uni-a.test   University A, but the email address is not confirmed
+--   finn@ohne-uni.test                       belongs to no university
 
 -- One block, so a refusal leaves nothing behind however the file is run.
 do $seed$
@@ -17,6 +20,9 @@ declare
   anna constant uuid := '00000000-0000-4000-b000-000000000001';
   ben constant uuid := '00000000-0000-4000-b000-000000000002';
   cleo constant uuid := '00000000-0000-4000-b000-000000000003';
+  dora constant uuid := '00000000-0000-4000-b000-000000000004';
+  emil constant uuid := '00000000-0000-4000-b000-000000000005';
+  finn constant uuid := '00000000-0000-4000-b000-000000000006';
 begin
   -- The live database is never empty, so it refuses here.
   if exists (select 1 from auth.users)
@@ -38,13 +44,16 @@ begin
   select '00000000-0000-0000-0000-000000000000', id, 'authenticated', 'authenticated', email, now(),
     '', '', '', '',
     '{"provider": "email", "providers": ["email"]}', '{}', now() - interval '600 days', now()
-  from (values (anna, 'anna@uni-a.test'), (ben, 'ben@uni-a.test'), (cleo, 'cleo@uni-b.test')) as account (id, email);
+  from (values (anna, 'anna@uni-a.test'), (ben, 'ben@uni-a.test'), (cleo, 'cleo@uni-b.test'),
+    (dora, 'dora@uni-a.test'), (emil, 'emil@uni-a.test'), (finn, 'finn@ohne-uni.test')) as account (id, email);
 
   insert into auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at)
   select id, id, jsonb_build_object('sub', id, 'email', email, 'email_verified', true), 'email', now(), now()
   from auth.users;
 
-  update public.profiles set username = split_part(email, '@', 1);
+  update public.profiles set username = split_part(email, '@', 1), is_admin = id = dora;
+  -- In the profile only: the login itself would refuse an unconfirmed address.
+  update public.profiles set is_email_verified = false where id = emil;
 
   insert into public.subscribers (user_id, email, subscribed, subscription_tier, subscription_end)
   values (ben, 'ben@uni-a.test', true, 'Monthly', now() + interval '1 year');
@@ -204,5 +213,26 @@ begin
   insert into public.upcoming_exam_questions (exam_id, question_id, source)
   select e.id, q.id, 'personal'
   from public.upcoming_exams as e join public.questions as q on q.exam_name = e.exam_name and q.user_id = e.created_by;
+
+  insert into public.university_moderators (university_id, user_id) values (uni_a, anna), (uni_b, cleo);
+
+  -- Only the first is readable. It starts in years, so the app does not show it either.
+  insert into public.campaigns (title, description, active, start_date, end_date) values
+    ('Künftige Kampagne', 'Künstlich.', true, now() + interval '10 years', null),
+    ('Abgeschaltete Kampagne', 'Künstlich.', false, now() + interval '10 years', null),
+    ('Abgelaufene Kampagne', 'Künstlich.', true, now() - interval '2 days', now() - interval '1 day');
+
+  -- What only the server reads. An empty table would hide a rule that is open.
+  insert into public.ai_private_credits_ledger (user_id, credits_delta, source, ref) values (cleo, 5, 'seed', 'seed');
+  insert into public.ai_private_quota_ledger (user_id, question_id, kind)
+  values (ben, '00000000-0000-4000-c000-000000000261', 'full');
+  insert into public.ai_commentary_state (question_id) values ('00000000-0000-4000-c000-000000000001');
+  insert into public.ai_commentary_job_queue (question_id, status) values ('00000000-0000-4000-c000-000000000001', 'completed');
+  insert into public.ai_commentary_batch_jobs (provider, batch_id, status, question_ids)
+  values ('openai', 'seed', 'completed', array['00000000-0000-4000-c000-000000000001']::uuid[]);
+  insert into public.subject_jobs (id, type, status, user_id)
+  values ('00000000-0000-4000-9000-000000000001', 'assign', 'completed', anna);
+  insert into public.job_progress (id, status, message, created_at, updated_at) values ('seed', 'completed', 'Künstlich.', now(), now());
+  insert into public.disposable_email_blocklist (domains) values ('["wegwerf.test"]');
 end;
 $seed$;
