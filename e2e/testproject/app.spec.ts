@@ -22,7 +22,8 @@ test('a session from the dialog to its analysis, with the answers stored', async
   const title = `${MARK} ${Date.now()}`;
 
   await page.goto('/training/sessions');
-  await page.getByRole('button', { name: 'Neue Session' }).click();
+  // Exact: the seed has a session of that name, with a button to delete it.
+  await page.getByRole('button', { name: 'Neue Session', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Titel').fill(title);
   await dialog.getByLabel('Fragensatz').click();
