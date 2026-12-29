@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { isLoggedIn } from '@/services/isLoggedIn';
 import type { TrainingSession, CreateTrainingSessionInput } from '@/types/TrainingSession';
 
 /**
@@ -6,6 +7,9 @@ import type { TrainingSession, CreateTrainingSessionInput } from '@/types/Traini
  * -- the same limit `UserProgressService` uses.
  */
 const QUESTION_ID_BATCH_SIZE = 300;
+
+/** A phone between two networks can leave a request open for minutes. */
+const CREATE_TIMEOUT_MS = 15_000;
 
 /** One `session_question_progress` row, as the statistics read it. */
 export interface SessionProgressRow {
@@ -29,23 +33,28 @@ export class TrainingSessionService {
       : null;
   }
 
-  static async create(userId: string, input: CreateTrainingSessionInput): Promise<TrainingSession> {
-    const { data, error } = await supabase
-      .from('training_sessions')
-      .insert({
-        user_id: userId,
-        title: input.title,
-        filter_settings: input.filter_settings,
-        question_ids: input.question_ids,
-        current_index: 0,
-        total_questions: input.question_ids.length,
-        status: 'active',
+  /**
+   * Creates the session through `api.create_session`. Resolves only when the
+   * function has confirmed it; until then the same input can be sent again.
+   */
+  static async create(userId: string, input: CreateTrainingSessionInput): Promise<void> {
+    if (!(await isLoggedIn(userId))) throw new Error('create_session: login has changed');
+
+    const { error, status } = await supabase
+      .schema('api')
+      .rpc('create_session', {
+        p_id: input.id,
+        p_title: input.title,
+        p_filter_settings: input.filter_settings,
+        p_question_ids: input.question_ids,
       })
-      .select('*')
-      .single();
+      .abortSignal(AbortSignal.timeout(CREATE_TIMEOUT_MS));
 
     if (error) throw error;
-    return data as TrainingSession;
+    // The function returns nothing, which the API answers with "204 No Content".
+    // Any other success comes from something in between, a login page of a Wi-Fi say.
+    // The client library turns an empty 404 into a 204, so that one passes as well.
+    if (status !== 204) throw new Error('create_session: not the reply of the function');
   }
 
   static async list(userId: string): Promise<TrainingSession[]> {

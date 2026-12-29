@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { reportError } from '@/lib/errorReporting';
+import { isLoggedIn } from '@/services/isLoggedIn';
 import { TrainingSessionService } from '@/services/TrainingSessionService';
 
 /**
@@ -107,12 +108,6 @@ const readStored = (userId: string): WaitingAnswer[] => {
   } catch {
     return [];
   }
-};
-
-/** Another tab can change the login before this one hears of it. */
-const isLoggedIn = async (userId: string) => {
-  const { data } = await supabase.auth.getSession();
-  return data.session?.user.id === userId;
 };
 
 /** Where an error report says it comes from. */

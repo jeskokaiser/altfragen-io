@@ -422,8 +422,8 @@ that `TrainingSessionService` leaves today.
 - Creating returns nothing: the client goes on with its own id. It must not send
   the call again once the session has been deleted, which would bring it back empty.
 - New limits, refused with `22023`: 500 characters of title, 10,000 questions,
-  20,000 bytes of filters. Today neither the title nor the free number of questions
-  (`QuestionCountSelect.tsx`) has one: give both fields theirs with the switch.
+  20,000 bytes of filters. Before the switch neither the title nor the free number of
+  questions (`QuestionCountSelect.tsx`) had one.
 - The questions are not checked, only that they are different ones. One that has
   become unreadable must not stop the whole session; loading and answering check
   each of them.
@@ -552,7 +552,27 @@ again until the database has confirmed them. Going back is a revert.
 - The function returns nothing, which the API answers with 204. Any other success is
   not its reply. An empty 404 looks the same through the client library.
 
-Next: create sessions with `api.create_session`.
+**The dialog creates sessions through `api.create_session`.** The second half of the
+third step, and the last insert into `training_sessions`. Deleting a session, ratings
+and the answers of accounts without a profile still write directly. Going back is a
+revert.
+
+- It does not go through the outbox: the user waits for the session, and nothing of
+  it is worth keeping once the dialog is closed.
+- One click tries three times, each request at most 15 seconds, with a pause while the
+  tab is hidden. What the database refuses (`22…`, `23…`, `42…`) is not tried again.
+- If that fails, the next click sends the same session, with its id and questions, as
+  long as title and filters are the same. So a session whose reply got lost does not
+  appear twice. After a change, or when the dialog has been closed, it is a new one,
+  and the lost one may stand next to it.
+- Closing the dialog while the session is on its way does not stop it, but it is no
+  longer opened: it appears in the list. If its reply got lost and the user deletes it
+  there before the next try, it comes back, empty.
+- The title takes 500 characters, the free number of questions 9,999, which is what
+  "all" has always meant. Filters have no limit in the dialog: they are far below.
+- The function takes the user from the login, so `isLoggedIn` asks first whether
+  another tab has changed it.
+
 What is left to respect:
 
 - **Compare again** right before the switch. An account that gets a profile only

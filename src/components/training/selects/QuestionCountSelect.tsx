@@ -11,6 +11,9 @@ import { Input } from '@/components/ui/input';
 import { UseFormReturn } from 'react-hook-form';
 import { FormValues } from '../types/FormValues';
 
+/** Stands for "all", and is the most a session gets: `api.create_session` takes 10,000. */
+const ALL_QUESTIONS = 9999;
+
 interface QuestionCountSelectProps {
   form: UseFormReturn<FormValues>;
 }
@@ -24,7 +27,7 @@ const QuestionCountSelect: React.FC<QuestionCountSelectProps> = ({ form }) => {
       form.setValue('questionCount', 1); // Set to minimum valid number
     } else if (value === 'all') {
       setShowCustomInput(false);
-      form.setValue('questionCount', 9999); // Large number to represent "all"
+      form.setValue('questionCount', ALL_QUESTIONS);
     } else {
       setShowCustomInput(false);
       form.setValue('questionCount', parseInt(value)); // Convert string to number
@@ -35,7 +38,7 @@ const QuestionCountSelect: React.FC<QuestionCountSelectProps> = ({ form }) => {
     const value = e.target.value;
     // Only allow positive numbers
     if (/^\d*$/.test(value) && value !== '') {
-      form.setValue('questionCount', parseInt(value));
+      form.setValue('questionCount', Math.min(parseInt(value), ALL_QUESTIONS));
     } else if (value === '') {
       form.setValue('questionCount', 1); // Default to 1 if empty
     }
@@ -46,7 +49,7 @@ const QuestionCountSelect: React.FC<QuestionCountSelectProps> = ({ form }) => {
   // Determine the select value based on current questionCount
   const getSelectValue = () => {
     if (showCustomInput) return 'custom';
-    if (currentValue >= 9999) return 'all';
+    if (currentValue >= ALL_QUESTIONS) return 'all';
     if ([5, 10, 20, 50].includes(currentValue)) return currentValue.toString();
     return 'custom';
   };
@@ -80,7 +83,7 @@ const QuestionCountSelect: React.FC<QuestionCountSelectProps> = ({ form }) => {
               <Input
                 type="text"
                 placeholder="Gewünschte Anzahl"
-                value={currentValue >= 9999 ? '' : currentValue.toString()}
+                value={currentValue.toString()}
                 onChange={handleCustomInputChange}
                 className="mt-2"
               />
