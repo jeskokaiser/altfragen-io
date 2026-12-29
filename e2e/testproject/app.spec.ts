@@ -95,6 +95,18 @@ test('a session from the dialog to its analysis, with the answers stored', async
   await expect(page.getByText('5 von 5 Fragen beantwortet (100%)')).toBeVisible();
   await expect(page.getByText('4 von 5 Fragen richtig (80%)')).toBeVisible();
   expect(await stored()).toMatchObject({ status: 'completed' });
+
+  // Each answer is also a row of its own, written by `api.save_answer`.
+  const { data: attempts } = await db
+    .from('answer_attempts')
+    .select('answer, is_correct, source')
+    .eq('session_id', session.id)
+    .order('answered_at');
+  expect(attempts).toEqual([
+    { answer: 'B', is_correct: false, source: 'app' },
+    { answer: 'C', is_correct: false, source: 'app' },
+    ...Array(4).fill({ answer: 'C', is_correct: true, source: 'app' }),
+  ]);
   expect(problems).toEqual([]);
 });
 
