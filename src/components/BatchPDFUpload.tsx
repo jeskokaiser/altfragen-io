@@ -332,27 +332,23 @@ const BatchPDFUpload: React.FC<BatchPDFUploadProps> = ({
       // Update questions in the database with better error handling
       const updatePromises = reviewedQuestions.map(async (question, index) => {
         try {
-          // The uploader's own questions, so visibility goes along every time.
-          await updateQuestion(
-            question.id,
-            {
-              question: question.question,
-              optionA: question.optionA,
-              optionB: question.optionB,
-              optionC: question.optionC,
-              optionD: question.optionD,
-              optionE: question.optionE,
-              subject: question.subject,
-              correctAnswer: question.correctAnswer,
-              comment: question.comment,
-              difficulty: question.difficulty,
-              visibility: question.visibility,
-              semester: question.semester,
-              year: question.year,
-              exam_name: question.exam_name,
-            },
-            universityId,
-          ).catch((error) => {
+          // Without the visibility: the upload has set it, and the review also lists
+          // questions of earlier uploads of the same file, which may be shared.
+          await updateQuestion(question.id, {
+            question: question.question,
+            optionA: question.optionA,
+            optionB: question.optionB,
+            optionC: question.optionC,
+            optionD: question.optionD,
+            optionE: question.optionE,
+            subject: question.subject,
+            correctAnswer: question.correctAnswer,
+            comment: question.comment,
+            difficulty: question.difficulty,
+            semester: question.semester,
+            year: question.year,
+            exam_name: question.exam_name,
+          }).catch((error) => {
             console.error(`Error updating question ${index + 1}:`, error);
             throw error;
           });
@@ -431,7 +427,6 @@ const BatchPDFUpload: React.FC<BatchPDFUploadProps> = ({
       <div className="flex flex-col items-center gap-6 w-full max-w-4xl mx-auto">
         <PDFQuestionReview
           questions={extractedQuestions}
-          visibility={visibility}
           onSave={handleReviewSave}
           onCancel={handleReviewCancel}
           filename={currentFilename}
@@ -483,6 +478,7 @@ const BatchPDFUpload: React.FC<BatchPDFUploadProps> = ({
           <Select
             value={visibility}
             onValueChange={(value: 'private' | 'university' | 'public') => setVisibility(value)}
+            disabled={isUploading}
           >
             <SelectTrigger className="w-full">
               <SelectValue placeholder="Sichtbarkeit wählen" />

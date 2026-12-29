@@ -109,7 +109,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onQuestionsLoaded }) => {
   };
 
   const handlePDFQuestionsLoaded = (questions: Question[]) => {
-    // PDF questions already have visibility set in the review component
+    // The upload has already stored these with their visibility
     onQuestionsLoaded(questions);
   };
 
