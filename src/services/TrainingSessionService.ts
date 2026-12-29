@@ -53,6 +53,7 @@ export class TrainingSessionService {
     if (error) throw error;
     // The function returns nothing, which the API answers with "204 No Content".
     // Any other success comes from something in between, a login page of a Wi-Fi say.
+    // The client library turns an empty 404 into a 204, so that one passes as well.
     if (status !== 204) throw new Error('create_session: not the reply of the function');
   }
 

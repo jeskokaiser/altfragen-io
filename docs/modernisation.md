@@ -553,19 +553,21 @@ again until the database has confirmed them. Going back is a revert.
   not its reply. An empty 404 looks the same through the client library.
 
 **The dialog creates sessions through `api.create_session`.** The second half of the
-third step, and the last of the training that wrote its tables directly. Going back is a
+third step, and the last insert into `training_sessions`. Deleting a session, ratings
+and the answers of accounts without a profile still write directly. Going back is a
 revert.
 
 - It does not go through the outbox: the user waits for the session, and nothing of
   it is worth keeping once the dialog is closed.
-- One click tries three times, at most 15 seconds each. What the database refuses
-  (`22…`, `23…`, `42…`) is not tried again.
+- One click tries three times, each request at most 15 seconds, with a pause while the
+  tab is hidden. What the database refuses (`22…`, `23…`, `42…`) is not tried again.
 - If that fails, the next click sends the same session, with its id and questions, as
   long as title and filters are the same. So a session whose reply got lost does not
   appear twice. After a change, or when the dialog has been closed, it is a new one,
   and the lost one may stand next to it.
 - Closing the dialog while the session is on its way does not stop it, but it is no
-  longer opened: it appears in the list.
+  longer opened: it appears in the list. If its reply got lost and the user deletes it
+  there before the next try, it comes back, empty.
 - The title takes 500 characters, the free number of questions 9,999, which is what
   "all" has always meant. Filters have no limit in the dialog: they are far below.
 - The function takes the user from the login, so `isLoggedIn` asks first whether

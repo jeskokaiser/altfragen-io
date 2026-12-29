@@ -27,7 +27,8 @@ export const useTrainingSessions = (userId: string | undefined) => {
     // Without a connection it fails after these tries. By default it would wait,
     // and open the session whenever the connection is back.
     networkMode: 'always',
-    onSuccess: () => {
+    // After a failure as well: it may be stored although every reply got lost.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['training-sessions', userId] });
     },
   });

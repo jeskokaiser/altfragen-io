@@ -33,7 +33,9 @@ const openDialog = async (page: Page, tables: Tables) => {
   // Without a session the empty list offers the same button once more.
   await page.getByRole('button', { name: 'Neue Session' }).first().click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('12 Fragen werden in dieser Session sein')).toBeVisible();
+  await expect(
+    dialog.getByText(`${tables.questions.length} Fragen werden in dieser Session sein`),
+  ).toBeVisible();
   return { dialog, submit: dialog.getByRole('button', { name: 'Session erstellen' }) };
 };
 
@@ -155,6 +157,47 @@ test('closing the dialog on the way does not open the session later', async ({ p
   await expect.poll(() => tables.training_sessions.length).toBe(1);
   await expect(page.getByRole('button', { name: 'Fortsetzen' })).toBeVisible();
   await expect(page).toHaveURL('/training/sessions');
+});
+
+test('after closing the dialog a failed session is not sent again', async ({ page }) => {
+  const { dialog, submit } = await openDialog(page, seed());
+  const { calls } = await createCalls(page, ['lost on the way']);
+
+  await submit.click();
+  await expect.poll(() => calls.length, { timeout: 10_000 }).toBe(3);
+  await expect(submit).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(dialog).toBeHidden();
+
+  // Title and filters are the same as before.
+  await page.getByRole('button', { name: 'Neue Session' }).first().click();
+  await submit.click();
+  await expect.poll(() => calls.length, { timeout: 10_000 }).toBe(4);
+  expect(calls[3].p_title).toBe(calls[0].p_title);
+  expect(calls[3].p_id).not.toBe(calls[0].p_id);
+});
+
+test('without a connection it says so instead of waiting for one', async ({ page, context }) => {
+  const { submit } = await openDialog(page, seed());
+  const { calls } = await createCalls(page, ['lost on the way']);
+
+  await context.setOffline(true);
+  await submit.click();
+  await expect(page.getByText('Fehler beim Erstellen der Session')).toBeVisible({
+    timeout: 10_000,
+  });
+  expect(calls).toHaveLength(3);
+});
+
+test('a question that was loaded twice is in the session once', async ({ page }) => {
+  const tables = seed();
+  tables.questions.push(tables.questions[0]);
+  const { dialog, submit } = await openDialog(page, tables);
+  await dialog.getByLabel('Titel').fill('Einmal');
+  await submit.click();
+
+  await expect(page.getByRole('heading', { name: 'Frage 1 von 12' })).toBeVisible();
+  expect(new Set(tables.training_sessions[0].question_ids as string[]).size).toBe(12);
 });
 
 test('title and number of questions stay within what the database takes', async ({ page }) => {

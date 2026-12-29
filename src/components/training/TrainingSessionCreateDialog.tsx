@@ -237,7 +237,9 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
       toast.error('Keine Fragen verfügbar für die Session.');
       return null;
     }
-    return prioritized.map((q) => q.id);
+    // A long list loads in pages, and a question added meanwhile can bring one twice,
+    // which the database refuses.
+    return [...new Set(prioritized.map((q) => q.id))];
   };
 
   const handleCreate = async () => {

@@ -247,7 +247,7 @@ and `broadcast_logs` tables.
   statistics pages, the exam cohort comparison, the AI credit reads, and the
   dashboard's question list -- those through the
   Supabase double in
-  `src/test/supabaseDouble.ts`. Browser tests in `e2e/` cover login, a training
+  `src/test/supabaseDouble.ts`. Browser tests in `e2e/` cover login, creating a session, a training
   session up to its analytics page, answers and the place in a session sent again
   after a lost connection,
   continuing a session, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
