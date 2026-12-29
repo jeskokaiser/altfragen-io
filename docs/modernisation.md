@@ -317,9 +317,9 @@ The mirror, the triggers `mirror_answer` on the two old tables:
 - A lock on the new tables or on `profiles` now holds up answers. Change those
   tables with a short `lock_timeout` and build indexes `concurrently`.
 
-Saving, `api.save_answer` (migrations `save_answer` and
-`save_answer_brings_old_row`), for sessions only: one-off runs have no entry in
-the app any more.
+Saving, `api.save_answer` (migrations `save_answer`, `save_answer_brings_old_row`
+and `late_answer_keeps_its_time`), for sessions only: one-off runs have no entry
+in the app any more.
 
 - It runs with the caller's rights, so the read policy of `questions` decides
   which question may be answered. The writing half is
@@ -361,6 +361,17 @@ the app any more.
 - The mirror looks away while it does (setting `private.answer_is_stored`). An
   old tab that goes on with such a question adds one row per answer instead of
   the mapping above.
+- `updated_at` of that row is the time of the newest answer, not of its arrival
+  (migration `late_answer_keeps_its_time`), so an answer sent again days later does
+  not pass for newer than one given in another session since. For this the trigger
+  `trg_sqp_updated` looks away as well; every other update still gets the time of
+  the write. That goes for accounts without a profile too, whose answers take the
+  old path: their late answers still count from their arrival.
+- The price: a device clock that is behind now makes later answers too early by as
+  much, not only the first one, but never earlier than the session. They can lose
+  against an answer in another session or be missing from today's count.
+- To go back, restore the trigger first: the older function under this trigger
+  would not move `updated_at` at all.
 - Every query on `answer_attempts` names the user, not only the session. Since
   `save_answer_brings_old_row` the policies `sqp_insert` and `sqp_update` also
   keep rows of others out of a session; there were none before. No test can set
@@ -486,10 +497,6 @@ tables, which `save_answer` keeps right, so going back is a revert.
 - Leaving the session waits up to three seconds for its status and the last answer,
   because the analysis counts what is in the database. It shows no question
   meanwhile: a second click on the last one would make a right answer wrong.
-- One gap is left, in the database: the trigger `trg_sqp_updated` stamps the old row
-  with the time a repeated answer arrives, not that of the click. If it was sent
-  days later and the question was answered in another session since, the statistics
-  take the older answer for the newest. `answer_attempts` has the right time.
 
 Next: load the questions with `api.load_session_questions`, then store position
 and end with `api.save_session_state`. Neither is sent again after an error yet.
