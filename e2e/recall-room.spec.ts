@@ -55,9 +55,18 @@ const openRoom = async (page: Page, tables = seed(), path = '/recall/r1') => {
   await login(page, tables);
   await page.goto(path);
 };
-/** What others have written meanwhile shows when somebody comes back to the tab. */
-const comeBackToTab = (page: Page) =>
-  page.evaluate(`window.dispatchEvent(new Event('visibilitychange'))`);
+/**
+ * What others have done meanwhile shows when somebody comes back to the tab. Until `check`
+ * passes this comes back again: an answer that is on its way already is taken as it is,
+ * and it can be older than what the test has just changed. Then the next poll would bring
+ * it, up to 30 seconds later.
+ */
+const seeAfterReturning = (page: Page, check: () => Promise<void>) =>
+  expect(async () => {
+    await page.evaluate(`window.dispatchEvent(new Event('visibilitychange'))`);
+    await check();
+  }).toPass({ timeout: 5_000 });
+const SOON = { timeout: 1_000 };
 const item = (page: Page, body: string) => page.getByRole('listitem').filter({ hasText: body });
 const section = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 const entry = (tables: Tables, body: string) =>
@@ -168,8 +177,9 @@ test('the same text again confirms it, and only an own text can be deleted', asy
   await own.getByRole('button', { name: 'Stand so da' }).click();
   await expect(own).toContainText('2 Personen erinnern sich so');
   Object.assign(entry(tables, 'Kontinuierlich')!, { confirmed_by: 1 });
-  await comeBackToTab(page);
-  await own.getByRole('button', { name: 'Löschen' }).click();
+  const remove = own.getByRole('button', { name: 'Löschen' });
+  await seeAfterReturning(page, () => expect(remove).toBeVisible(SOON));
+  await remove.click();
   await expect(own).toHaveCount(0);
   await expect(page.getByText('Gelöscht.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Antworten' })).toBeFocused();
@@ -181,15 +191,15 @@ test('what others write appears', async ({ page }) => {
   await expect(page.getByRole('link', { name: /Pankreatitis/ })).toBeVisible();
 
   tables.recall_entries.push(text('t3', 'c3', 'topic', 'Lungenembolie', { created_at: ago(1000) }));
-  await comeBackToTab(page);
   const card = page.getByRole('link', { name: /Lungenembolie/ });
-  await expect(card).toContainText('Wird gerade eingetragen');
+  await seeAfterReturning(page, () => expect(card).toContainText('Wird gerade eingetragen', SOON));
 
   await card.click();
   await expect(page.getByLabel('Wie lautete die Frage?')).toBeVisible();
   tables.recall_entries.push(text('q3', 'c3', 'question', 'Was macht man zuerst?'));
-  await comeBackToTab(page);
-  await expect(item(page, 'Was macht man zuerst?')).toBeVisible();
+  await seeAfterReturning(page, () =>
+    expect(item(page, 'Was macht man zuerst?')).toBeVisible(SOON),
+  );
 });
 
 test('nothing typed is lost when the connection is, and sent again it is there once', async ({
@@ -251,8 +261,9 @@ test('somebody else is faster: what one is typing stays and becomes a second ver
   await question.fill('Was tut man bei Verdacht?');
 
   tables.recall_entries.push(text('q3', 'c3', 'question', 'Was macht man zuerst?'));
-  await comeBackToTab(page);
-  await expect(item(page, 'Was macht man zuerst?')).toBeVisible();
+  await seeAfterReturning(page, () =>
+    expect(item(page, 'Was macht man zuerst?')).toBeVisible(SOON),
+  );
   await expect(question).toHaveValue('Was tut man bei Verdacht?');
 
   // Emptied to begin again, the field stays as well.
@@ -275,8 +286,9 @@ test('the only keyword is taken back while somebody else is typing', async ({ pa
   await question.fill('Was tut man bei Verdacht?');
 
   tables.recall_entries.find((row) => row.id === 't3')!.body = null;
-  await comeBackToTab(page);
-  await expect(page.getByRole('heading', { level: 1, name: 'Ohne Stichwort' })).toBeVisible();
+  await seeAfterReturning(page, () =>
+    expect(page.getByRole('heading', { level: 1, name: 'Ohne Stichwort' })).toBeVisible(SOON),
+  );
   await expect(question).toHaveValue('Was tut man bei Verdacht?');
 
   // Stored, but the page cannot read it again: it must not say that the question is gone.
@@ -286,8 +298,9 @@ test('the only keyword is taken back while somebody else is typing', async ({ pa
   await expect(page.getByText('Eingetragen.')).toBeVisible();
   await expect(page.getByText('Hier steht nichts mehr')).toHaveCount(0);
   await page.unroute(reads);
-  await comeBackToTab(page);
-  await expect(item(page, 'Was tut man bei Verdacht?')).toBeVisible();
+  await seeAfterReturning(page, () =>
+    expect(item(page, 'Was tut man bei Verdacht?')).toBeVisible(SOON),
+  );
 });
 
 test('a question nobody stands behind any more is gone', async ({ page }) => {
@@ -320,21 +333,24 @@ test('the room closes while somebody is typing, and opens again', async ({ page 
   const move = async (minutes: number) => {
     const now = await page.evaluate<number>('Date.now()');
     tables.recall_rooms[0].opens_at = new Date(now + minutes * 60_000).toISOString();
-    await comeBackToTab(page);
   };
+  const send = page.getByRole('button', { name: 'Antwort eintragen' });
   await move(30);
-  await expect(page.getByText('Der Raum ist geschlossen. Dein Text bleibt')).toBeVisible();
+  await seeAfterReturning(page, () =>
+    expect(page.getByText('Der Raum ist geschlossen. Dein Text bleibt')).toBeVisible(SOON),
+  );
   await expect(answer).toHaveValue('Kontinuierlich');
-  await expect(page.getByRole('button', { name: 'Antwort eintragen' })).toBeDisabled();
+  await expect(send).toBeDisabled();
 
   // Opened a minute ago, long after the page was: it notices at once.
   await move(-1);
+  await seeAfterReturning(page, () => expect(send).toBeEnabled(SOON));
   await answer.press('Enter');
   await expect(item(page, 'Kontinuierlich')).toBeVisible();
 
   // And without being told when the time has simply come.
   await move(10);
-  await expect(answer).toHaveCount(0);
+  await seeAfterReturning(page, () => expect(answer).toHaveCount(0, SOON));
   await page.clock.fastForward('10:01');
   await expect(answer).toBeVisible();
 });
