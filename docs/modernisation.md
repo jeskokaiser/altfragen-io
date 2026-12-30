@@ -790,12 +790,60 @@ card: what the question was about, its wording, an answer, or its number.
   the last group has finished. An admin of the university creates the room, and closes it
   again by moving that time. Taking back works in a closed room, too.
 - An account that is deleted leaves its texts and the numbers, without the person.
-- Still to come: a button for putting two cards together (see below), and taking confirmed
-  cards over into `questions`. The privacy policy has to name what a room stores before the
-  first one opens.
+- Still to come: a button for putting two cards together (see below), and a page that shows
+  which cards have become a question. The privacy policy has to name what a room stores before
+  the first one opens.
 - Checked by hand only: the limit of 2,000 texts, deleting an account that has written in
   a room, and the statistics setting of the index, which `schema-fingerprint.sql` does not
   show either.
+
+**Writing down an exam together: cards become questions.** Once an hour pg_cron calls
+`private.take_over_recall_cards`. It makes a shared question of the university of every card
+that is ready (`private.recall_card_as_question`), in the question set, semester and year of
+the room. Nobody has to approve it. What is not confirmed stays in the room.
+
+- Ready means: somebody else has confirmed the wording, there are at least two answers, and
+  nobody has changed the card for a day. It takes a week with fewer than five answers or
+  without one clear solution, because people can still fill the gap, and when cards have been
+  put together, because they can still take them apart. The answers and the solution need
+  nobody else behind them.
+- With more than five answers, one is there in two wordings or belongs to another question.
+  The card is ready if exactly five of them have two confirmations or two votes. Otherwise it
+  waits until people have sorted it out.
+- It happens once, and the question is a copy. By then people have answered it, and its
+  answers have letters that commentary and statistics refer to. So what is written on the card
+  later does not reach the question, a question that is deleted does not come back, and a
+  room that gets another name takes no question along. Every member can change the question
+  itself, as any shared one.
+- The question has no owner (`user_id` is null): the owner would be there for the whole
+  university to read, and nobody shall learn who wrote what. The answers are sorted by their
+  random ids for the same reason, and because what people remember first is often the right
+  one, which would always be A.
+- As many votes for B as for D give the solution "B/D?", as some uploads write it, and
+  training counts the first one. Without any vote the solution is empty, and training counts
+  every answer as wrong. Both are marked with `is_unclear`, which no page shows yet. The
+  subject stays empty as well.
+- Cards that have been put together are one question, and all of them count as taken over.
+  Taken apart later, none becomes a second one: otherwise somebody could make any number of
+  questions of one text by putting it to one card after the other. The price is that a card
+  put to the wrong one for a week never becomes a question of its own. A card with one put to
+  it that is a question already waits until that one is taken off. Two that became questions
+  before somebody put them together stay two.
+- A closed room is left alone, so closing it is how an admin stops this. All of it stops with
+  `select cron.unschedule('Take over recall cards')`. A card that fails is a warning in the
+  database log ("take_over_recall_cards") and does not keep the others.
+- A new question gets AI commentary, as any other shared one.
+- The page does not say yet that a card has become a question. It can read
+  `recall_cards.taken_over_at` and `question_id`, and has to before the first room opens:
+  otherwise people go on writing on a card nobody reads any more. A text that is taken back or
+  hidden after that stays in the question, so whoever hides one has to look there, too.
+- To do before the first room opens, in one small migration. With more than five answers, one
+  person who has typed an answer and another who votes for it are two people as well, and a
+  card waits when the answer with the most votes would be left out. Taking cards apart starts
+  the waiting anew for both. One run takes over a limited number of cards.
+- `supabase/check-recall-cards.sql` checks what the functions do today. No API call reaches
+  them, so it is SQL and runs by hand. Writing, merging and splitting at the same moment was
+  tried on a local database.
 
 **Writing down an exam together: the page.** `/recall/:roomId` lists the questions of a
 room, those with gaps first, and `/recall/:roomId/:cardId` shows one of them. A new

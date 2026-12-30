@@ -4,6 +4,9 @@
 -- statement; cron.schedule() replaces the job of the same name.
 --
 -- The jobs read their secrets from Vault by name.
+--
+-- Not in here: `Take over recall cards`. It calls nothing outside the database, so its
+-- migration schedules it.
 
 -- Left as a comment: its key is not in this file, and running it as it stands
 -- would replace the working job with a broken one. The source of `auth-reminder`
