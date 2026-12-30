@@ -1,4 +1,4 @@
-import { expect, type Page, type Request, type Route } from '@playwright/test';
+import { expect, type Page, type Request, type Route, type WebSocketRoute } from '@playwright/test';
 
 type Row = Record<string, unknown>;
 export type Tables = Record<string, Row[]>;
@@ -243,13 +243,18 @@ const recallFunctions: Record<string, (tables: Tables, call: Row) => unknown> = 
  * Answers every Supabase request of the page from `tables`, and blocks every
  * other host, so a run needs no credentials and cannot touch live data.
  *
- * shortcut: only `column=eq.value`, `column=in.(...)` and `column=not.is.null` filters
- * are applied and RLS is not modelled; a spec that depends on either needs a real database.
+ * shortcut: only `column=eq.value` and `column=in.(...)` filters are applied and RLS is
+ * not modelled; a spec that depends on either needs a real database. Realtime is out of
+ * reach, unless a spec asks for `fakeRealtime`.
  */
 export const fakeSupabase = async (page: Page, tables: Tables) => {
   const json = (route: Route, status: number, body: unknown) =>
     route.fulfill({ status, json: body, headers: { 'access-control-allow-origin': '*' } });
 
+  await page.routeWebSocket(
+    (url) => url.hostname !== 'localhost',
+    (socket) => socket.close(),
+  );
   await page.route(
     (url) => url.hostname !== 'localhost',
     async (route) => {
@@ -356,7 +361,6 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
         [...url.searchParams].every(([column, filter]) => {
           // A filter on an embedded table narrows only what is embedded.
           if (column.includes('.')) return true;
-          if (filter === 'not.is.null') return row[column] !== null;
           if (filter.startsWith('eq.')) return String(row[column]) === filter.slice(3);
           if (filter.startsWith('in.(')) {
             return filter.slice(4, -1).replaceAll('"', '').split(',').includes(String(row[column]));
@@ -418,6 +422,80 @@ export const login = async (page: Page, tables: Tables) => {
   await page.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
   await expect(page).toHaveURL('/dashboard');
+};
+
+/**
+ * Realtime as far as the app uses it: changes of one table, for whoever has joined with a
+ * filter `column=eq.value` that fits. Call it after `login` and before the page that
+ * listens is loaded.
+ */
+export const fakeRealtime = async (page: Page) => {
+  const sockets = new Set<WebSocketRoute>();
+  /** By their topic, which the app never uses twice. */
+  const channels = new Map<string, { socket: WebSocketRoute; filter: string }>();
+  let joined = 0;
+  let isReachable = true;
+
+  await page.routeWebSocket(
+    (url) => url.hostname.endsWith('.supabase.co'),
+    (socket) => {
+      if (!isReachable) return void socket.close();
+      sockets.add(socket);
+      socket.onMessage((message) => {
+        const { topic, event, payload, ref } = JSON.parse(String(message));
+        const send = (type: string, body: object, to: string | null = null) =>
+          socket.send(JSON.stringify({ topic, event: type, payload: body, ref: to }));
+        const reply = (response: object) => send('phx_reply', { status: 'ok', response }, ref);
+
+        if (event === 'phx_join') {
+          const [change] = payload.config.postgres_changes;
+          channels.set(topic, { socket, filter: change.filter });
+          joined += 1;
+          reply({ postgres_changes: [{ id: 1, ...change }] });
+          send('system', { extension: 'postgres_changes', status: 'ok' });
+        } else if (event === 'phx_leave') {
+          channels.delete(topic);
+          reply({});
+        } else if (event === 'heartbeat') {
+          reply({});
+        }
+      });
+    },
+  );
+
+  return {
+    /** How often somebody has joined, and how many are there now. */
+    joined: () => joined,
+    listening: () => channels.size,
+    /** Send the row as it is now to everybody whose filter it fits. */
+    send: (table: string, { recall_confirmations: _, recall_votes: __, ...row }: Row) => {
+      const record = { ...row, updated_at: new Date().toISOString() };
+      for (const [topic, { socket, filter }] of channels) {
+        const [column, value] = filter.split('=eq.');
+        if (String(row[column]) !== value) continue;
+        const data = {
+          schema: 'public',
+          table,
+          type: 'UPDATE',
+          columns: [],
+          record,
+          old_record: { id: row.id },
+        };
+        const payload = { ids: [1], data };
+        socket.send(JSON.stringify({ topic, event: 'postgres_changes', payload, ref: null }));
+      }
+    },
+    /** Cut every connection. The app may connect again, at once or after `reconnect`. */
+    disconnect: async (mayReconnect = true) => {
+      isReachable = mayReconnect;
+      channels.clear();
+      await Promise.all([...sockets].map((socket) => socket.close({ code: 1011 })));
+      sockets.clear();
+    },
+    reconnect: () => {
+      isReachable = true;
+    },
+  };
 };
 
 /**

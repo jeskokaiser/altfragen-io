@@ -78,14 +78,16 @@ export function RecallSection({
   const [message, setMessage] = useState('');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const add = useRecallWrite({ roomId, cardId }, addRecallEntry);
-  const place = `${roomId}/${cardId}/${kind}`;
-  const hasDraft = useRecallDraft(place).draft.text !== '';
+  const draftPlace = `${roomId}/${cardId}/${kind}`;
+  const hasDraft = useRecallDraft(draftPlace).draft.text !== '';
 
-  const texts =
-    // Answers keep their place, or one would click on another than one has read.
-    kind === 'answer'
-      ? entries.filter((entry) => entry.kind === kind)
-      : mostConfirmed(entries, kind);
+  // Every text keeps the place it had at first sight and new ones follow, or one would
+  // click on another than one has read. Only answers do not begin with the favourite.
+  const [atFirstSight] = useState(() =>
+    (kind === 'answer' ? [] : mostConfirmed(entries, kind)).map(({ id }) => id),
+  );
+  const place = ({ id }: OwnRecallEntry) => atFirstSight.indexOf(id) + 1 || atFirstSight.length + 1;
+  const texts = entries.filter((entry) => entry.kind === kind).sort((a, b) => place(a) - place(b));
   const votesOnCard = entries.reduce((sum, entry) => sum + entry.votes, 0);
   // A field somebody has typed in stays until the text is stored, whoever was faster,
   // also when it is emptied to begin again.
@@ -165,20 +167,24 @@ export function RecallSection({
         </Card>
       )}
       {showsForm && (
-        <RecallEntryForm
-          place={place}
-          label={copy.label}
-          hint={copy.hint}
-          submitLabel={copy.submit}
-          maxLength={copy.maxLength}
-          field={copy.field}
-          autoFocus={wantsAnother}
-          isOpen={isOpen}
-          // This form goes away then. Only answers follow one another.
-          focusAfter={copy.another ? headingRef : undefined}
-          onSubmit={submit}
-          onStored={() => setWantsAnother(false)}
-        />
+        // Whoever is in the field already may be about to type, so it stays although
+        // somebody else was faster.
+        <div onFocus={copy.another ? () => setWantsAnother(true) : undefined}>
+          <RecallEntryForm
+            place={draftPlace}
+            label={copy.label}
+            hint={copy.hint}
+            submitLabel={copy.submit}
+            maxLength={copy.maxLength}
+            field={copy.field}
+            autoFocus={wantsAnother}
+            isOpen={isOpen}
+            // This form goes away then. Only answers follow one another.
+            focusAfter={copy.another ? headingRef : undefined}
+            onSubmit={submit}
+            onStored={() => setWantsAnother(false)}
+          />
+        </div>
       )}
       {isOpen && !showsForm && (
         <Button type="button" variant="ghost" size="sm" onClick={() => setWantsAnother(true)}>

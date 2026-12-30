@@ -673,9 +673,20 @@ card: what the question was about, its wording, an answer, or its number.
   (`update public.recall_hidden_texts set body = body`).
 - A text keeps no characters that turn the direction of writing: with them it could look
   like another one than is stored.
-- Rooms, cards and entries say nothing about who wrote them, so that a live view can
-  publish them. Persons are only in confirmations and votes, where everybody reads no
-  rows but their own. Never publish those two.
+- Rooms, cards and entries say nothing about who wrote them. Persons are only in
+  confirmations and votes, where everybody reads no rows but their own.
+- Realtime sends every change of `recall_entries` to those in the room, and asks its read
+  policy for each of them (`supabase_realtime`, "Postgres Changes"). It is the only table
+  published: a page needs no other. Never publish confirmations, votes or hidden texts.
+  Realtime ignores column lists and row filters of a publication.
+- One person can add, confirm and vote 120 times at once, then every two seconds
+  (`private.pace_recall_changes`, a trigger on `recall_entries`). Otherwise confirming and
+  taking back in turn would send any number of messages to everybody. More is refused with
+  `PT429`, which the API answers as 429. Taking back always works, hiding does not count.
+- To switch the live view off without a `DROP`:
+  `alter publication supabase_realtime set (publish = 'delete')`, and the trigger with
+  `alter table public.recall_entries disable trigger recall_entries_pace`. An open page
+  then believes it is still live and asks every minute only.
 - The numbers next to an entry are counted anew with every write, while the card is
   locked. So they stay right when many people click at once, and one row carries
   everything a live view has to show.
@@ -700,8 +711,7 @@ card: what the question was about, its wording, an answer, or its number.
   the last group has finished. An admin of the university creates the room, and closes it
   again by moving that time. Taking back works in a closed room, too.
 - An account that is deleted leaves its texts and the numbers, without the person.
-- Still to come: the live view (publish `recall_rooms`,
-  `recall_cards` and `recall_entries`), putting two cards together, and
+- Still to come: putting two cards together, and
   taking confirmed cards over into `questions`. Each needs at most new columns. The privacy
   policy has to name what a room stores before the first one opens.
 - Checked by hand only: the limit of 2,000 texts, deleting an account that has written in
@@ -725,12 +735,26 @@ in `src/utils/recallCards.ts`.
   (`src/lib/recallDrafts.ts`), and a field somebody has typed in stays until the text
   is stored. It survives loading the page anew and ends with logging out or closing the
   tab: it is in `sessionStorage`, as the privacy policy says in section 8.
-- Answers keep the order in which they were written, whatever people click: nobody shall
-  hit another one than they have read.
+- Answers keep the order in which they were written, other texts the order they had when
+  the question was opened, the most confirmed first: nobody shall hit another one than
+  they have read. An empty field stays as well while the focus is in it.
 - An admin finds "Ausblenden" at every text but an own one that can simply be deleted, and
   below the list of the room what is hidden (`RecallHiddenTexts.tsx`).
-- Until there is a live view the page asks again: every 10 seconds for one card, every 30
-  for the list of a room.
+- What others do is sent to the page (`watchRecallEntries`, `useRecallLive`): one channel
+  for the room, which stays while somebody moves between the list and a question. Nothing
+  is sent twice, so the page reads the room anew whenever the channel stands. That is
+  when the database says so (`system`), seconds after `SUBSCRIBED`.
+- What was sent lies over what was read, and per text the later `updated_at` counts
+  (`currentTexts`). So the reads bring the empty texts, too: a text that is missing in
+  one would come back from an older message.
+- A message does not say who has done something. On a card it waits until an own write and
+  the read after it are through, or the own click would first look like that of somebody
+  else.
+- When the connection is lost the page opens a new channel after 5 to 10 seconds. The
+  library (realtime-js 2.11.10) connects again but does not join again, and its
+  `removeChannel` forgets all other channels as well.
+- Without the live view the page asks again: every 10 seconds for one card, every 30 for
+  the list of a room. With it once a minute, in case a message got lost.
 - An admin creates a room in the admin panel (`RecallRoomPanel.tsx`), closes it again by
   moving its time, and copies its link. Nobody can delete one, so everything about it can
   be changed.
@@ -745,9 +769,11 @@ in `src/utils/recallCards.ts`.
   but the form of a room's link. The introduction for new users waits until they leave the
   room. Links to other pages still end
   elsewhere today.
-- `e2e/recall-room.spec.ts` covers the page in CI, `e2e/recall-hide.spec.ts` what an admin
+- `e2e/recall-room.spec.ts` covers the page in CI, `e2e/recall-live.spec.ts` the live view
+  against a stand-in for Realtime, `e2e/recall-hide.spec.ts` what an admin
   hides, `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
-  `e2e/testproject/` has two accounts write in the same room of a real database.
+  `e2e/testproject/` has two accounts write in the same room of a real database, with the
+  real Realtime.
 
 **The API row cap is handled where it bites.** The API returns at most 20,000
 rows per response and cuts the rest off without an error. That had been

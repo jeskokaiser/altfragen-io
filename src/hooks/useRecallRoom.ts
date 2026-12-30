@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useReducer } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { retryUnlessRefused } from '@/hooks/useTrainingSessions';
 import {
@@ -10,14 +10,19 @@ import {
   loadRecallRoom,
   loadRecallRooms,
   saveRecallRoom,
+  watchRecallEntries,
 } from '@/services/recallRooms';
+import type { RecallEntry } from '@/types/RecallRoom';
+import { currentTexts } from '@/utils/recallCards';
 
 /**
- * Others write at the same time. Until there is a live view the page asks again: often
- * for the one card somebody is looking at, seldom for a whole room.
+ * Others write at the same time. What they do is sent to the page (`useRecallLive`).
+ * While that does not work it asks again: often for the one card somebody is looking at,
+ * seldom for a whole room. While it works, too, in case something got lost.
  */
 const CARD_EVERY_MS = 10_000;
 const ROOM_EVERY_MS = 30_000;
+const LIVE_EVERY_MS = 60_000;
 
 /** Everything read from one room, by account: what one may see another may not. */
 const roomKey = (userId: string | undefined, roomId: string) => ['recall', userId, roomId];
@@ -66,24 +71,79 @@ export const useSaveRecallRoom = () => {
   });
 };
 
-export const useRecallEntries = (roomId: string) => {
+/** What has been sent since the page is open: the newest state of each text, by its id. */
+type Sent = ReadonlyMap<string, RecallEntry>;
+
+export interface RecallLive {
+  /** Whether changes are being sent at the moment. */
+  isLive: boolean;
+  sent: Sent;
+}
+
+/** What everybody in the room writes, confirms and votes for, as soon as it happens. */
+export const useRecallLive = (roomId: string): RecallLive => {
+  const userId = useAuth().user?.id;
+  const queryClient = useQueryClient();
+  const [isLive, setIsLive] = useState(false);
+  const [sent, setSent] = useState<Sent>(new Map());
+  useEffect(() => {
+    if (!userId) return;
+    const stop = watchRecallEntries(
+      roomId,
+      (entry) => setSent((before) => new Map(before).set(entry.id, entry)),
+      (isLiveNow) => {
+        setIsLive(isLiveNow);
+        // Nobody has told what happened until now.
+        if (isLiveNow) void queryClient.invalidateQueries({ queryKey: roomKey(userId, roomId) });
+      },
+    );
+    return () => {
+      stop();
+      setIsLive(false);
+      setSent(new Map());
+    };
+  }, [userId, roomId, queryClient]);
+  return { isLive, sent };
+};
+
+/** The texts of a room, without those that have been taken back. */
+export const useRecallEntries = (roomId: string, { isLive, sent }: RecallLive) => {
   const { user } = useAuth();
-  return useQuery({
+  const { data, dataUpdatedAt, isError, refetch } = useQuery({
     queryKey: [...roomKey(user?.id, roomId), 'entries'],
     queryFn: () => loadRecallEntries(roomId),
     enabled: !!user,
-    ...live(ROOM_EVERY_MS),
+    ...live(isLive ? LIVE_EVERY_MS : ROOM_EVERY_MS),
   });
+  const entries = useMemo(() => data && currentTexts(data, sent, (entry) => entry), [data, sent]);
+  return { entries, dataUpdatedAt, isError, refetch };
 };
 
-export const useRecallCard = (roomId: string, cardId: string) => {
+const writeKey = (cardId: string) => ['recall-write', cardId];
+const NOT_MINE = { isAuthor: false, isConfirmed: false, isVotedFor: false };
+
+/** The same for one card, with what this user has done. */
+export const useRecallCard = (roomId: string, cardId: string, { isLive, sent }: RecallLive) => {
   const { user } = useAuth();
-  return useQuery({
+  const { data, isError, isFetching, refetch } = useQuery({
     queryKey: [...roomKey(user?.id, roomId), 'card', cardId],
     queryFn: () => loadRecallCard(roomId, cardId, user!.id),
     enabled: !!user,
-    ...live(CARD_EVERY_MS),
+    ...live(isLive ? LIVE_EVERY_MS : CARD_EVERY_MS),
   });
+  // Nobody is told who has done something, so the own click arrives like that of somebody
+  // else, and before the read that says it was the own one. Both shall show at once.
+  const isWriting = useIsMutating({ mutationKey: writeKey(cardId) }) > 0;
+  const [isWaiting, setIsWaiting] = useState(false);
+  if (isWriting && !isWaiting) setIsWaiting(true);
+  if (isWaiting && !isWriting && !isFetching) setIsWaiting(false);
+  const [shown, setShown] = useState(sent);
+  if (shown !== sent && !isWaiting && !isWriting) setShown(sent);
+  const entries = useMemo(() => {
+    const ofCard = new Map([...shown].filter(([, entry]) => entry.cardId === cardId));
+    return data && currentTexts(data, ofCard, (entry) => ({ ...entry, ...NOT_MINE }));
+  }, [data, shown, cardId]);
+  return { entries, isError, refetch };
 };
 
 /** What is hidden in a room. Only an admin gets anything, so ask for nobody else. */
@@ -117,6 +177,7 @@ export const useRecallWrite = <Input, Result>(
   const refresh = () => queryClient.invalidateQueries({ queryKey: roomKey(user?.id, roomId) });
 
   return useMutation({
+    mutationKey: writeKey(cardId),
     mutationFn: write,
     scope: { id: `recall/${cardId}` },
     retry: retryUnlessRefused,
@@ -149,6 +210,8 @@ export const recallErrorText = (
       return invalid;
     case '23505':
       return 'Diesen Text hat ein Admin ausgeblendet.';
+    case 'PT429':
+      return 'Das waren sehr viele Änderungen auf einmal. Warte kurz und versuche es noch einmal.';
     default:
       // It may be stored all the same, when only the reply got lost.
       return 'Das hat nicht geklappt. Prüfe deine Verbindung und versuche es noch einmal.';

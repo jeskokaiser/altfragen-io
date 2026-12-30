@@ -74,7 +74,11 @@ export const sessionId = (account: Account, n: 1 | 2 | 3) =>
   `00000000-0000-4000-d000-${String((NAMES.indexOf(account) + 1) * 10 + n).padStart(12, '0')}`;
 
 export type Client = SupabaseClient<Database>;
-const options = { auth: { persistSession: false, autoRefreshToken: false } };
+const options = {
+  auth: { persistSession: false, autoRefreshToken: false },
+  // Node's own, which knows the way through a proxy.
+  realtime: { transport: globalThis.WebSocket },
+};
 export const anonymous: Client = createClient<Database>(SUPABASE_URL, SUPABASE_KEY, options);
 
 const clients = new Map<Login, Client>();

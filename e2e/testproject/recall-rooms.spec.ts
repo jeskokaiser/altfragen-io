@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { expect, test, type Page } from '@playwright/test';
 import {
   ACCOUNTS,
   anonymous,
@@ -192,9 +193,13 @@ test('one knows answers 1 and 3, the other 2 and 4', async () => {
 });
 
 test('what is the same text, and what is not', async () => {
+  // In turns, because nobody may write that much in such a short time.
+  const writers = ['anna', 'ben', 'dora'] as const;
+  let turn = 0;
   const count = async (...texts: string[]) => {
-    const card = await newCard('anna');
-    for (const text of texts) await ok(add('anna', card, 'answer', text));
+    const writer = writers[(turn += 1) % writers.length];
+    const card = await newCard(writer);
+    for (const text of texts) await ok(add(writer, card, 'answer', text));
     return (await answers(card)).length;
   };
   const same = [
@@ -601,7 +606,7 @@ test('in the app: one starts a question, another one confirms, adds and votes', 
   page: annas,
   browser,
 }) => {
-  // Two logins, and up to ten seconds until one page asks for what the other has done.
+  // Two logins.
   test.setTimeout(60_000);
   const bens = await (await browser.newContext()).newPage();
   const problems = [await logIn(annas, 'anna'), await logIn(bens, 'ben')];
@@ -665,4 +670,138 @@ test('in the app: a member of another university finds no room', async ({ page }
   await logIn(page, 'cleo');
   await page.goto(`/recall/${ROOM}`);
   await expect(page.getByText('Diesen Raum gibt es nicht')).toBeVisible();
+});
+
+// The live view, with the real Realtime. Until it has begun to send, nothing is told.
+
+type Change = { type: string; new: Record<string, unknown>; old: Record<string, unknown> };
+/** Everything this account is told about a table from now on, or null if it is refused. */
+const listen = async (login: Login | null, table: string, filter?: string) => {
+  const db = login ? await as(login) : anonymous;
+  const changes: Change[] = [];
+  await db.realtime.setAuth();
+  const channel: RealtimeChannel = db.channel(`e2e/${randomUUID()}`);
+  const status = await new Promise((resolve) => {
+    channel
+      .on('postgres_changes', { event: '*', schema: 'public', table, filter }, (change) =>
+        changes.push({ type: change.eventType, new: change.new, old: change.old }),
+      )
+      .on('system', {}, (message) => resolve(message.status))
+      .subscribe();
+  });
+  return status === 'ok' ? changes : null;
+};
+
+test('members of the university are told of every change, nobody else, and never by whom', async () => {
+  test.setTimeout(60_000);
+  const heard = Object.fromEntries(
+    await Promise.all(
+      (['anna', 'cleo', 'emil', 'finn'] as const).map(async (login) => [
+        login,
+        await listen(login, 'recall_entries'),
+      ]),
+    ),
+  ) as Record<Login, Change[]>;
+  const withoutLogin = await listen(null, 'recall_entries');
+  const card = await newCard('ben');
+  const entry = await ok(add('ben', card, 'answer', 'Rechter Vorhof'));
+  await ok(confirm('anna', entry));
+  await ok(hide('dora', entry));
+
+  const annas = () => heard.anna.filter((change) => change.new.card_id === card);
+  await expect.poll(() => annas().length, { timeout: 10_000 }).toBe(4);
+  expect(
+    annas().map(({ type, new: { body, confirmed_by } }) => [type, body, confirmed_by]),
+  ).toEqual([
+    ['INSERT', 'Aortenstenose, Auskultation', 1],
+    ['INSERT', 'Rechter Vorhof', 1],
+    ['UPDATE', 'Rechter Vorhof', 2],
+    ['UPDATE', null, 2],
+  ]);
+  // Not the text that has just been hidden either.
+  expect(annas().map((change) => change.old)).toEqual([{}, {}, { id: entry }, { id: entry }]);
+  expect(Object.keys(annas()[0].new).sort()).toEqual([
+    'body',
+    'card_id',
+    'confirmed_by',
+    'created_at',
+    'id',
+    'kind',
+    'room_id',
+    'updated_at',
+    'votes',
+  ]);
+  expect([heard.cleo, heard.emil, heard.finn]).toEqual([[], [], []]);
+  // No text without a login either.
+  for (const change of withoutLogin ?? []) expect([change.new, change.old]).toEqual([{}, {}]);
+});
+
+test('nobody can listen to who has done something, or to what is hidden', async () => {
+  const tables = ['recall_confirmations', 'recall_votes', 'recall_hidden_texts', 'profiles'];
+  for (const table of tables) expect(await listen('dora', table), table).toBeNull();
+});
+
+test('in the app: what one writes the other one sees at once', async ({ page: annas, browser }) => {
+  test.setTimeout(60_000);
+  const bens = await (await browser.newContext()).newPage();
+  const problems = [await logIn(annas, 'anna'), await logIn(bens, 'ben')];
+  // Joined, and told by the database that it will send something from now on.
+  const live = (page: Page) =>
+    page.waitForEvent('websocket').then((socket) =>
+      socket.waitForEvent('framereceived', {
+        predicate: ({ payload }) => String(payload).includes('Subscribed to PostgreSQL'),
+        timeout: 20_000,
+      }),
+    );
+  const areLive = Promise.all([live(annas), live(bens)]);
+  await Promise.all([annas.goto(`/recall/${ROOM}`), bens.goto(`/recall/${ROOM}`)]);
+  await areLive;
+
+  const atOnce = { timeout: 3_000 };
+  const topic = `Thema ${randomUUID()}`;
+  await annas.getByLabel('Neue Frage: Worum ging es?').fill(topic);
+  await annas.getByRole('button', { name: 'Frage anlegen' }).click();
+  await expect(bens.getByRole('link', { name: topic })).toBeVisible(atOnce);
+  await bens.getByRole('link', { name: topic }).click();
+  await expect(bens.getByRole('heading', { level: 1, name: topic })).toBeVisible();
+
+  await annas.getByLabel('Antwort ergänzen').fill('Rechter Vorhof');
+  await annas.keyboard.press('Enter');
+  const text = (page: Page) => page.getByRole('listitem').filter({ hasText: 'Rechter Vorhof' });
+  await expect(text(bens)).toBeVisible(atOnce);
+  await text(bens).getByRole('button', { name: 'Stand so da' }).click();
+  await expect(text(annas)).toContainText('2 Personen erinnern sich so', atOnce);
+  await expect(text(annas).getByRole('button', { name: 'Löschen' })).toHaveCount(0);
+  expect(problems.flat()).toEqual([]);
+});
+
+// The last one, because Dora has to wait after it. See supabase/README.md.
+test('whoever writes too fast has to wait, but takes back at any time, and nobody else waits', async () => {
+  test.setTimeout(90_000);
+  const card = await newCard('ben');
+  const entry = await ok(add('ben', card, 'answer', 'Rechter Vorhof'));
+  let code: string | undefined;
+  let confirmed = 0;
+  const start = Date.now();
+  while (!code && confirmed < 300) {
+    const { error } = await confirm('dora', entry);
+    if (error) code = error.code;
+    else {
+      confirmed += 1;
+      await ok(confirm('dora', entry, false));
+    }
+  }
+  expect(code).toBe('PT429');
+  // 120 at once and one more every two seconds, less what she has done before.
+  expect(confirmed).toBeGreaterThan(80);
+  expect(confirmed).toBeLessThanOrEqual(120 + Math.ceil((Date.now() - start) / 2_000));
+
+  // Refused, it has changed nothing, and it stops neither her taking back nor Ben.
+  expect((await answers(card))[0]).toEqual(['Rechter Vorhof', 1, 0]);
+  await ok(confirm('dora', entry, false));
+  await ok(vote('ben', entry));
+  // It does not count either, so soon she may go on.
+  const again = async () => (await confirm('dora', entry)).error;
+  await expect.poll(again, { timeout: 10_000 }).toBeNull();
+  expect((await answers(card))[0]).toEqual(['Rechter Vorhof', 2, 1]);
 });

@@ -20,12 +20,15 @@ export interface RecallEntry {
   id: string;
   cardId: string;
   kind: RecallKind;
+  /** Empty once it has been taken back or hidden. */
   body: string;
   /** How many people say it was there, the one who typed it included. */
   confirmedBy: number;
   /** How many people take this answer for the right one. */
   votes: number;
   createdAt: string;
+  /** Of two states of an entry the one with the later time is the newer. */
+  updatedAt: string;
 }
 
 /** A text an admin has hidden. Nobody else can read it. */

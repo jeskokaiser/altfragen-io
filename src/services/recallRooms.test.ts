@@ -33,6 +33,7 @@ const row = {
   confirmed_by: 2,
   votes: 1,
   created_at: '2027-02-15T12:00:00Z',
+  updated_at: '2027-02-15T12:05:00Z',
 };
 const entry = {
   id: 'e1',
@@ -42,6 +43,7 @@ const entry = {
   confirmedBy: 2,
   votes: 1,
   createdAt: '2027-02-15T12:00:00Z',
+  updatedAt: '2027-02-15T12:05:00Z',
 };
 
 beforeEach(resetSupabaseDouble);
@@ -102,13 +104,10 @@ describe('loadRecallRooms', () => {
 });
 
 describe('reading texts', () => {
-  it('reads those of a room that nobody has taken back', async () => {
-    queueResponse('recall_entries', { data: [row], count: 1 });
-    expect(await loadRecallEntries('r1')).toEqual([entry]);
-    expect(filtersOf('recall_entries')).toEqual([
-      ['room_id', 'r1'],
-      ['body', 'is', null],
-    ]);
+  it('reads those of a room, and tells which have been taken back', async () => {
+    queueResponse('recall_entries', { data: [row, { ...row, body: null }], count: 2 });
+    expect(await loadRecallEntries('r1')).toEqual([entry, { ...entry, body: '' }]);
+    expect(filtersOf('recall_entries')).toEqual([['room_id', 'r1']]);
   });
 
   it('reads those of a card with what this user has done, and of nobody else', async () => {
@@ -129,7 +128,6 @@ describe('reading texts', () => {
     expect(filtersOf('recall_entries')).toEqual([
       ['room_id', 'r1'],
       ['card_id', 'c1'],
-      ['body', 'is', null],
       ['recall_confirmations.user_id', 'u1'],
       ['recall_votes.user_id', 'u1'],
     ]);

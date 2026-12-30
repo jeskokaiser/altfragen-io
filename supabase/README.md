@@ -89,14 +89,18 @@ of a session, `create-and-end-session.spec.ts` those that create one and end it,
    ```sql
    delete from public.questions where filename like 'e2e-%';
    delete from public.recall_rooms where exam_name like 'e2e-%';
+   delete from private.recall_pace;
    ```
+
+   The last line is for running `recall-rooms.spec.ts` again within a few minutes: it
+   ends with Dora writing as fast as she may.
 
 The tests refuse the live project's address, and a build that contains it does
 not start. They remove what they add, except for the questions they have shared and their rooms
 (step 3) and what no account may delete: rows in `user_preferences`, rows in
 `user_ai_comment_usage` and `user_private_ai_quota` dated 2000-01-01, and the
 image `e2e-rules.png`. A few `updated_at` times of the seed move as well.
-Behind an HTTPS proxy Node also needs `NODE_USE_ENV_PROXY=1`.
+Behind an HTTPS proxy Node also needs `NODE_USE_ENV_PROXY=1`, for Realtime as well.
 
 `access.spec.ts` and `every-rule.spec.ts` name rows of the seed. Whoever changes
 `seed.sql` or an access rule updates them in the same commit.
@@ -146,8 +150,9 @@ psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/schema-
 
 Every line must be equal. A line that differs means somebody changed the live
 schema without a file here, or the other way round. The query covers the objects
-in `public` with their grants and default privileges, the functions in `api` and
-`private`, the triggers on `auth.users`, the storage buckets and the storage policies. It
+in `public` with their grants and default privileges, the tables and functions in
+`private`, the functions in `api`, the triggers on `auth.users`, the storage buckets and
+the storage policies, and the tables Realtime publishes. It
 leaves out two storage policies for a role no client uses, which are not in the
 baseline either, and does not look at cron jobs, extensions, Vault,
-publications, role settings or other schemas.
+other publications, role settings or other schemas.

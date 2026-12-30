@@ -219,6 +219,8 @@ functions in `api`, by `src/services/recallRooms.ts`. A room changes while someb
 in it, so what is typed lives in `useRecallDraft`, not in a component. Everybody in the
 university reads these three, so nothing in them may say who wrote it: persons are only in
 `recall_confirmations` and `recall_votes`, which never go to Realtime or to other users.
+`recall_entries` is the one table Realtime publishes: every change of it goes to everybody
+in the room (`useRecallLive`), so the database limits how fast one person writes there.
 A text is taken back by emptying it, never by deleting the row. One that an admin hides is
 empty as well and moves to `recall_hidden_texts`, which only admins read.
 

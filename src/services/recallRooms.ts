@@ -1,3 +1,4 @@
+import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/services/fetchAllRows';
 import type {
@@ -22,7 +23,7 @@ const timeout = () => AbortSignal.timeout(TIMEOUT_MS);
 /** What Postgres says to a mistyped link. */
 const NOT_A_UUID = '22P02';
 
-const ENTRY = 'id, card_id, kind, body, confirmed_by, votes, created_at';
+const ENTRY = 'id, card_id, kind, body, confirmed_by, votes, created_at, updated_at';
 
 interface EntryRow {
   id: string;
@@ -32,6 +33,7 @@ interface EntryRow {
   confirmed_by: number;
   votes: number;
   created_at: string;
+  updated_at: string;
 }
 
 const toEntry = (row: EntryRow): RecallEntry => ({
@@ -42,6 +44,7 @@ const toEntry = (row: EntryRow): RecallEntry => ({
   confirmedBy: row.confirmed_by,
   votes: row.votes,
   createdAt: row.created_at,
+  updatedAt: row.updated_at,
 });
 
 const ROOM = 'id, exam_name, exam_semester, exam_year, opens_at';
@@ -89,14 +92,13 @@ export const loadRecallRooms = async (): Promise<RecallRoom[]> => {
   return data.map(toRoom);
 };
 
-/** Every text in the room. One that has been taken back is empty and stays out. */
+/** Every text in the room, also the empty ones that have been taken back. */
 export const loadRecallEntries = async (roomId: string): Promise<RecallEntry[]> => {
   const rows = await fetchAllRows((from, to) =>
     supabase
       .from('recall_entries')
       .select(ENTRY, { count: 'exact' })
       .eq('room_id', roomId)
-      .not('body', 'is', null)
       .order('id')
       .range(from, to)
       .abortSignal(timeout()),
@@ -104,7 +106,7 @@ export const loadRecallEntries = async (roomId: string): Promise<RecallEntry[]> 
   return rows.map(toEntry);
 };
 
-/** The texts of one card, oldest first, with what this user has done. */
+/** The texts of one card, the empty ones as well, with what this user has done. */
 export const loadRecallCard = async (
   roomId: string,
   cardId: string,
@@ -115,12 +117,9 @@ export const loadRecallCard = async (
     .select(`${ENTRY}, recall_confirmations(is_author, confirmed), recall_votes(id)`)
     .eq('room_id', roomId)
     .eq('card_id', cardId)
-    .not('body', 'is', null)
     // The rules of these two show nobody else's rows anyway.
     .eq('recall_confirmations.user_id', userId)
     .eq('recall_votes.user_id', userId)
-    .order('created_at')
-    .order('id')
     .abortSignal(timeout());
   if (error?.code === NOT_A_UUID) return [];
   if (error) throw error;
@@ -131,6 +130,82 @@ export const loadRecallCard = async (
     isConfirmed: own?.confirmed ?? false,
     isVotedFor: votes.length > 0,
   }));
+};
+
+/**
+ * How long to wait at least after the connection is lost before the next try, and at most
+ * twice as long: everybody in the room loses it at the same moment.
+ */
+const RECONNECT_MS = 5_000;
+
+/**
+ * Tells of every change to a text of the room, whoever makes it, until the returned
+ * function is called. `onLive` says whether it can at the moment. Nothing is sent again:
+ * what has happened before `onLive(true)` only a read finds out.
+ */
+export const watchRecallEntries = (
+  roomId: string,
+  onEntry: (entry: RecallEntry) => void,
+  onLive: (isLive: boolean) => void,
+): (() => void) => {
+  let current: RealtimeChannel | null = null;
+  let reconnecting: ReturnType<typeof setTimeout> | undefined;
+  let hasStopped = false;
+
+  // Not `removeChannel`: in the version we use it forgets all other channels, too.
+  const leave = async (channel: RealtimeChannel) => {
+    await channel.unsubscribe();
+    if (supabase.getChannels().length > 0) return;
+    supabase.realtime.disconnect();
+    // It keeps both. A long time without a connection would end in one join for every try,
+    // and an unanswered sign of life would close the next connection.
+    supabase.realtime.sendBuffer = [];
+    supabase.realtime.pendingHeartbeatRef = null;
+  };
+
+  const connect = async () => {
+    // With the login from the start. The library would send it only after joining.
+    await supabase.realtime.setAuth();
+    if (hasStopped) return;
+    // A name of its own, because one with the same name may still be closing.
+    const channel = supabase.channel(`recall/${roomId}/${crypto.randomUUID()}`);
+    current = channel;
+    channel
+      .on<EntryRow>(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'recall_entries',
+          filter: `room_id=eq.${roomId}`,
+        },
+        // Without a text in it: a row deleted by hand, or one too large to send.
+        ({ new: row }) => {
+          if (channel === current && 'body' in row) onEntry(toEntry(row));
+        },
+      )
+      // "SUBSCRIBED" comes seconds before the database really sends anything.
+      .on('system', {}, ({ extension, status }) => {
+        if (channel === current && extension === 'postgres_changes') onLive(status === 'ok');
+      })
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED' || channel !== current) return;
+        // The library connects again, but does not always join the channel again.
+        current = null;
+        onLive(false);
+        void leave(channel);
+        reconnecting = setTimeout(() => void connect(), RECONNECT_MS * (1 + Math.random()));
+      });
+  };
+  void connect();
+
+  return () => {
+    hasStopped = true;
+    clearTimeout(reconnecting);
+    const channel = current;
+    current = null;
+    if (channel) void leave(channel);
+  };
 };
 
 /** What an admin has hidden in this room, the newest first. For everybody else nothing. */
