@@ -462,6 +462,8 @@ test('in the app: one starts a question, another one confirms, adds and votes', 
   page: annas,
   browser,
 }) => {
+  // Two logins, and up to ten seconds until one page asks for what the other has done.
+  test.setTimeout(60_000);
   const bens = await (await browser.newContext()).newPage();
   const problems = [await logIn(annas, 'anna'), await logIn(bens, 'ben')];
   const topic = `Thema ${randomUUID()}`;
