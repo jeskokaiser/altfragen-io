@@ -54,7 +54,7 @@ repositories without breaking the line between them. Written 2026-10-04.
 
    An agent reports what it checked, not just a green build.
 
-## The contract (v2)
+## The contract (v3)
 
 **C1. Uploads carry the user's token**
 
@@ -169,6 +169,24 @@ verified caller**
   most 10 minutes) and deletes the temporary file afterwards.
 - Then the app-repo agent makes the `questions` bucket private and removes the
   stored PDFs.
+
+**C7. Uploads are jobs in the database** (added in v3)
+
+- **Browser.** Announces each file with `api.create_upload` and puts it into
+  the private bucket `uploads` under the returned id. It reads progress and
+  result from its own rows in `uploads`.
+- **Parser and OCR.** Ask `claim_upload('parser')` or `claim_upload('ocr')`
+  every few seconds with the service key, say how far they are with
+  `report_upload`, and end with `finish_upload` or `fail_upload`. User,
+  university and visibility come from the row, never from the reader.
+- **OCR** checks premium and the pages of the day before it calls Mistral. C6
+  still holds: a signed URL of at most 10 minutes.
+- **Files.** The service deletes a file after the end of its upload, and once
+  an hour whatever `list_upload_leftovers` names.
+- **Step 1:** the services read uploads next to the old routes. **Step 2:** the
+  app switches. **Step 3:** once the logs show no old calls,
+  `/ocr-service/process`, `/parser/upload`, `/parser/status`, `process-pdf`
+  and `check-pdf-status` go, and with them C1.
 
 ## Phases
 

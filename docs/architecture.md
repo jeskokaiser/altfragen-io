@@ -103,7 +103,7 @@ function then removes the files the database function returned from Storage.
 
 The interface between the app and the backend — headers, tokens, job
 statuses, storage — is the contract in
-[`docs/cross-repo-plan.md`](cross-repo-plan.md) (C1–C6), copied unchanged into
+[`docs/cross-repo-plan.md`](cross-repo-plan.md) (C1–C7), copied unchanged into
 the backend as `docs/app-contract.md`. Neither side changes it alone.
 
 ## Where documentation lives

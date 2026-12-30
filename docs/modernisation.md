@@ -719,8 +719,8 @@ database can do it; the app and the services do not use it yet.
   questions began. A way to remove one, or a time limit, comes with the list in the app.
 - Still to come, each a step of its own: the services read uploads, next to the old routes;
   the app sends its files this way and shows the list of uploads; the old routes and the Edge
-  Functions `process-pdf` and `check-pdf-status` go. The contract in `docs/cross-repo-plan.md`
-  needs an entry for it before the first of them.
+  Functions `process-pdf` and `check-pdf-status` go. The contract for it is C7 in
+  `docs/cross-repo-plan.md`.
 - Tested in `e2e/testproject/uploads.spec.ts`, with the real storage: what users may do. By
   hand, on a local database: the functions of the readers under every role; what a user gets
   for the same file while it is read, when it is done and with `p_again`; that the bucket
