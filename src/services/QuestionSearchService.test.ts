@@ -6,6 +6,7 @@ vi.mock('@/integrations/supabase/client', async () => ({
 }));
 
 import {
+  countExamQuestions,
   listQuestionExamNames,
   listQuestionSubjects,
   suggestExamNames,
@@ -78,6 +79,46 @@ describe('listQuestionExamNames', () => {
     queueResponse('list_question_exam_names', { error: { message: 'boom' } });
 
     await expect(listQuestionExamNames()).rejects.toEqual({ message: 'boom' });
+  });
+});
+
+describe('countExamQuestions', () => {
+  it('counts without loading the questions, for one exam of one university', async () => {
+    queueResponse('questions', { count: 200 });
+    queueResponse('questions', { count: 30 });
+
+    expect(await countExamQuestions('uni', 'A2')).toEqual({ total: 200, withoutSubject: 30 });
+
+    const queries = queriesFor('questions');
+    expect(queries).toHaveLength(2);
+    queries.forEach(({ ops }) => {
+      expect(ops).toContainEqual({
+        method: 'select',
+        args: ['id', { count: 'exact', head: true }],
+      });
+      expect(ops).toContainEqual({ method: 'eq', args: ['university_id', 'uni'] });
+      expect(ops).toContainEqual({ method: 'eq', args: ['exam_name', 'A2'] });
+    });
+  });
+
+  it('takes the empty subject for a missing one, the column has no null', async () => {
+    queueResponse('questions', { count: 2 });
+    queueResponse('questions', { count: 1 });
+    await countExamQuestions('uni', 'A2');
+
+    const onlyEmpty = { method: 'eq', args: ['subject', ''] };
+    const [all, withoutSubject] = queriesFor('questions');
+    expect(all.ops).not.toContainEqual(onlyEmpty);
+    expect(withoutSubject.ops).toContainEqual(onlyEmpty);
+  });
+
+  it('throws on a failed count instead of reporting none', async () => {
+    queueResponse('questions', { count: 5 });
+    queueResponse('questions', { error: { message: 'boom' } });
+    await expect(countExamQuestions('uni', 'A2')).rejects.toEqual({ message: 'boom' });
+
+    queueResponse('questions', { count: null });
+    await expect(countExamQuestions('uni', 'A2')).rejects.toThrow('No count');
   });
 });
 

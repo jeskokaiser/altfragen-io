@@ -291,6 +291,31 @@ export const listQuestionExamNames = async (): Promise<string[]> => {
 };
 
 /**
+ * How many questions of one exam a university shares, and how many of them have no
+ * subject: what the admin form is about to change. Counts only what the user may
+ * read, so another university's questions count as none.
+ */
+export const countExamQuestions = async (
+  universityId: string,
+  examName: string,
+): Promise<{ total: number; withoutSubject: number }> => {
+  const count = () =>
+    supabase
+      .from('questions')
+      .select('id', { count: 'exact', head: true })
+      .eq('university_id', universityId)
+      .eq('exam_name', examName);
+
+  const results = await Promise.all([count(), count().eq('subject', '')]);
+  const [total, withoutSubject] = results.map((result) => {
+    if (result.error) throw result.error;
+    if (result.count === null) throw new Error('No count for the questions of an exam');
+    return result.count;
+  });
+  return { total, withoutSubject };
+};
+
+/**
  * Exam names containing `searchTerm`, for the upload form's suggestions: the
  * names of the five most recently created matching questions, deduplicated.
  *

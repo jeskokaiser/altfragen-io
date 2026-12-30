@@ -48,7 +48,7 @@ const AICommentaryAdmin: React.FC = () => {
         <TabsList className="grid w-full grid-cols-3">
           <TabsTrigger value="subjects" className="flex items-center gap-2">
             <RefreshCw className="h-4 w-4" />
-            Subjects
+            Fächer
           </TabsTrigger>
           <TabsTrigger value="campaigns" className="flex items-center gap-2">
             <Megaphone className="h-4 w-4" />
