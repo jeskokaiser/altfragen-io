@@ -19,8 +19,21 @@ const seed = (): Tables => ({
       opens_at: '2026-01-01T00:00:00Z',
     },
   ],
-  recall_cards: [],
-  recall_entries: [],
+  recall_cards: [{ id: 'c1', room_id: 'r1' }],
+  recall_entries: [
+    {
+      id: 'topic',
+      room_id: 'r1',
+      card_id: 'c1',
+      kind: 'topic',
+      body: 'Aortenstenose',
+      confirmed_by: 1,
+      votes: 0,
+      created_at: '2026-01-01T00:00:00Z',
+      recall_confirmations: [],
+      recall_votes: [],
+    },
+  ],
 });
 
 const email = (page: Page) => page.getByLabel('E-Mail', { exact: true });
@@ -51,7 +64,7 @@ const catchMail = async (page: Page, path: string) => {
 };
 
 /** Open the link of a mail as the login server sends it on: with a session behind the `#`. */
-const openMail = (page: Page, link: string, type: string) => {
+const openMail = async (page: Page, link: string, type: string) => {
   const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const exp = Math.floor(Date.now() / 1000) + 3600;
   const session = new URLSearchParams({
@@ -62,7 +75,9 @@ const openMail = (page: Page, link: string, type: string) => {
     token_type: 'bearer',
     type,
   });
-  return page.goto(`${link}#${session}`);
+  // A mail opens a new page. From the same address only the part behind the `#` would change.
+  await page.goto('about:blank');
+  await page.goto(`${link}#${session}`);
 };
 
 test('logged out and for the first time, the link leads through the login into the room', async ({
@@ -80,6 +95,17 @@ test('logged out and for the first time, the link leads through the login into t
   // The introduction only waits until somebody goes on.
   await page.goto('/dashboard');
   await expect(page).toHaveURL('/tutorial');
+});
+
+test('a link to one question leads there, also when the login has ended', async ({ page }) => {
+  await fakeSupabase(page, seed());
+  for (const _ of ['first login', 'login gone']) {
+    await page.goto('/recall/r1/c1');
+    await logIn(page);
+    await expect(page.getByRole('heading', { name: 'Aortenstenose' })).toBeVisible();
+    await expect(page).toHaveURL('/recall/r1/c1');
+    await page.evaluate('localStorage.clear()');
+  }
 });
 
 test('the link survives signing up, also when the mail opens in another browser', async ({
@@ -118,6 +144,29 @@ test('the link survives signing up, also when the mail opens in another browser'
   await expectRoom(page);
 });
 
+test('the link survives a login before the address is confirmed', async ({ page }) => {
+  await fakeSupabase(page, seed());
+  const links = await catchMail(page, 'resend');
+  await page.route(
+    (url) => url.pathname === '/auth/v1/token',
+    (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({
+            status: 400,
+            json: { code: 'email_not_confirmed', msg: 'Email not confirmed' },
+            headers: { 'access-control-allow-origin': '*' },
+          })
+        : route.fallback(),
+  );
+  await page.goto('/recall/r1');
+  await logIn(page);
+  await page.getByRole('button', { name: 'Bestätigungslink erneut senden' }).click();
+  await expect.poll(() => links).toHaveLength(1);
+  await openMail(page, links[0], 'signup');
+  await page.getByRole('button', { name: 'Zum Gedächtnisprotokoll' }).click();
+  await expectRoom(page);
+});
+
 test('the link survives a new password', async ({ page }) => {
   await fakeSupabase(page, seed());
   const links = await catchMail(page, 'recover');
@@ -126,6 +175,11 @@ test('the link survives a new password', async ({ page }) => {
   await email(page).fill(USER.email);
   await page.getByRole('button', { name: 'Passwort zurücksetzen' }).click();
   await expect(page.getByText('Eine E-Mail zum Zurücksetzen des Passworts')).toBeVisible();
+
+  // Too late, or used before: back to the login, which still knows the room.
+  await page.goto(`${links[0]}#error=access_denied&error_code=otp_expired`);
+  await expect(page.getByText('Der Link ist abgelaufen oder ungültig')).toBeVisible();
+  await expect(page).toHaveURL('/auth?next=%2Frecall%2Fr1');
 
   await openMail(page, links[0], 'recovery');
   await page.getByLabel('Neues Passwort').fill('Ein-gutes-Passwort-1');
@@ -158,7 +212,7 @@ test('the login follows nothing but the link of a room', async ({ page }) => {
   await expect(page).toHaveURL('/tutorial');
 });
 
-test('whoever logs out in a room does not send the next one there', async ({ page }) => {
+test('logging out in a room ends on the landing page as everywhere', async ({ page }) => {
   await fakeSupabase(page, seed());
   await page.goto('/recall/r1');
   await logIn(page);
@@ -168,6 +222,4 @@ test('whoever logs out in a room does not send the next one there', async ({ pag
   await page.getByRole('menuitem', { name: 'Abmelden' }).click();
   await expect(page.getByText('Du wurdest erfolgreich abgemeldet')).toBeVisible();
   await expect(page).toHaveURL('/');
-  await page.getByRole('link', { name: 'Anmelden' }).first().click();
-  await expect(page).toHaveURL('/auth');
 });

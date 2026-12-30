@@ -726,9 +726,10 @@ in `src/utils/recallCards.ts`.
   September is summer, the rest winter. The name alone would match the exams of years ago.
 - The link of a room survives the login, signing up, a new password and the first visit.
   It travels as `next` in the address of the login page and in the links of the mails
-  (`src/lib/returnPath.ts`), so it also works when a mail opens in another browser. Anybody
-  can write into that address, so nothing is followed but the form of a room's link. The
-  introduction for new users waits until they leave the room. Links to other pages still end
+  (`src/lib/returnPath.ts`, tested in `e2e/recall-link.spec.ts`), so it also works when a
+  mail opens in another browser. Anybody can write into that address, so nothing is followed
+  but the form of a room's link. The introduction for new users waits until they leave the
+  room. Links to other pages still end
   elsewhere today.
 - `e2e/recall-room.spec.ts` covers the page in CI, `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
   `e2e/testproject/` has two accounts write in the same room of a real database.

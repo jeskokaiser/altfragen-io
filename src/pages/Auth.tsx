@@ -282,7 +282,7 @@ const Auth = () => {
           toast.success('Passwort erfolgreich aktualisiert');
           setLoading(false);
           setIsUpdatingPassword(false);
-          // Navigate to dashboard after a short delay
+          // Go on after a short delay
           setTimeout(() => {
             navigate(afterLogin);
           }, 500);
