@@ -258,9 +258,11 @@ const Privacy = () => {
               <h2 className="text-xl font-semibold">8. Cookies und Speicherung im Browser</h2>
               <p>
                 Wir speichern Ihren Anmeldestatus, Ihre Einstellungen und Antworten, die noch nicht
-                an uns übertragen werden konnten, im lokalen Speicher Ihres Browsers. Das ist für
-                den von Ihnen gewünschten Dienst unbedingt erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG)
-                und braucht daher keine Einwilligung.
+                an uns übertragen werden konnten, im lokalen Speicher Ihres Browsers. Was Sie in ein
+                gemeinsames Gedächtnisprotokoll eintippen, merkt sich Ihr Browser im jeweiligen Tab,
+                bis wir die Speicherung bestätigt haben, Sie sich dort abmelden oder den Tab
+                schließen. Beides ist für den von Ihnen gewünschten Dienst unbedingt erforderlich (§
+                25 Abs. 2 Nr. 2 TDDDG) und braucht daher keine Einwilligung.
               </p>
               <p>
                 Wir verwenden keine Analyse-, Werbe- oder Tracking-Cookies und binden keine

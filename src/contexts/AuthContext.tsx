@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { fetchUserProfile as fetchProfile, setEmailVerified } from '@/services/ProfileService';
 import { fetchUniversityName } from '@/services/UniversityService';
+import { forgetDrafts } from '@/lib/recallDrafts';
 import { User } from '@supabase/supabase-js';
 
 interface AuthContextType {
@@ -33,6 +34,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [username, setUsername] = useState<string | null>(null);
 
   const logout = async () => {
+    // Here and not when the login ends by itself: then somebody may still be typing.
+    forgetDrafts();
     try {
       await supabase.auth.signOut();
     } catch (error) {
