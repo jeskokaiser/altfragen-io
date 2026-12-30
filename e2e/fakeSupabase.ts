@@ -254,6 +254,10 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
           : json(route, 403, { code: '42501', message: 'no such session of this user' });
       }
 
+      if (url.pathname === '/rest/v1/rpc/list_question_exam_names') {
+        return json(route, 200, [...new Set(tables.questions.map((row) => row.exam_name))]);
+      }
+
       const table = url.pathname.match(/^\/rest\/v1\/(\w+)$/)?.[1];
       if (!table) return json(route, 200, []); // database functions, Edge Functions
 
