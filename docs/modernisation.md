@@ -648,6 +648,45 @@ What is left to respect:
   before the switch that this is wanted. The block ends with the old table. `ai_commentary_summaries` blocks in the same way, and that one stays
   until its foreign key cascades too.
 
+**Writing down an exam together: the database.** After an exam, everybody who sat it
+writes down together what they remember. This is the first step of a new feature: five
+tables and the functions that write to them. No page uses them yet, and without a room
+nobody sees anything. A room (`recall_rooms`) is for one exam of a university, a card
+(`recall_cards`) for one question of it. An entry (`recall_entries`) is one text on a
+card: what the question was about, its wording, an answer, or its number.
+
+- Nobody overwrites the text of somebody else. People add, confirm
+  (`recall_confirmations`) and vote for the right answer (`recall_votes`). Different
+  texts stand side by side.
+- The same text again is a confirmation. `private.recall_text_key` decides what the same
+  text is: capitals, spaces and the marks around words do not matter, signs that can
+  carry a meaning do (`> 5`, `1,5`, `Na+`, `I-II`). When in doubt it says different: a text
+  shown twice does less harm than one that is lost. Whoever changes it rebuilds the index
+  on it in the same migration, and checks the length of a text before calling it.
+- Rooms, cards and entries say nothing about who wrote them, so that a live view can
+  publish them. Persons are only in confirmations and votes, where everybody reads no
+  rows but their own. Never publish those two.
+- The numbers next to an entry are counted anew with every write, while the card is
+  locked. So they stay right when many people click at once, and one row carries
+  everything a live view has to show.
+- Taking back empties a text and leaves its row: Realtime reports a deleted row to
+  everybody without asking the rules, and says nothing of one that has become invisible.
+  A text stays as long as anybody confirms it or votes for it. A page shows only entries
+  with a `body`.
+- A confirmation that is taken back stays as a row with `confirmed` false. So its author
+  remains the author, and the limit of 2,000 texts per person and room cannot be walked
+  around by adding and taking back.
+- Members write in an open room only, through the functions in `api`. `opens_at` is when
+  the last group has finished. An admin of the university creates the room, and closes it
+  again by moving that time. Taking back works in a closed room, too.
+- An account that is deleted leaves its texts and the numbers, without the person.
+- Still to come: the page, the live view (publish `recall_rooms`, `recall_cards` and
+  `recall_entries`), putting two cards together, hiding what does not belong there, and
+  taking confirmed cards over into `questions`. Each needs at most new columns. The privacy
+  policy has to name what a room stores before the first one opens.
+- Checked by hand only: the limit of 2,000 texts, and deleting an account that has
+  written in a room.
+
 **The API row cap is handled where it bites.** The API returns at most 20,000
 rows per response and cuts the rest off without an error. That had been
 losing data: the dashboard's question list read each of its three sets in one

@@ -70,11 +70,16 @@ const TABLES = {
   user_preferences: 'own',
   user_private_ai_quota: 'own',
   user_progress: 'own',
-  // Rules of their own, each with a test below or in access.spec.ts.
+  // Rules of their own, each with a test below, in access.spec.ts or recall-rooms.spec.ts.
   campaigns: 'own test',
   profiles: 'own test',
   question_comments: 'own test',
   questions: 'own test',
+  recall_cards: 'own test',
+  recall_confirmations: 'own test',
+  recall_entries: 'own test',
+  recall_rooms: 'own test',
+  recall_votes: 'own test',
   university_moderators: 'own test',
   upcoming_exam_questions: 'own test',
 } satisfies Record<
