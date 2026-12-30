@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { RecallHiddenTexts } from '@/components/recall/RecallHiddenTexts';
 import { RecallOffline } from '@/components/recall/RecallOffline';
+import { SimilarRecallCards } from '@/components/recall/SimilarRecallCards';
 import { useRecallDraft } from '@/hooks/useRecallDraft';
 import {
   useArrival,
@@ -126,6 +127,19 @@ export function RecallCardList({
               autoFocus={wantsNext}
               isOpen={isOpen}
               onSubmit={addCard}
+              // Not while it is being saved: it would find the very question it creates.
+              belowField={
+                entries &&
+                isOpen &&
+                !draft.isSaving && (
+                  <SimilarRecallCards
+                    roomId={room.id}
+                    entries={entries}
+                    text={draft.text}
+                    onOpen={(id) => change({ openedFor: { id, topic: draft.text } })}
+                  />
+                )
+              }
             />
           </CardContent>
         </Card>

@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Plus } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ds/States';
+import { NextRecallQuestion } from '@/components/recall/NextRecallQuestion';
 import { RecallSection } from '@/components/recall/RecallSection';
 import { Button } from '@/components/ui/button';
 import { RecallOffline } from '@/components/recall/RecallOffline';
@@ -96,14 +97,7 @@ export function RecallCardView({
               isAdmin={isAdmin}
             />
           ))}
-          {isOpen && (
-            <Button asChild variant="outline" className="w-full sm:w-auto">
-              <Link to={`/recall/${room.id}`} state={{ next: true }}>
-                <Plus aria-hidden="true" />
-                Nächste Frage eintragen
-              </Link>
-            </Button>
-          )}
+          {isOpen && <NextRecallQuestion roomId={room.id} cardId={cardId} />}
         </>
       )}
     </div>

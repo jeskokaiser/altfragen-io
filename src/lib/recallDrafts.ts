@@ -5,6 +5,8 @@ export interface RecallDraft {
   error?: string;
   /** For a new question: the card it was last sent as. */
   sentAs?: { id: string; topic: string };
+  /** For a new question: the card opened instead, by "Meinst du diese?". */
+  openedFor?: { id: string; topic: string };
 }
 
 /**
