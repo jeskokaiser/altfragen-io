@@ -35,6 +35,7 @@ const seed = (): Tables => ({
       opens_at: HOUR_AGO,
     },
   ],
+  recall_cards: [{ id: 'c1', room_id: 'r1' }],
   recall_entries: [
     text('t1', 'c1', 'topic', 'Aortenstenose, Auskultation'),
     text('a1', 'c1', 'answer', 'Systolikum', { votes: 2, confirmed_by: 3 }),
@@ -191,4 +192,73 @@ test('without the live view the page asks more often', async ({ page }) => {
   await expect.poll(realtime.joined).toBe(1);
   expect(await readsWithin(50)).toBe(0);
   expect(await readsWithin(15)).toBe(1);
+});
+
+test('a long time without a connection ends in one join, not in one for every try', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const realtime = await openRoom(page);
+  await realtime.disconnect(false);
+  for (let tries = 0; tries < 10; tries += 1) {
+    await page.clock.runFor(10_000);
+    await page.waitForTimeout(50);
+  }
+  expect(realtime.joined()).toBe(1);
+
+  realtime.reconnect();
+  await expect(async () => {
+    await page.clock.runFor(2_000);
+    expect(realtime.listening()).toBe(1);
+  }).toPass({ timeout: 10_000 });
+  await page.waitForTimeout(300);
+  expect(realtime.joined()).toBe(2);
+});
+
+test('while somebody is about to type or to click, nothing moves away', async ({ page }) => {
+  const tables = seed();
+  tables.recall_entries[0].confirmed_by = 4;
+  tables.recall_entries.push(
+    text('t2', 'c1', 'topic', 'Herzklappen', { confirmed_by: 3 }),
+    text('t3', 'c1', 'topic', 'Vitien', { confirmed_by: 2 }),
+  );
+  const realtime = await openRoom(page, tables, '/recall/r1/c1');
+  const topics = page.getByRole('region', { name: 'Stichwort' }).getByRole('listitem');
+  await expect(topics).toHaveText([/Aortenstenose/, /Herzklappen/, /Vitien/]);
+  realtime.send('recall_entries', text('t3', 'c1', 'topic', 'Vitien', { confirmed_by: 9 }));
+  realtime.send('recall_entries', text('t4', 'c1', 'topic', 'Neu', { confirmed_by: 5 }));
+  await expect(topics).toHaveText([/Aortenstenose/, /Herzklappen/, /Vitien.*9 P/, /Neu/], AT_ONCE);
+
+  const question = page.getByLabel('Wie lautete die Frage?');
+  await question.focus();
+  realtime.send('recall_entries', text('q1', 'c1', 'question', 'Was hört man?'));
+  await expect(item(page, 'Was hört man?')).toBeVisible(AT_ONCE);
+  await expect(question).toBeFocused();
+  await page.keyboard.type('Welches Geräusch?');
+  await expect(question).toHaveValue('Welches Geräusch?');
+  await page.getByRole('button', { name: 'Fragetext eintragen' }).click();
+  await expect(item(page, 'Welches Geräusch?')).toBeVisible();
+  await expect(question).toHaveCount(0);
+});
+
+test('whoever writes too fast is told so, and keeps the text', async ({ page }) => {
+  await openRoom(page, seed(), '/recall/r1/c1');
+  await page.route(
+    (url) => url.pathname === '/rest/v1/rpc/add_recall_entry',
+    (route) =>
+      route.request().method() === 'OPTIONS'
+        ? route.fallback()
+        : route.fulfill({
+            status: 429,
+            json: { code: 'PT429', message: 'recall: too many changes of one person' },
+            headers: { 'access-control-allow-origin': '*' },
+          }),
+  );
+  const answer = page.getByLabel('Antwort ergänzen');
+  await answer.fill('Kontinuierlich');
+  await answer.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('sehr viele Änderungen auf einmal', {
+    timeout: 10_000,
+  });
+  await expect(answer).toHaveValue('Kontinuierlich');
 });

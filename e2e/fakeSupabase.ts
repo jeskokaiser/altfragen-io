@@ -434,10 +434,12 @@ export const fakeRealtime = async (page: Page) => {
   /** By their topic, which the app never uses twice. */
   const channels = new Map<string, { socket: WebSocketRoute; filter: string }>();
   let joined = 0;
+  let isReachable = true;
 
   await page.routeWebSocket(
     (url) => url.hostname.endsWith('.supabase.co'),
     (socket) => {
+      if (!isReachable) return void socket.close();
       sockets.add(socket);
       socket.onMessage((message) => {
         const { topic, event, payload, ref } = JSON.parse(String(message));
@@ -483,11 +485,15 @@ export const fakeRealtime = async (page: Page) => {
         socket.send(JSON.stringify({ topic, event: 'postgres_changes', payload, ref: null }));
       }
     },
-    /** Cut every connection. The app may connect again. */
-    disconnect: async () => {
+    /** Cut every connection. The app may connect again, at once or after `reconnect`. */
+    disconnect: async (mayReconnect = true) => {
+      isReachable = mayReconnect;
       channels.clear();
       await Promise.all([...sockets].map((socket) => socket.close({ code: 1011 })));
       sockets.clear();
+    },
+    reconnect: () => {
+      isReachable = true;
     },
   };
 };

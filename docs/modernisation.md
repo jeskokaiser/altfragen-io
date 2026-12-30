@@ -678,8 +678,7 @@ card: what the question was about, its wording, an answer, or its number.
 - Realtime sends every change of `recall_entries` to those in the room, and asks its read
   policy for each of them (`supabase_realtime`, "Postgres Changes"). It is the only table
   published: a page needs no other. Never publish confirmations, votes or hidden texts.
-  Realtime ignores column lists and row filters of a publication. Somebody without a login
-  is told that something in the table has changed, but neither what nor where.
+  Realtime ignores column lists and row filters of a publication.
 - One person can add, confirm and vote 120 times at once, then every two seconds
   (`private.pace_recall_changes`, a trigger on `recall_entries`). Otherwise confirming and
   taking back in turn would send any number of messages to everybody. More is refused with
@@ -736,8 +735,9 @@ in `src/utils/recallCards.ts`.
   (`src/lib/recallDrafts.ts`), and a field somebody has typed in stays until the text
   is stored. It survives loading the page anew and ends with logging out or closing the
   tab: it is in `sessionStorage`, as the privacy policy says in section 8.
-- Answers keep the order in which they were written, whatever people click: nobody shall
-  hit another one than they have read.
+- Answers keep the order in which they were written, other texts the order they had when
+  the question was opened, the most confirmed first: nobody shall hit another one than
+  they have read. An empty field stays as well while the focus is in it.
 - An admin finds "Ausblenden" at every text but an own one that can simply be deleted, and
   below the list of the room what is hidden (`RecallHiddenTexts.tsx`).
 - What others do is sent to the page (`watchRecallEntries`, `useRecallLive`): one channel

@@ -134,8 +134,11 @@ export const useRecallCard = (roomId: string, cardId: string, { isLive, sent }: 
   // Nobody is told who has done something, so the own click arrives like that of somebody
   // else, and before the read that says it was the own one. Both shall show at once.
   const isWriting = useIsMutating({ mutationKey: writeKey(cardId) }) > 0;
+  const [isWaiting, setIsWaiting] = useState(false);
+  if (isWriting && !isWaiting) setIsWaiting(true);
+  if (isWaiting && !isWriting && !isFetching) setIsWaiting(false);
   const [shown, setShown] = useState(sent);
-  if (shown !== sent && !isWriting && !isFetching) setShown(sent);
+  if (shown !== sent && !isWaiting && !isWriting) setShown(sent);
   const entries = useMemo(() => {
     const ofCard = new Map([...shown].filter(([, entry]) => entry.cardId === cardId));
     return data && currentTexts(data, ofCard, (entry) => ({ ...entry, ...NOT_MINE }));

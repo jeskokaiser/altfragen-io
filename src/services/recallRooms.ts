@@ -155,7 +155,12 @@ export const watchRecallEntries = (
   // Not `removeChannel`: in the version we use it forgets all other channels, too.
   const leave = async (channel: RealtimeChannel) => {
     await channel.unsubscribe();
-    if (supabase.getChannels().length === 0) supabase.realtime.disconnect();
+    if (supabase.getChannels().length > 0) return;
+    supabase.realtime.disconnect();
+    // It keeps both. A long time without a connection would end in one join for every try,
+    // and an unanswered sign of life would close the next connection.
+    supabase.realtime.sendBuffer = [];
+    supabase.realtime.pendingHeartbeatRef = null;
   };
 
   const connect = async () => {
@@ -174,7 +179,7 @@ export const watchRecallEntries = (
           table: 'recall_entries',
           filter: `room_id=eq.${roomId}`,
         },
-        // Without a text in it: a deleted row, or one too large to send. A read finds it.
+        // Without a text in it: a row deleted by hand, or one too large to send.
         ({ new: row }) => {
           if (channel === current && 'body' in row) onEntry(toEntry(row));
         },

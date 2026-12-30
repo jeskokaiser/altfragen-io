@@ -732,7 +732,7 @@ test('members of the university are told of every change, nobody else, and never
     'votes',
   ]);
   expect([heard.cleo, heard.emil, heard.finn]).toEqual([[], [], []]);
-  // Without a login one hears that something has changed, but neither what nor where.
+  // No text without a login either.
   for (const change of withoutLogin ?? []) expect([change.new, change.old]).toEqual([{}, {}]);
 });
 
