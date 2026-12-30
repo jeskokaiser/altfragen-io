@@ -1,4 +1,4 @@
-import React, { useMemo, forwardRef, useImperativeHandle, useEffect } from 'react';
+import React, { forwardRef, useImperativeHandle, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { Form } from '@/components/ui/form';
 import { Switch } from '@/components/ui/switch';
@@ -12,6 +12,10 @@ import QuestionCountSelect from './selects/QuestionCountSelect';
 import ExamYearSelect from './selects/ExamYearSelect';
 import ExamSemesterSelect from './selects/ExamSemesterSelect';
 import { FormValues } from './types/FormValues';
+import { yearBounds } from '@/utils/sessionFilters';
+
+/** Dragging the slider changes the form many times over. */
+const CHANGE_DELAY_MS = 300;
 
 interface FilterFormProps {
   subjects: string[];
@@ -27,16 +31,7 @@ export interface FilterFormRef {
 
 const FilterForm = forwardRef<FilterFormRef, FilterFormProps>(
   ({ subjects, years, onSubmit, onChange }, ref) => {
-    const numericYears = useMemo(() => {
-      return years
-        .map((year) => parseInt(year))
-        .filter((year) => !isNaN(year))
-        .sort((a, b) => a - b);
-    }, [years]);
-
-    const minYear = numericYears.length > 0 ? numericYears[0] : 2000;
-    const maxYear =
-      numericYears.length > 0 ? numericYears[numericYears.length - 1] : new Date().getFullYear();
+    const [minYear, maxYear] = yearBounds(years);
 
     const form = useForm<FormValues>({
       defaultValues: {
@@ -63,69 +58,25 @@ const FilterForm = forwardRef<FilterFormRef, FilterFormProps>(
     const wrongQuestionsOnly = form.watch('wrongQuestionsOnly');
     const newQuestionsOnly = form.watch('newQuestionsOnly');
 
-    // Watch all form fields that could change
-    const selectedSubjects = form.watch('subjects');
-    const difficulty = form.watch('difficulty');
-    const questionCount = form.watch('questionCount');
-    const sortDirection = form.watch('sortDirection');
-    const excludeTodaysQuestions = form.watch('excludeTodaysQuestions');
-    const questionsWithImagesOnly = form.watch('questionsWithImagesOnly');
-    const examYear = form.watch('examYear');
-    const examSemester = form.watch('examSemester');
-
-    // Watch all form values and notify parent on change
+    // Tell the parent about every change, and about the defaults.
     const onChangeRef = React.useRef(onChange);
-    const lastValuesRef = React.useRef<string>('');
-    const timeoutRef = React.useRef<NodeJS.Timeout | null>(null);
-
-    // Keep ref updated
     useEffect(() => {
       onChangeRef.current = onChange;
     }, [onChange]);
 
-    // Watch all form values and only notify when they actually change
     useEffect(() => {
-      // Clear any pending timeout
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-
-      // Get current values
-      const currentValues = form.getValues();
-      const valuesString = JSON.stringify(currentValues);
-
-      // Only call onChange if values actually changed
-      if (valuesString !== lastValuesRef.current) {
-        lastValuesRef.current = valuesString;
-        // Debounce the onChange call
-        timeoutRef.current = setTimeout(() => {
-          if (onChangeRef.current) {
-            onChangeRef.current(currentValues);
-          }
-        }, 100);
-      }
-
-      return () => {
-        if (timeoutRef.current) {
-          clearTimeout(timeoutRef.current);
-        }
+      let timer: ReturnType<typeof setTimeout>;
+      const notify = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => onChangeRef.current?.(form.getValues()), CHANGE_DELAY_MS);
       };
-    }, [
-      isRandomMode,
-      isSortingEnabled,
-      yearRange,
-      wrongQuestionsOnly,
-      newQuestionsOnly,
-      selectedSubjects,
-      difficulty,
-      questionCount,
-      sortDirection,
-      excludeTodaysQuestions,
-      questionsWithImagesOnly,
-      examYear,
-      examSemester,
-      form,
-    ]);
+      notify();
+      const subscription = form.watch(notify);
+      return () => {
+        subscription.unsubscribe();
+        clearTimeout(timer);
+      };
+    }, [form]);
 
     useImperativeHandle(ref, () => ({
       getValues: () => form.getValues(),

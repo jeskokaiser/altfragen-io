@@ -204,8 +204,10 @@ Older answers are copied, and triggers mirror what still goes into the old table
 A session saves its answers through `saveSessionAnswer`
 (`src/services/answerOutbox.ts`), which sends them to `api.save_answer` until they
 are stored; that function keeps the old row right as well. Its place and its end
-take the same way (`saveSessionState`, to `api.save_session_state`). The dialog creates
-a session through `api.create_session`, with an id it makes itself. A session loads its questions
+take the same way (`saveSessionState`, to `api.save_session_state`). The dialog never
+loads the questions to choose from: `src/services/sessionSelection.ts` counts and picks them
+in the database (`api.pick_session_questions`). It creates the session through
+`api.create_session`, with an id it makes itself. A session loads its questions
 five at a time through `useSessionQuestions`, with everything the screen shows for
 them; a query the screen makes per question belongs in there. Everything still reads
 the old tables: do not read the new ones yet, see "Answers move to one table" in
@@ -245,7 +247,7 @@ and `broadcast_logs` tables.
   `ai_commentary_settings`, `user_preferences` and `user_ai_comment_usage`,
   the read of `subscribers`, the exam and session reads behind the
   statistics pages, the exam cohort comparison, the AI credit reads, and the
-  dashboard's question list -- those through the
+  choice of questions for a session -- those through the
   Supabase double in
   `src/test/supabaseDouble.ts`. Browser tests in `e2e/` cover login, creating a session, a training
   session up to its analytics page, answers and the place in a session sent again

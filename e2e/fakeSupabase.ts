@@ -108,6 +108,56 @@ const loadSessionQuestions = (tables: Tables, call: Row) => {
   };
 };
 
+/** `api.load_session_choices` in short, without RLS and in the order of `tables`. */
+const loadSessionChoices = (tables: Tables, { p_exam_names }: { p_exam_names?: string[] }) => {
+  const sets = new Map<string, Row[]>();
+  for (const question of tables.questions) {
+    const name = String(question.exam_name ?? '');
+    if (p_exam_names && !p_exam_names.includes(name)) continue;
+    sets.set(name, [...(sets.get(name) ?? []), question]);
+  }
+  const distinct = (rows: Row[], column: string) => [
+    ...new Set(rows.map((row) => row[column]).filter(Boolean)),
+  ];
+  return [...sets].map(([exam_name, rows]) => ({
+    exam_name,
+    questions: rows.length,
+    subjects: distinct(rows, 'subject'),
+    years: distinct(rows, 'exam_year'),
+  }));
+};
+
+/**
+ * `api.pick_session_questions` in short: only the filters below, and always in the
+ * order of `tables`. The rest of its rules need the real function, see
+ * e2e/testproject/pick-session-questions.spec.ts.
+ */
+const pickSessionQuestions = (
+  tables: Tables,
+  call: {
+    p_exam_names?: string[];
+    p_subjects?: string[];
+    p_years?: string[];
+    p_difficulty?: number;
+    p_count?: number;
+  },
+) => {
+  const allows = (list: string[] | undefined, value: unknown) =>
+    !list || list.includes(String(value ?? ''));
+  const ids = tables.questions
+    .filter((row) => {
+      const own = (tables.user_progress ?? []).find((progress) => progress.question_id === row.id);
+      return (
+        allows(call.p_exam_names, row.exam_name) &&
+        allows(call.p_subjects, row.subject) &&
+        allows(call.p_years, row.exam_year) &&
+        (!call.p_difficulty || call.p_difficulty === (own?.user_difficulty ?? row.difficulty ?? 3))
+      );
+    })
+    .map((row) => row.id);
+  return [{ total: ids.length, question_ids: ids.slice(0, call.p_count ?? 0) }];
+};
+
 /**
  * Answers every Supabase request of the page from `tables`, and blocks every
  * other host, so a run needs no credentials and cannot touch live data.
@@ -169,6 +219,16 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
         if (request.headers()['content-profile'] !== 'api') return json(route, 404, {});
         createSession(tables, request.postDataJSON());
         return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+      }
+
+      if (url.pathname === '/rest/v1/rpc/load_session_choices') {
+        if (request.headers()['content-profile'] !== 'api') return json(route, 404, {});
+        return json(route, 200, loadSessionChoices(tables, request.postDataJSON()));
+      }
+
+      if (url.pathname === '/rest/v1/rpc/pick_session_questions') {
+        if (request.headers()['content-profile'] !== 'api') return json(route, 404, {});
+        return json(route, 200, pickSessionQuestions(tables, request.postDataJSON()));
       }
 
       if (url.pathname === '/rest/v1/rpc/save_session_state') {

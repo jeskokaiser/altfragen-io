@@ -30,6 +30,7 @@ test('a session from the dialog to its analysis, with the answers stored', async
   await page.getByRole('option', { name: 'Testklausur 1', exact: true }).click();
   await dialog.getByRole('button', { name: 'Alle Fächer' }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Biochemie' }).click();
+  await expect(dialog.getByText('5 Fragen werden in dieser Session sein')).toBeVisible();
   await dialog.getByRole('button', { name: 'Session erstellen' }).click();
   await expect(page.getByRole('heading', { name: 'Frage 1 von 5' })).toBeVisible();
 

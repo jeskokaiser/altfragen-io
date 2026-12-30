@@ -177,27 +177,49 @@ test('after closing the dialog a failed session is not sent again', async ({ pag
   expect(calls[3].p_id).not.toBe(calls[0].p_id);
 });
 
+/** The calls that choose questions, not those that only count them. */
+const picks = (page: Page) => {
+  const calls: Record<string, unknown>[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'POST' || !request.url().endsWith('/rpc/pick_session_questions'))
+      return;
+    const call = request.postDataJSON();
+    if (call.p_count) calls.push(call);
+  });
+  return calls;
+};
+
 test('without a connection it says so instead of waiting for one', async ({ page, context }) => {
   const { submit } = await openDialog(page, seed());
   const { calls } = await createCalls(page, ['lost on the way']);
+  const picked = picks(page);
+  await page.route('**/rpc/pick_session_questions', (route) => route.abort());
 
   await context.setOffline(true);
   await submit.click();
   await expect(page.getByText('Fehler beim Erstellen der Session')).toBeVisible({
     timeout: 10_000,
   });
-  expect(calls).toHaveLength(3);
+  expect(picked).toHaveLength(3);
+  expect(calls).toHaveLength(0);
 });
 
-test('a question that was loaded twice is in the session once', async ({ page }) => {
-  const tables = seed();
-  tables.questions.push(tables.questions[0]);
-  const { dialog, submit } = await openDialog(page, tables);
-  await dialog.getByLabel('Titel').fill('Einmal');
-  await submit.click();
+test('a connection lost after choosing the questions is said as well', async ({
+  page,
+  context,
+}) => {
+  const { submit } = await openDialog(page, seed());
+  const { calls } = await createCalls(page, ['lost on the way']);
+  await page.route('**/rpc/pick_session_questions', async (route) => {
+    await context.setOffline(true);
+    return route.fallback();
+  });
 
-  await expect(page.getByRole('heading', { name: 'Frage 1 von 12' })).toBeVisible();
-  expect(new Set(tables.training_sessions[0].question_ids as string[]).size).toBe(12);
+  await submit.click();
+  await expect(page.getByText('Fehler beim Erstellen der Session')).toBeVisible({
+    timeout: 10_000,
+  });
+  expect(calls).toHaveLength(3);
 });
 
 test('title and number of questions stay within what the database takes', async ({ page }) => {
@@ -219,4 +241,150 @@ test('title and number of questions stay within what the database takes', async 
   await submit.click();
   await expect(page.getByRole('heading', { name: 'Frage 1 von 3' })).toBeVisible();
   expect(tables.training_sessions[0]).toMatchObject({ title: 'x'.repeat(500), total_questions: 3 });
+});
+
+test('no screen loads the questions to choose from', async ({ page }) => {
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/rest/v1/questions')) reads.push(request.url());
+  });
+  await login(page, seed());
+
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await page.getByRole('button', { name: 'Neue Session' }).click();
+  await expect(
+    page.getByRole('dialog').getByText('12 Fragen werden in dieser Session sein'),
+  ).toBeVisible();
+  await page.goto('/training/sessions');
+  await expect(page.getByRole('heading', { name: 'Meine Trainings-Sessions' })).toBeVisible();
+  expect(reads).toEqual([]);
+});
+
+test('question set and subject narrow the session, and a late count changes nothing', async ({
+  page,
+}) => {
+  const tables = seed();
+  tables.questions.slice(0, 5).forEach((row) => (row.exam_name = 'Andere Klausur'));
+  tables.questions.slice(0, 2).forEach((row) => (row.subject = 'Chirurgie'));
+  const { dialog, submit } = await openDialog(page, tables);
+  const count = (n: number) => dialog.getByText(`${n} Fragen werden in dieser Session sein`);
+
+  // The count for the set alone arrives after the one for set and subject.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let late = 0;
+  await page.route('**/rpc/pick_session_questions', async (route) => {
+    const call = route.request().postDataJSON();
+    if (call?.p_exam_names && !call.p_subjects) {
+      late += 1;
+      await held;
+    }
+    return route.fallback();
+  });
+
+  await dialog.getByLabel('Fragensatz').click();
+  await expect(page.getByRole('option').first()).toHaveText('Alle Fragensätze (12 Fragen)');
+  await page.getByRole('option', { name: 'Andere Klausur' }).click();
+  await expect.poll(() => late).toBe(1);
+  await dialog.getByRole('button', { name: 'Alle Fächer' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Chirurgie' }).click();
+  await page.keyboard.press('Escape');
+  await expect(count(2)).toBeVisible();
+  const arrived = page.waitForResponse('**/rpc/pick_session_questions');
+  release();
+  await arrived;
+  await expect(count(2)).toBeVisible();
+
+  await submit.click();
+  await expect(page.getByRole('heading', { name: 'Frage 1 von 2' })).toBeVisible();
+  expect(tables.training_sessions[0]).toMatchObject({
+    question_ids: ['q1', 'q2'],
+    filter_settings: { examName: 'Andere Klausur', subjects: ['Chirurgie'] },
+  });
+});
+
+test('questions without a year are left out only by a filter for the year', async ({ page }) => {
+  const tables = seed();
+  tables.questions.slice(0, 3).forEach((row) => (row.exam_year = null));
+  const { dialog, submit } = await openDialog(page, tables); // counts all 12
+
+  await dialog.getByLabel('Prüfungsjahr').click();
+  await page.getByRole('option', { name: '2025' }).click();
+  await expect(dialog.getByText('9 Fragen werden in dieser Session sein')).toBeVisible();
+  await dialog.getByLabel('Prüfungsjahr').click();
+  await page.getByRole('option', { name: 'Alle Jahre' }).click();
+  await expect(dialog.getByText('12 Fragen werden in dieser Session sein')).toBeVisible();
+
+  await submit.click();
+  await expect(page.getByRole('heading', { name: 'Frage 1 von 12' })).toBeVisible();
+});
+
+test("the user's own difficulty goes before that of the question", async ({ page }) => {
+  const tables = seed();
+  tables.user_progress = [{ user_id: USER.id, question_id: 'q7', user_difficulty: 5 }];
+  const { dialog, submit } = await openDialog(page, tables);
+
+  await dialog.getByLabel('Schwierigkeitsgrad').click();
+  await page.getByRole('option', { name: '5 (Sehr schwer)' }).click();
+  await expect(dialog.getByText('1 Frage werden in dieser Session sein')).toBeVisible();
+  await submit.click();
+  await expect(page.getByRole('heading', { name: 'Frage 1 von 1' })).toBeVisible();
+  expect(tables.training_sessions[0].question_ids).toEqual(['q7']);
+});
+
+test('a session for an exam chooses from its question sets', async ({ page }) => {
+  const tables = seed();
+  tables.questions.slice(0, 4).forEach((row) => (row.exam_name = 'Andere Klausur'));
+  tables.questions.slice(4, 6).forEach((row) => (row.exam_name = 'Fremde Klausur'));
+  tables.upcoming_exams = [
+    {
+      id: 'e1',
+      title: 'Meine Prüfung',
+      due_date: '2099-01-01',
+      created_by: USER.id,
+      exam_name: 'Testklausur, Andere Klausur',
+      created_at: now,
+    },
+  ];
+  await login(page, tables);
+
+  await page.getByRole('button', { name: 'Neue Session erstellen' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Titel')).toHaveValue(/ – Meine Prüfung$/);
+  await expect(dialog.getByText('10 Fragen werden in dieser Session sein')).toBeVisible();
+  await dialog.getByLabel('Fragensatz').click();
+  await expect(page.getByRole('option')).toHaveText([
+    'Alle Fragensätze (10 Fragen)',
+    'Andere Klausur',
+    'Testklausur',
+  ]);
+  await page.keyboard.press('Escape');
+
+  await dialog.getByRole('button', { name: 'Session erstellen' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 1 von 10' })).toBeVisible();
+  expect(tables.training_sessions[0].filter_settings).toMatchObject({
+    source: 'exam',
+    examId: 'e1',
+  });
+});
+
+test('when the question sets do not load, the dialog says so and tries again', async ({ page }) => {
+  await login(page, seed());
+  let broken = true;
+  await page.route('**/rpc/load_session_choices', (route) =>
+    broken ? route.abort() : route.fallback(),
+  );
+  await page.goto('/training/sessions');
+  await page.getByRole('button', { name: 'Neue Session' }).first().click();
+  const dialog = page.getByRole('dialog');
+  const submit = dialog.getByRole('button', { name: 'Session erstellen' });
+
+  await expect(dialog.getByText('Die Fragensätze konnten nicht geladen werden.')).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(submit).toBeDisabled();
+  broken = false;
+  await dialog.getByRole('button', { name: 'Erneut versuchen' }).click();
+  await expect(dialog.getByText('12 Fragen werden in dieser Session sein')).toBeVisible();
+  await expect(submit).toBeEnabled();
 });

@@ -6,14 +6,12 @@ import { Button } from '@/components/ui/button';
 import TrainingSessionsList from '@/components/training/TrainingSessionsList';
 import TrainingSessionCreateDialog from '@/components/training/TrainingSessionCreateDialog';
 import { useAuth } from '@/contexts/AuthContext';
-import { useDashboardData } from '@/hooks/useDashboardData';
 import { useTrainingSessions } from '@/hooks/useTrainingSessions';
 
 const TrainingSessionsPage: React.FC = () => {
-  const { user, universityId } = useAuth();
+  const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const { questions, isQuestionsLoading } = useDashboardData(user?.id, universityId);
   const { refetch } = useTrainingSessions(user?.id);
   const [open, setOpen] = useState(false);
 
@@ -23,8 +21,6 @@ const TrainingSessionsPage: React.FC = () => {
       refetch();
     }
   }, [location.pathname, user?.id, refetch]);
-
-  const availableQuestions = useMemo(() => questions || [], [questions]);
 
   // Check if user has reached the session limit (5 for free users)
 
@@ -37,7 +33,7 @@ const TrainingSessionsPage: React.FC = () => {
   }, [open]);
 
   const newSessionButton = (
-    <Button onClick={() => setOpen(true)} disabled={isQuestionsLoading}>
+    <Button onClick={() => setOpen(true)}>
       <Plus aria-hidden="true" className="h-4 w-4" />
       Neue Session
     </Button>
@@ -64,7 +60,6 @@ const TrainingSessionsPage: React.FC = () => {
       <TrainingSessionCreateDialog
         open={open}
         onOpenChange={setOpen}
-        questions={availableQuestions}
         defaultTitle={defaultTitle}
         onCreated={(sessionId) => navigate(`/training/session/${sessionId}`)}
       />
