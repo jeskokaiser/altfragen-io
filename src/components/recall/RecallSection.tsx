@@ -1,10 +1,11 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { RecallEntryForm } from '@/components/recall/RecallEntryForm';
 import { RecallEntryItem } from '@/components/recall/RecallEntryItem';
 import { Callout } from '@/components/ds/Callout';
+import { useRecallDraft } from '@/hooks/useRecallDraft';
 import { useRecallWrite } from '@/hooks/useRecallRoom';
 import { addRecallEntry } from '@/services/recallRooms';
 import type { OwnRecallEntry, RecallKind } from '@/types/RecallRoom';
@@ -72,7 +73,10 @@ export function RecallSection({
   const copy = COPY[kind];
   const [wantsAnother, setWantsAnother] = useState(false);
   const [message, setMessage] = useState('');
-  const add = useRecallWrite(roomId, addRecallEntry);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const add = useRecallWrite({ roomId, cardId }, addRecallEntry);
+  const place = `${roomId}/${cardId}/${kind}`;
+  const hasDraft = useRecallDraft(place).draft.text !== '';
 
   const texts =
     // Answers keep their place, or one would click on another than one has read.
@@ -80,7 +84,8 @@ export function RecallSection({
       ? entries.filter((entry) => entry.kind === kind)
       : mostConfirmed(entries, kind);
   const votesOnCard = entries.reduce((sum, entry) => sum + entry.votes, 0);
-  const showsForm = isOpen && (!copy.another || texts.length === 0 || wantsAnother);
+  // What somebody is typing stays, also when another one was faster or the room closes.
+  const showsForm = hasDraft || (isOpen && (!copy.another || texts.length === 0 || wantsAnother));
 
   const submit = async (body: string) => {
     setMessage('');
@@ -90,13 +95,23 @@ export function RecallSection({
     setWantsAnother(false);
   };
 
+  const announceDeleted = (hadFocus: boolean) => {
+    setMessage('Gelöscht.');
+    if (hadFocus) headingRef.current?.focus();
+  };
+
   // Nothing there and nothing to do: a closed room.
-  if (texts.length === 0 && !isOpen) return null;
+  if (texts.length === 0 && !isOpen && !showsForm) return null;
 
   return (
     <section aria-labelledby={headingId} className="space-y-3">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 id={headingId} className="text-xl font-semibold">
+        <h2
+          id={headingId}
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-xl font-semibold focus-visible:ring-0 focus-visible:ring-offset-0"
+        >
           {copy.title}
         </h2>
         {kind === 'answer' && texts.length <= ANSWERS_PER_QUESTION && (
@@ -122,6 +137,7 @@ export function RecallSection({
                 confirmLabel={copy.confirm}
                 votesOnCard={votesOnCard}
                 isOpen={isOpen}
+                onDeleted={announceDeleted}
               />
             ))}
           </ul>
@@ -129,12 +145,16 @@ export function RecallSection({
       )}
       {showsForm && (
         <RecallEntryForm
+          place={place}
           label={copy.label}
           hint={copy.hint}
           submitLabel={copy.submit}
           maxLength={copy.maxLength}
           field={copy.field}
           autoFocus={wantsAnother}
+          isOpen={isOpen}
+          // This form goes away then. Only answers follow one another.
+          focusAfter={copy.another ? headingRef : undefined}
           onSubmit={submit}
         />
       )}

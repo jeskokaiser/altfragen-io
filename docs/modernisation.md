@@ -695,8 +695,13 @@ in `src/utils/recallCards.ts`.
 - The numbers on the screen always come from the database. After a click the page reads
   the card again instead of counting itself.
 - Every write is sent up to three times. That is safe because the same call twice counts
-  once. A new card keeps its id for all tries, also when somebody presses the button
-  again. What does not go out stays in the field, but not beyond closing the tab.
+  once, and because the writes to one card wait for each other: a vote that is tried again
+  must not arrive after the next one. A new card keeps its id as long as the keyword is
+  the same, also when somebody presses the button again.
+- A room changes while somebody types in it: another one is faster, the room closes, the
+  only keyword is taken back. So what is typed is kept outside the components
+  (`src/hooks/useRecallDraft.ts`), and a field with text in it never goes away. It ends
+  with the tab.
 - Answers keep the order in which they were written, whatever people click: nobody shall
   hit another one than they have read.
 - Until there is a live view the page asks again: every 10 seconds for one card, every 30

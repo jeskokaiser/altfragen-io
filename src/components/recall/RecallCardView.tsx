@@ -1,10 +1,11 @@
-import { useCallback } from 'react';
-import { Link, useNavigationType } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ds/States';
 import { RecallSection } from '@/components/recall/RecallSection';
 import { Button } from '@/components/ui/button';
-import { useRecallCard } from '@/hooks/useRecallRoom';
+import { RecallOffline } from '@/components/recall/RecallOffline';
+import { useHasRecallDraft } from '@/hooks/useRecallDraft';
+import { useArrival, useRecallCard } from '@/hooks/useRecallRoom';
 import type { RecallKind, RecallRoom } from '@/types/RecallRoom';
 import { cardTitle, semesterLabel } from '@/utils/recallCards';
 
@@ -21,16 +22,10 @@ export function RecallCardView({
   isOpen: boolean;
 }) {
   const { data: entries, isError, refetch } = useRecallCard(room.id, cardId);
-  const cameBack = useNavigationType() === 'POP';
-  // The page stays the same for the browser, so it neither scrolls up nor reads the title.
-  const arrive = useCallback(
-    (heading: HTMLHeadingElement | null) => {
-      if (!heading) return;
-      heading.focus({ preventScroll: true });
-      if (!cameBack) window.scrollTo(0, 0);
-    },
-    [cameBack],
-  );
+  const arrive = useArrival();
+  const isWriting = useHasRecallDraft(`${room.id}/${cardId}/`);
+  // Somebody can take the last text back while another one is still typing.
+  const isGone = entries?.length === 0 && !isWriting;
 
   const back = (
     <Button asChild variant="ghost" size="sm" className="-ml-3">
@@ -45,6 +40,7 @@ export function RecallCardView({
     return (
       <>
         {back}
+        <h1 className="sr-only">Gedächtnisprotokoll</h1>
         {isError ? <ErrorState onRetry={() => void refetch()} /> : <LoadingState />}
       </>
     );
@@ -60,12 +56,13 @@ export function RecallCardView({
         <h1
           ref={arrive}
           tabIndex={-1}
-          className="break-words text-2xl font-semibold leading-tight focus-visible:ring-0 focus-visible:ring-offset-0 md:text-3xl"
+          className="line-clamp-3 break-words text-2xl font-semibold leading-tight focus-visible:ring-0 focus-visible:ring-offset-0 md:text-3xl"
         >
-          {entries.length > 0 ? cardTitle(entries) : 'Diese Frage gibt es nicht mehr'}
+          {isGone ? 'Diese Frage gibt es nicht mehr' : cardTitle(entries)}
         </h1>
       </div>
-      {entries.length === 0 ? (
+      {isError && <RecallOffline />}
+      {isGone ? (
         <EmptyState
           title="Hier steht nichts mehr"
           description="Alle Texte zu dieser Frage wurden zurückgenommen, oder der Link ist unvollständig."

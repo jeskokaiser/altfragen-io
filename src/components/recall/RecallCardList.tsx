@@ -6,7 +6,9 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/ds/States';
 import { RecallEntryForm } from '@/components/recall/RecallEntryForm';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
-import { useRecallEntries, useRecallWrite } from '@/hooks/useRecallRoom';
+import { RecallOffline } from '@/components/recall/RecallOffline';
+import { useRecallDraft } from '@/hooks/useRecallDraft';
+import { useArrival, useRecallEntries, useRecallWrite } from '@/hooks/useRecallRoom';
 import { addRecallCard } from '@/services/recallRooms';
 import type { RecallRoom } from '@/types/RecallRoom';
 import { groupRecallCards, semesterLabel, type RecallCard } from '@/utils/recallCards';
@@ -67,35 +69,45 @@ export function RecallCardList({ room, isOpen }: { room: RecallRoom; isOpen: boo
   const { data: entries, dataUpdatedAt, isError, refetch } = useRecallEntries(room.id);
   const navigate = useNavigate();
   const wantsNext = useLocation().state?.next === true;
-  const add = useRecallWrite(room.id, addRecallCard);
-  // The same one for every try, or a reply that got lost would leave two cards.
-  const newCardId = useRef(crypto.randomUUID());
+  const add = useRecallWrite({ roomId: room.id, cardId: 'new' }, addRecallCard);
+  const place = `${room.id}/new/topic`;
+  const { draft, change } = useRecallDraft(place);
+  const arrive = useArrival();
+  const viewRef = useRef<HTMLDivElement>(null);
 
   const addCard = async (topic: string) => {
-    const id = newCardId.current;
-    await add.mutateAsync({ id, roomId: room.id, topic });
-    navigate(`/recall/${room.id}/${id}`);
+    // Sent again it must stay the same card, because maybe only the reply got lost.
+    // Another keyword is another question.
+    const card = draft.sentAs?.topic === topic ? draft.sentAs : { id: crypto.randomUUID(), topic };
+    change({ sentAs: card });
+    await add.mutateAsync({ ...card, roomId: room.id });
+    // Whoever has moved on meanwhile stays where they are.
+    if (viewRef.current) navigate(`/recall/${room.id}/${card.id}`);
   };
 
   const cards = groupRecallCards(entries ?? [], dataUpdatedAt);
   return (
-    <div className="space-y-8">
+    <div ref={viewRef} className="space-y-8">
       <PageHeader
+        titleRef={arrive}
         className="mb-0 md:mb-0"
         eyebrow="Gedächtnisprotokoll"
         title={`${room.examName}, ${semesterLabel(room)}`}
         description="Schreibt gemeinsam auf, was ihr noch wisst. Auch Bruchstücke helfen. Andere sehen nicht, von wem ein Text ist."
       />
-      {isOpen && (
+      {entries && isError && <RecallOffline />}
+      {(isOpen || draft.text) && (
         <Card>
           <CardContent className="p-4 md:p-6">
             <RecallEntryForm
+              place={place}
               label="Neue Frage: Worum ging es?"
               hint="Ein Stichwort reicht, zum Beispiel „Aortenstenose, Auskultation“. Alles Weitere kommt danach."
               submitLabel="Frage anlegen"
               maxLength={200}
               field="line"
               autoFocus={wantsNext}
+              isOpen={isOpen}
               onSubmit={addCard}
             />
           </CardContent>

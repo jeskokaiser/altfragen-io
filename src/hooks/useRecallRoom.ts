@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useReducer } from 'react';
+import { useLocation, useNavigationType } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { retryUnlessRefused } from '@/hooks/useTrainingSessions';
@@ -52,12 +53,19 @@ export const useRecallCard = (roomId: string, cardId: string) => {
   });
 };
 
+/** How long a button waits for the page to show what it has done. */
+const LONGEST_WAIT_MS = 3_000;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
  * One write into a room. It may go out again, because the same call twice counts once.
- * Done means that the page shows it: the numbers come from the database, never from here.
+ * The numbers come from the database, never from here, so the page reads them again.
+ *
+ * Writes to the same card go out one after the other. Otherwise a vote that is tried
+ * again would arrive after the next one and undo it.
  */
 export const useRecallWrite = <Input, Result>(
-  roomId: string,
+  { roomId, cardId, untilShown }: { roomId: string; cardId: string; untilShown?: boolean },
   write: (input: Input) => Promise<Result>,
 ) => {
   const { user } = useAuth();
@@ -66,10 +74,14 @@ export const useRecallWrite = <Input, Result>(
 
   return useMutation({
     mutationFn: write,
+    scope: { id: `recall/${cardId}` },
     retry: retryUnlessRefused,
     networkMode: 'always',
-    onSuccess: refresh,
-    // Refused is often what somebody else has changed meanwhile. The message need not wait.
+    onSuccess: async () => {
+      const refreshed = refresh();
+      if (untilShown) await Promise.race([refreshed, pause(LONGEST_WAIT_MS)]);
+    },
+    // Refused is often what somebody else has changed meanwhile.
     onError: () => void refresh(),
   });
 };
@@ -82,19 +94,38 @@ export const recallErrorText = (error: unknown, invalid: string) => {
     case '22023':
       return invalid;
     default:
-      return 'Das wurde nicht gespeichert. Prüfe deine Verbindung und versuche es noch einmal.';
+      // It may be stored all the same, when only the reply got lost.
+      return 'Das hat nicht geklappt. Prüfe deine Verbindung und versuche es noch einmal.';
   }
 };
 
-/** Whether this time has come, also when it does while the page stays open. */
+/** Whether this time has come, also when it comes or is moved while the page is open. */
 export const useHasCome = (time: string) => {
-  const [now, setNow] = useState(() => Date.now());
-  const wait = Date.parse(time) - now;
+  const [, lookAgain] = useReducer((count: number) => count + 1, 0);
+  // After every render, so it always counts from the present.
   useEffect(() => {
+    const wait = Date.parse(time) - Date.now();
     if (wait <= 0) return;
     // More than 24 days would overflow and fire at once.
-    const timer = setTimeout(() => setNow(Date.now()), Math.min(wait, 2 ** 31 - 1));
+    const timer = setTimeout(lookAgain, Math.min(wait, 2 ** 31 - 1));
     return () => clearTimeout(timer);
-  }, [wait]);
-  return wait <= 0;
+  });
+  return Date.parse(time) <= Date.now();
+};
+
+/**
+ * For the title of a view that takes the place of another one. For the browser it is
+ * the same page, so it neither scrolls up nor reads the title by itself.
+ */
+export const useArrival = () => {
+  const isFirstPage = useLocation().key === 'default';
+  const cameBack = useNavigationType() === 'POP';
+  return useCallback(
+    (title: HTMLHeadingElement | null) => {
+      if (!title || isFirstPage) return;
+      title.focus({ preventScroll: true });
+      if (!cameBack) window.scrollTo(0, 0);
+    },
+    [isFirstPage, cameBack],
+  );
 };

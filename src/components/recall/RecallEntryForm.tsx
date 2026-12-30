@@ -1,11 +1,15 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, type FormEvent, type RefObject } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRecallDraft } from '@/hooks/useRecallDraft';
 import { recallErrorText } from '@/hooks/useRecallRoom';
 
 interface RecallEntryFormProps {
+  /** Where the draft is kept, see `useRecallDraft`. */
+  place: string;
   label: string;
   hint?: string;
   submitLabel: string;
@@ -13,56 +17,72 @@ interface RecallEntryFormProps {
   /** One line sends with Enter. */
   field: 'line' | 'text' | 'number';
   autoFocus?: boolean;
+  isOpen: boolean;
+  /** Gets the focus once the text is stored, instead of the field for the next one. */
+  focusAfter?: RefObject<HTMLElement>;
   /** Rejects when it was not stored. The text stays in the field then. */
   onSubmit: (text: string) => Promise<void>;
 }
 
-/** One field and its button. Nothing typed is lost when saving fails. */
+/** One field and its button. What is typed stays until it is stored. */
 export function RecallEntryForm({
+  place,
   label,
   hint,
   submitLabel,
   maxLength,
   field,
   autoFocus,
+  isOpen,
+  focusAfter,
   onSubmit,
 }: RecallEntryFormProps) {
   const id = useId();
-  const [text, setText] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
+  const { draft, change, clear } = useRecallDraft(place);
+  const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const text = draft.text.trim();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (isSaving || !text.trim()) return;
-    setIsSaving(true);
-    setError(null);
+    if (draft.isSaving || !isOpen || !text) return;
+    // The database counts characters like this, too. A limit on the field itself would
+    // cut off a longer text without a word.
+    const { length } = [...text];
+    if (length > maxLength) {
+      change({ error: `Höchstens ${maxLength} Zeichen, das hier sind ${length}.` });
+      return;
+    }
+    change({ isSaving: true, error: undefined });
     try {
-      await onSubmit(text.trim());
-      setText('');
-      // Ready for the next one, an answer say.
-      inputRef.current?.focus();
+      await onSubmit(text);
+      // Not when somebody types elsewhere by now.
+      if (formRef.current?.contains(document.activeElement)) {
+        (focusAfter ?? inputRef).current?.focus();
+      }
+      clear();
     } catch (failure) {
-      setError(recallErrorText(failure, 'Dieser Text lässt sich so nicht speichern.'));
-    } finally {
-      setIsSaving(false);
+      const error = recallErrorText(failure, 'Dieser Text lässt sich so nicht speichern.');
+      change({ isSaving: false, error });
+      if (!formRef.current) {
+        const start = text.length > 40 ? `${text.slice(0, 40)}…` : text;
+        toast.error(`„${start}“: ${error} Der Text steht noch in seinem Feld.`);
+      }
     }
   };
 
   const shared = {
     id,
-    value: text,
-    maxLength,
+    value: draft.text,
     autoFocus,
     // Not disabled: that would close the keyboard of a phone.
-    readOnly: isSaving,
+    readOnly: draft.isSaving || !isOpen,
     'aria-describedby': hint ? `${id}-hint` : undefined,
-    'aria-invalid': error ? true : undefined,
+    'aria-invalid': draft.error ? true : undefined,
   };
 
   return (
-    <form onSubmit={submit} className="space-y-2">
+    <form ref={formRef} onSubmit={submit} className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
       {field === 'text' ? (
         // Below 16 px an iPhone zooms into the page.
@@ -70,7 +90,7 @@ export function RecallEntryForm({
           {...shared}
           rows={3}
           className="text-base md:text-sm"
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => change({ text: event.target.value })}
         />
       ) : (
         <Input
@@ -83,7 +103,7 @@ export function RecallEntryForm({
             pattern: '[1-9][0-9]{0,2}',
             title: 'Eine Zahl von 1 bis 999',
           })}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => change({ text: event.target.value })}
         />
       )}
       {hint && (
@@ -91,13 +111,19 @@ export function RecallEntryForm({
           {hint}
         </p>
       )}
-      {error && (
+      {draft.error && (
         <p role="alert" className="text-sm text-danger-strong">
-          {error}
+          {draft.error}
         </p>
       )}
-      <Button type="submit" size="sm" disabled={isSaving || !text.trim()}>
-        {isSaving ? 'Wird gespeichert …' : submitLabel}
+      {!isOpen && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Der Raum ist geschlossen. Dein Text bleibt hier stehen, solange dieser Tab offen ist.
+        </p>
+      )}
+      {/* Not disabled while it saves, or the focus would be lost. */}
+      <Button type="submit" size="sm" disabled={!isOpen || !text}>
+        {draft.isSaving ? 'Wird gespeichert …' : submitLabel}
       </Button>
     </form>
   );

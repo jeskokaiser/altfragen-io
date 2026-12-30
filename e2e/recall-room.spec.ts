@@ -106,9 +106,11 @@ test('write down a question: the keyword first, then the rest', async ({ page })
     await expect(answer).toHaveValue('');
     await expect(answer).toBeFocused();
   }
-  expect(
-    tables.recall_entries.filter((row) => row.kind === 'answer' && !/^[ab]\d/.test(String(row.id))),
-  ).toMatchObject([{ body: 'ST-Hebung' }, { body: 'Delta-Welle' }]);
+  const card = entry(tables, 'Herzinfarkt, EKG')?.card_id;
+  const answers = tables.recall_entries.filter(
+    (row) => row.card_id === card && row.kind === 'answer',
+  );
+  expect(answers.map((row) => row.body)).toEqual(['ST-Hebung', 'Delta-Welle']);
 
   await page.getByRole('link', { name: 'Nächste Frage eintragen' }).click();
   await expect(page.getByLabel('Neue Frage: Worum ging es?')).toBeFocused();
@@ -152,8 +154,13 @@ test('the same text again confirms it, and only an own text can be deleted', asy
   await answer.press('Enter');
   const own = item(page, 'Kontinuierlich');
   await expect(own).toContainText('Von dir eingetragen, noch nicht bestätigt');
+  await own.getByRole('button', { name: 'Halte ich für richtig' }).click();
+  await expect(own).toContainText('1 von 4 halten das für richtig');
+  await expect(page.getByText('Gelöscht.')).toHaveCount(0);
   await own.getByRole('button', { name: 'Löschen' }).click();
   await expect(own).toHaveCount(0);
+  await expect(page.getByText('Gelöscht.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Antworten' })).toBeFocused();
 });
 
 test('what others write appears', async ({ page }) => {
@@ -197,7 +204,7 @@ test('nothing typed is lost when the connection is, and sent again it is there o
   const answer = page.getByLabel('Antwort ergänzen');
   await answer.fill('Kontinuierlich');
   await answer.press('Enter');
-  await expect(page.getByRole('alert')).toContainText('nicht gespeichert', { timeout: 20_000 });
+  await expect(page.getByRole('alert')).toContainText('nicht geklappt', { timeout: 20_000 });
   expect(calls).toBe(3);
   await expect(answer).toHaveValue('Kontinuierlich');
 
@@ -205,6 +212,208 @@ test('nothing typed is lost when the connection is, and sent again it is there o
   await answer.press('Enter');
   await expect(item(page, 'Kontinuierlich')).toHaveCount(1);
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+/** Holds back every call of this function until `release`. */
+const holdBack = async (page: Page, name: string) => {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.pathname === `/rest/v1/rpc/${name}`,
+    async (route) => {
+      await released;
+      return route.fallback();
+    },
+  );
+  return release;
+};
+
+test('somebody else is faster: what one is typing stays and becomes a second version', async ({
+  page,
+}) => {
+  const tables = seed();
+  tables.recall_entries.push(text('t3', 'c3', 'topic', 'Lungenembolie'));
+  tables.recall_cards.push({ id: 'c3', room_id: 'r1' });
+  await openRoom(page, tables, '/recall/r1/c3');
+  const question = page.getByLabel('Wie lautete die Frage?');
+  await question.fill('Was tut man bei Verdacht?');
+
+  tables.recall_entries.push(text('q3', 'c3', 'question', 'Was macht man zuerst?'));
+  await comeBackToTab(page);
+  await expect(item(page, 'Was macht man zuerst?')).toBeVisible();
+  await expect(question).toHaveValue('Was tut man bei Verdacht?');
+
+  await page.getByRole('button', { name: 'Fragetext eintragen' }).click();
+  await expect(item(page, 'Was tut man bei Verdacht?')).toBeVisible();
+  await expect(question).toHaveCount(0);
+  // The field is gone, so the focus goes to the heading above and not to nowhere.
+  await expect(page.getByRole('heading', { name: 'Fragetext' })).toBeFocused();
+});
+
+test('the only keyword is taken back while somebody else is typing', async ({ page }) => {
+  const tables = seed();
+  tables.recall_entries.push(text('t3', 'c3', 'topic', 'Lungenembolie'));
+  tables.recall_cards.push({ id: 'c3', room_id: 'r1' });
+  await openRoom(page, tables, '/recall/r1/c3');
+  const question = page.getByLabel('Wie lautete die Frage?');
+  await question.fill('Was tut man bei Verdacht?');
+
+  tables.recall_entries.find((row) => row.id === 't3')!.body = null;
+  await comeBackToTab(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ohne Stichwort' })).toBeVisible();
+  await expect(question).toHaveValue('Was tut man bei Verdacht?');
+  await question.fill('');
+  await expect(page.getByText('Hier steht nichts mehr')).toBeVisible();
+});
+
+test('the room closes while somebody is typing, and opens again', async ({ page }) => {
+  await page.clock.install();
+  const tables = seed();
+  await openRoom(page, tables, '/recall/r1/c1');
+  const answer = page.getByLabel('Antwort ergänzen');
+  await answer.fill('Kontinuierlich');
+  await page.clock.fastForward('20:00');
+
+  const move = async (minutes: number) => {
+    const now = await page.evaluate<number>('Date.now()');
+    tables.recall_rooms[0].opens_at = new Date(now + minutes * 60_000).toISOString();
+    await comeBackToTab(page);
+  };
+  await move(30);
+  await expect(page.getByText('Der Raum ist geschlossen. Dein Text bleibt')).toBeVisible();
+  await expect(answer).toHaveValue('Kontinuierlich');
+  await expect(page.getByRole('button', { name: 'Antwort eintragen' })).toBeDisabled();
+
+  // Opened a minute ago, long after the page was: it notices at once.
+  await move(-1);
+  await answer.press('Enter');
+  await expect(item(page, 'Kontinuierlich')).toBeVisible();
+
+  // And without being told when the time has simply come.
+  await move(10);
+  await expect(answer).toHaveCount(0);
+  await page.clock.fastForward('10:01');
+  await expect(answer).toBeVisible();
+});
+
+test('whoever moves on while a question is being stored stays there', async ({ page }) => {
+  const tables = seed();
+  await openRoom(page, tables);
+  const release = await holdBack(page, 'add_recall_card');
+  await page.getByLabel('Neue Frage: Worum ging es?').fill('Herzinfarkt');
+  await page.getByRole('button', { name: 'Frage anlegen' }).click();
+  await expect(page.getByRole('button', { name: 'Wird gespeichert …' })).toBeVisible();
+  await page.getByRole('link', { name: /Aortenstenose/ }).click();
+  const answer = page.getByLabel('Antwort ergänzen');
+  await answer.fill('Kontinuierlich');
+
+  release();
+  await expect.poll(() => entry(tables, 'Herzinfarkt')).toBeTruthy();
+  // As long as going there would have taken.
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL('/recall/r1/c1');
+  await expect(answer).toHaveValue('Kontinuierlich');
+});
+
+test('what fails after moving on is reported, and the text is still in its field', async ({
+  page,
+}) => {
+  await openRoom(page, seed(), '/recall/r1/c1');
+  await page.route(
+    (url) => url.pathname === '/rest/v1/rpc/add_recall_entry',
+    (route) => (route.request().method() === 'OPTIONS' ? route.fallback() : route.abort()),
+  );
+  const answer = page.getByLabel('Antwort ergänzen');
+  await answer.fill('Kontinuierlich');
+  await answer.press('Enter');
+  await page.getByRole('link', { name: 'Alle Fragen' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'E3, WS 2026/27' })).toBeFocused();
+
+  await expect(page.getByText('„Kontinuierlich“: Das hat nicht geklappt.')).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.getByRole('link', { name: /Aortenstenose/ }).click();
+  await expect(answer).toHaveValue('Kontinuierlich');
+});
+
+test('a vote that is tried again does not undo the next one', async ({ page }) => {
+  const tables = seed();
+  await openRoom(page, tables, '/recall/r1/c1');
+  let calls = 0;
+  await page.route(
+    (url) => url.pathname === '/rest/v1/rpc/vote_recall_entry',
+    (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fallback();
+      calls += 1;
+      return calls === 1 ? route.abort() : route.fallback();
+    },
+  );
+  const vote = (body: string) =>
+    item(page, body).getByRole('button', { name: 'Halte ich für richtig' });
+  await vote('Systolikum').click();
+  await vote('Diastolikum').click();
+  await expect(vote('Diastolikum')).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+  await expect(vote('Systolikum')).toHaveAttribute('aria-pressed', 'false');
+  expect(calls).toBe(3);
+  expect(entry(tables, 'Systolikum')).toMatchObject({ votes: 2 });
+});
+
+test('a new question sent again stays one card, another keyword is another card', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const tables = seed();
+  await openRoom(page, tables);
+  const sent: { p_id: string; p_topic: string }[] = [];
+  let isOffline = true;
+  await page.route(
+    (url) => url.pathname === '/rest/v1/rpc/add_recall_card',
+    (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fallback();
+      sent.push(route.request().postDataJSON());
+      return isOffline ? route.abort() : route.fallback();
+    },
+  );
+  const topic = page.getByLabel('Neue Frage: Worum ging es?');
+  const failed = page.getByRole('alert').filter({ hasText: 'nicht geklappt' });
+  await topic.fill('Herzinfarkt');
+  for (const tries of [3, 6]) {
+    await topic.press('Enter');
+    await expect.poll(() => sent.length, { timeout: 15_000 }).toBe(tries);
+    await expect(failed).toBeVisible();
+  }
+  isOffline = false;
+  await topic.fill('Niereninsuffizienz');
+  await topic.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: 'Niereninsuffizienz' })).toBeVisible();
+
+  const [first] = sent;
+  expect(sent.slice(0, 6)).toEqual(Array(6).fill(first));
+  expect(sent[6].p_id).not.toBe(first.p_id);
+});
+
+test('saving does not take the focus away from another field', async ({ page }) => {
+  await openRoom(page, seed(), '/recall/r1/c1');
+  const release = await holdBack(page, 'add_recall_entry');
+  const answer = page.getByLabel('Antwort ergänzen');
+  await answer.fill('Kontinuierlich');
+  await answer.press('Enter');
+  await page.getByRole('button', { name: 'Andere Fassung eintragen' }).click();
+  const question = page.getByLabel('Wie lautete die Frage?');
+  await question.pressSequentially('Was ');
+  release();
+  await expect(item(page, 'Kontinuierlich')).toBeVisible();
+  await page.keyboard.type('hört man?');
+  await expect(question).toHaveValue('Was hört man?');
+});
+
+test('a text that is too long is not cut off', async ({ page }) => {
+  await openRoom(page);
+  const topic = page.getByLabel('Neue Frage: Worum ging es?');
+  await topic.fill('ä'.repeat(201));
+  await topic.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('Höchstens 200 Zeichen, das hier sind 201.');
+  await expect(topic).toHaveValue('ä'.repeat(201));
 });
 
 test('before the last group has finished nobody writes', async ({ page }) => {
@@ -220,7 +429,7 @@ test('before the last group has finished nobody writes', async ({ page }) => {
   await expect(page.getByLabel('Antwort ergänzen')).toHaveCount(0);
 });
 
-test('a link to no room, or to one of another university, says so', async ({ page }) => {
+test('a link to no room says so', async ({ page }) => {
   await openRoom(page, seed(), '/recall/r2');
   await expect(page.getByText('Diesen Raum gibt es nicht')).toBeVisible();
 });
