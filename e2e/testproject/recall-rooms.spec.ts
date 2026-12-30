@@ -17,7 +17,7 @@ import {
 //
 // Nobody may delete a room, so all runs share the same few, and every test adds
 // cards of its own. Remove them with the SQL in supabase/README.md: nobody may write
-// more than 2,000 texts in a room, and Anna would get there after some fifteen runs.
+// more than 2,000 texts in a room, and Anna would get there after a dozen runs.
 const ROOM = '00000000-0000-4000-e000-000000000001';
 const CLOSED = '00000000-0000-4000-e000-000000000002';
 const HOUR = 3_600_000;
@@ -193,6 +193,9 @@ test('what is the same text, and what is not', async () => {
     ['ÖDEM', 'O\u0308dem'],
     ['Typ 1, Typ 2', 'Typ 1 Typ 2'],
     ['Grad I-II', 'Grad I – II'],
+    ['T1a-T1c', 'T1a – T1c'],
+    ['HbA1c-Wert', 'HbA1c Wert'],
+    ['CD45RO-T-Zelle', 'CD45RO T-Zelle'],
     ['5’-Ende', "5'-Ende"],
     ['Aortenstenose', 'Aorten\u00adstenose', 'Aorten\u200bstenose'],
   ];
@@ -207,6 +210,9 @@ test('what is the same text, and what is not', async () => {
     // Two short ones run together make a third.
     ['Stadium I-II', 'Stadium I, II', 'Stadium I II', 'Stadium III'],
     ['Segment II-IV', 'Segment II, IV', 'Segment III, V'],
+    // A range is not a list.
+    ['T1a-T1c', 'T1a, T1c'],
+    ['Grad 2a-c', 'Grad 2a, c'],
     ['Blutgruppe A, B', 'Blutgruppe AB'],
     ['Vitamin B, 12 mg', 'Vitamin B12 mg'],
     ["5'-Ende", '5"-Ende'],
@@ -423,6 +429,28 @@ test('only an admin creates a room, one per exam', async () => {
     await refused('23514', save(room(randomUUID(), 'falsch', wrong)));
   }
   await refused('23502', save(room(randomUUID(), 'falsch', { p_opens_at: null })));
+});
+
+test('no text keeps characters that turn the direction of writing', async () => {
+  const card = randomUUID();
+  // Shown as "Mitralstenose, Aorta", stored as something else.
+  await ok(addCard('anna', { p_id: card, p_topic: 'Mitralstenose, \u202eatroA\u202c' }));
+  const marks = '\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069';
+  const entry = await ok(add('anna', card, 'answer', `${marks} Aorta${marks} und Vene ${marks}`));
+  expect(await ok(add('ben', card, 'answer', 'Aorta und Vene'))).toBe(entry);
+  expect(await read('ben', card)).toEqual([
+    ['topic', 'Mitralstenose, atroA', 1, 0],
+    ['answer', 'Aorta und Vene', 2, 0],
+  ]);
+  await refused('22023', add('anna', card, 'answer', marks));
+});
+
+test('who may not write is turned away before the text is compared', async () => {
+  // A text that says nothing: only the comparison finds that out.
+  const card = await newCard('anna');
+  await refused('22023', add('anna', card, 'answer', '?!'));
+  await refused('42501', add('cleo', card, 'answer', '?!'));
+  await refused('42501', add('anna', randomUUID(), 'answer', '?!'));
 });
 
 test('texts without sense are refused', async () => {

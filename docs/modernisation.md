@@ -659,9 +659,18 @@ card: what the question was about, its wording, an answer, or its number.
   texts stand side by side.
 - The same text again is a confirmation. `private.recall_text_key` decides what the same
   text is: capitals, spaces and the marks around words do not matter, signs that can
-  carry a meaning do (`> 5`, `1,5`, `Na+`, `I-II`). When in doubt it says different: a text
-  shown twice does less harm than one that is lost. Whoever changes it rebuilds the index
-  on it in the same migration, and checks the length of a text before calling it.
+  carry a meaning do (`> 5`, `1,5`, `Na+`, `I-II`, `T1a-T1c`). When in doubt it says
+  different: a text shown twice does less harm than one that is lost. So "CD45RA-B-Zelle"
+  and "CD45RA B-Zelle" are two texts.
+- Not every range is told from a list. `T1-T3`, `T1a-T1c`, `T1a-c`, `A-C` and `I-II` are;
+  "April-Juni", "Tis-T1c" and "Typ 1a-Typ 1c" still are the same as with a comma.
+- Comparing takes about 1 ms, for a text made for it 150. So the right to write and the
+  length are checked before, and ANALYZE keeps no statistics on the index column
+  (`set statistics 0`). Whoever changes the function rebuilds the index on it in the same
+  migration (`reindex`). Once there are rooms, that migration first locks the table
+  (`access exclusive`) and puts texts together that have become the same, or it fails.
+- A text keeps no characters that turn the direction of writing: with them it could look
+  like another one than is stored.
 - Rooms, cards and entries say nothing about who wrote them, so that a live view can
   publish them. Persons are only in confirmations and votes, where everybody reads no
   rows but their own. Never publish those two.
@@ -683,8 +692,9 @@ card: what the question was about, its wording, an answer, or its number.
   `recall_cards` and `recall_entries`), putting two cards together, hiding what does not belong there, and
   taking confirmed cards over into `questions`. Each needs at most new columns. The privacy
   policy has to name what a room stores before the first one opens.
-- Checked by hand only: the limit of 2,000 texts, and deleting an account that has
-  written in a room.
+- Checked by hand only: the limit of 2,000 texts, deleting an account that has written in
+  a room, and the statistics setting of the index, which `schema-fingerprint.sql` does not
+  show either.
 
 **Writing down an exam together: the page.** `/recall/:roomId` lists the questions of a
 room, those with gaps first, and `/recall/:roomId/:cardId` shows one of them. A new
