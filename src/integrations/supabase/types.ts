@@ -73,6 +73,10 @@ export type Database = {
         Args: { p_count?: number; p_from?: number; p_session_id: string }
         Returns: Json
       }
+      merge_recall_cards: {
+        Args: { p_card_id: string; p_into_card_id: string }
+        Returns: string
+      }
       pick_session_questions: {
         Args: {
           p_count?: number
@@ -121,6 +125,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      split_recall_card: { Args: { p_card_id: string }; Returns: undefined }
       vote_recall_entry: {
         Args: { p_entry_id: string; p_vote: boolean }
         Returns: undefined
@@ -1308,20 +1313,30 @@ export type Database = {
         Row: {
           created_at: string
           id: string
+          merged_into: string | null
           room_id: string
         }
         ComputedFields: never
         Insert: {
           created_at?: string
           id: string
+          merged_into?: string | null
           room_id: string
         }
         Update: {
           created_at?: string
           id?: string
+          merged_into?: string | null
           room_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "recall_cards_merged_into_fkey"
+            columns: ["merged_into", "room_id"]
+            isOneToOne: false
+            referencedRelation: "recall_cards"
+            referencedColumns: ["id", "room_id"]
+          },
           {
             foreignKeyName: "recall_cards_room_id_fkey"
             columns: ["room_id"]
@@ -1383,6 +1398,9 @@ export type Database = {
           id: string
           kind: string
           room_id: string
+          same_as: string | null
+          shown_on: string
+          text_key: string | null
           updated_at: string
           votes: number
         }
@@ -1395,6 +1413,9 @@ export type Database = {
           id?: string
           kind: string
           room_id: string
+          same_as?: string | null
+          shown_on: string
+          text_key?: string | null
           updated_at?: string
           votes?: number
         }
@@ -1406,6 +1427,9 @@ export type Database = {
           id?: string
           kind?: string
           room_id?: string
+          same_as?: string | null
+          shown_on?: string
+          text_key?: string | null
           updated_at?: string
           votes?: number
         }

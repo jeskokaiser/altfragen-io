@@ -59,7 +59,8 @@ answers also reach the new answer tables, `save-answer.spec.ts` the function tha
 will save them, `load-session-questions.spec.ts` the one that loads the questions
 of a session, `create-and-end-session.spec.ts` those that create one and end it,
 `pick-session-questions.spec.ts` those that choose its questions,
-`recall-rooms.spec.ts` those for writing down an exam together, and its page. CI does not run them, because they need a password:
+`recall-rooms.spec.ts` those for writing down an exam together, and its page,
+`recall-merge.spec.ts` putting two of its cards together. CI does not run them, because they need a password:
 
 1. Set a random password for the accounts, as above. The API has to expose
    the schema `api` as well, which the test project does since 2026-12-29
@@ -94,8 +95,8 @@ of a session, `create-and-end-session.spec.ts` those that create one and end it,
    delete from private.recall_pace;
    ```
 
-   The last line is for running `recall-rooms.spec.ts` again within a few minutes: it
-   ends with Dora writing as fast as she may.
+   The last line is for running `recall-rooms.spec.ts` or `recall-merge.spec.ts` again
+   within a few minutes: the first one ends with Dora writing as fast as she may.
 
 The tests refuse the live project's address, and a build that contains it does
 not start. They remove what they add, except for the questions they have shared and their rooms
