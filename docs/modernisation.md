@@ -700,7 +700,7 @@ card: what the question was about, its wording, an answer, or its number.
   the last group has finished. An admin of the university creates the room, and closes it
   again by moving that time. Taking back works in a closed room, too.
 - An account that is deleted leaves its texts and the numbers, without the person.
-- Still to come: the way into a room (below), the live view (publish `recall_rooms`,
+- Still to come: the live view (publish `recall_rooms`,
   `recall_cards` and `recall_entries`), putting two cards together, and
   taking confirmed cards over into `questions`. Each needs at most new columns. The privacy
   policy has to name what a room stores before the first one opens.
@@ -738,7 +738,12 @@ in `src/utils/recallCards.ts`.
   (`RecallRoomLink.tsx`). They belong together when the exam is linked to the question set
   of the room and its date is in the same semester (`src/utils/recallRooms.ts`): April to
   September is summer, the rest winter. The name alone would match the exams of years ago.
-- Still to come: a link that survives the login and the first visit, which both end
+- The link of a room survives the login, signing up, a new password and the first visit.
+  It travels as `next` in the address of the login page and in the links of the mails
+  (`src/lib/returnPath.ts`, tested in `e2e/recall-link.spec.ts`), so it also works when a
+  mail opens in another browser. Anybody can write into that address, so nothing is followed
+  but the form of a room's link. The introduction for new users waits until they leave the
+  room. Links to other pages still end
   elsewhere today.
 - `e2e/recall-room.spec.ts` covers the page in CI, `e2e/recall-hide.spec.ts` what an admin
   hides, `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
