@@ -104,6 +104,17 @@ begin
   cross join lateral (select format('Testklausur %s', exam_no + 1) as exam,
     (array['Anatomie', 'Physiologie', 'Biochemie', 'Pathologie', 'Pharmakologie', 'Innere Medizin'])[n % 6 + 1] as subject) as names;
 
+  -- Each university's question sets, with the subjects their questions have. The last
+  -- digits of the id are the number in the name.
+  insert into public.question_sets (id, university_id, name)
+  select distinct format('00000000-0000-4000-a100-%s', lpad(substring(exam_name from '\d+$'), 12, '0'))::uuid,
+    university_id, exam_name
+  from public.questions where visibility = 'university';
+  insert into public.question_set_subjects (question_set_id, name)
+  select distinct s.id, q.subject
+  from public.question_sets as s
+  join public.questions as q on q.university_id = s.university_id and q.exam_name = s.name;
+
   -- Rows without files behind them: enough for the access rules. No question uses the last image.
   insert into storage.objects (bucket_id, name)
   values ('exam-images', 'testbild-uni-a.png'), ('exam-images', 'testbild-anna.png'), ('exam-images', 'testbild-ohne-frage.png'),
