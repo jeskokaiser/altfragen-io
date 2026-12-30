@@ -9,7 +9,12 @@ import { Card, CardContent } from '@/components/ui/card';
 import { RecallHiddenTexts } from '@/components/recall/RecallHiddenTexts';
 import { RecallOffline } from '@/components/recall/RecallOffline';
 import { useRecallDraft } from '@/hooks/useRecallDraft';
-import { useArrival, useRecallEntries, useRecallWrite } from '@/hooks/useRecallRoom';
+import {
+  useArrival,
+  useRecallEntries,
+  useRecallWrite,
+  type RecallLive,
+} from '@/hooks/useRecallRoom';
 import { addRecallCard } from '@/services/recallRooms';
 import type { RecallRoom } from '@/types/RecallRoom';
 import { groupRecallCards, type RecallCard } from '@/utils/recallCards';
@@ -69,14 +74,16 @@ function CardRows({
 /** What is already there, first what still has gaps, and the field for a new question. */
 export function RecallCardList({
   room,
+  live,
   isOpen,
   isAdmin,
 }: {
   room: RecallRoom;
+  live: RecallLive;
   isOpen: boolean;
   isAdmin: boolean;
 }) {
-  const { data: entries, dataUpdatedAt, isError, refetch } = useRecallEntries(room.id);
+  const { entries, dataUpdatedAt, isError, refetch } = useRecallEntries(room.id, live);
   const navigate = useNavigate();
   const wantsNext = useLocation().state?.next === true;
   const add = useRecallWrite({ roomId: room.id, cardId: 'new' }, addRecallCard);

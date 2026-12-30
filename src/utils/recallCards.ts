@@ -19,6 +19,29 @@ export interface RecallCard {
 
 const byAge = (a: RecallEntry, b: RecallEntry) => Date.parse(a.createdAt) - Date.parse(b.createdAt);
 
+/**
+ * The texts as they are now, oldest first: what was read, brought up to date with what
+ * was `sent` since. A read can be the newer one of the two, when it was asked for later.
+ * `asOwn` says what this user has done with a text that no read has brought yet.
+ */
+export const currentTexts = <Entry extends RecallEntry>(
+  read: Entry[],
+  sent: ReadonlyMap<string, RecallEntry>,
+  asOwn: (entry: RecallEntry) => Entry,
+): Entry[] => {
+  const readIds = new Set(read.map(({ id }) => id));
+  return [
+    ...read.map((entry) => {
+      const now = sent.get(entry.id);
+      const isNewer = now && Date.parse(now.updatedAt) > Date.parse(entry.updatedAt);
+      return isNewer ? { ...entry, ...now } : entry;
+    }),
+    ...[...sent.values()].filter(({ id }) => !readIds.has(id)).map(asOwn),
+  ]
+    .filter(({ body }) => body !== '')
+    .sort((a, b) => byAge(a, b) || (a.id < b.id ? -1 : 1));
+};
+
 /** The texts of a kind, the one most people confirm first, then the older one. */
 export const mostConfirmed = <Entry extends RecallEntry>(
   entries: Entry[],

@@ -6,7 +6,7 @@ import { RecallSection } from '@/components/recall/RecallSection';
 import { Button } from '@/components/ui/button';
 import { RecallOffline } from '@/components/recall/RecallOffline';
 import { useHasRecallDraft } from '@/hooks/useRecallDraft';
-import { useArrival, useRecallCard } from '@/hooks/useRecallRoom';
+import { useArrival, useRecallCard, type RecallLive } from '@/hooks/useRecallRoom';
 import type { RecallKind, RecallRoom } from '@/types/RecallRoom';
 import { cardTitle } from '@/utils/recallCards';
 import { roomTitle } from '@/utils/recallRooms';
@@ -17,15 +17,17 @@ const SECTIONS: RecallKind[] = ['question', 'answer', 'topic', 'number'];
 export function RecallCardView({
   room,
   cardId,
+  live,
   isOpen,
   isAdmin,
 }: {
   room: RecallRoom;
   cardId: string;
+  live: RecallLive;
   isOpen: boolean;
   isAdmin: boolean;
 }) {
-  const { data: entries, isError, refetch } = useRecallCard(room.id, cardId);
+  const { entries, isError, refetch } = useRecallCard(room.id, cardId, live);
   const arrive = useArrival();
   const isWriting = useHasRecallDraft(`${room.id}/${cardId}/`);
   // Somebody can take the last text back while another one is typing here. Then the

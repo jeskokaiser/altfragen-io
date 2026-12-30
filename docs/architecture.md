@@ -5,13 +5,13 @@ map; details live in the documents it links to. Written 2026-10-31.
 
 ## Parts
 
-| Part                                    | Runs on                                                              | Repository                         | Deploys                                                        |
-| --------------------------------------- | -------------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------- |
-| React SPA (`src/`)                      | Netlify, `altfragen.io`                                              | this one                           | automatically from `main`                                      |
-| Edge Functions (`supabase/functions/`)  | Supabase (Deno)                                                      | this one                           | by hand: `supabase functions deploy <name>` or the MCP server  |
-| Postgres, Auth, Storage, pg_cron, Vault | Supabase project `ynzxzhpivcmkpipanltd`                              | this one, `supabase/migrations/`   | as named migrations via the MCP server (`supabase/README.md`)  |
-| Parser, OCR, subject worker, AI backend | Hetzner VPS behind Caddy, `api.altfragen.io` (proxied by Cloudflare) | `jeskokaiser/altfragen-io-backend` | by hand on the VPS: `git pull`, `docker compose up -d --build` |
-| Prometheus and Grafana                  | same VPS, `metrics.altfragen.io`                                     | backend                            | as above                                                       |
+| Part                                              | Runs on                                                              | Repository                         | Deploys                                                        |
+| ------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------- |
+| React SPA (`src/`)                                | Netlify, `altfragen.io`                                              | this one                           | automatically from `main`                                      |
+| Edge Functions (`supabase/functions/`)            | Supabase (Deno)                                                      | this one                           | by hand: `supabase functions deploy <name>` or the MCP server  |
+| Postgres, Auth, Storage, Realtime, pg_cron, Vault | Supabase project `ynzxzhpivcmkpipanltd`                              | this one, `supabase/migrations/`   | as named migrations via the MCP server (`supabase/README.md`)  |
+| Parser, OCR, subject worker, AI backend           | Hetzner VPS behind Caddy, `api.altfragen.io` (proxied by Cloudflare) | `jeskokaiser/altfragen-io-backend` | by hand on the VPS: `git pull`, `docker compose up -d --build` |
+| Prometheus and Grafana                            | same VPS, `metrics.altfragen.io`                                     | backend                            | as above                                                       |
 
 External services: Stripe (payments), OpenAI, Google Gemini, Anthropic
 Claude, Mistral and Perplexity (AI commentary), Mistral OCR, OpenAI (subject
@@ -57,7 +57,8 @@ worker, which also polls every 60 s and writes `questions.subject`.
 
 **Writing down an exam together** (in the making). An admin of a university
 creates a room for an exam (`recall_rooms`) in the admin panel, and the exam on the dashboard leads to it. Its members add cards, confirm each other's
-texts and vote for the right answer on `/recall/:roomId`, all through `api.*_recall_*`. An admin can hide a text (`recall_hidden_texts`). See "Writing down an
+texts and vote for the right answer on `/recall/:roomId`, all through `api.*_recall_*`. Supabase Realtime tells everybody in the room of every
+change to `recall_entries`, the only use of it. An admin can hide a text (`recall_hidden_texts`). See "Writing down an
 exam together" in `docs/modernisation.md`.
 
 **Error reports.** `src/lib/errorReporting.ts` sends uncaught errors, render

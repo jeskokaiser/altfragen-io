@@ -11,21 +11,21 @@ items (kind, item) as (
     from pg_class c
     join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
     left join pg_attrdef d on d.adrelid = c.oid and d.adnum = a.attnum
-    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'c')
+    where c.relnamespace in ('public'::regnamespace, to_regnamespace('private')) and c.relkind in ('r', 'p', 'c')
   union all
   select 'table', format('%s %s owner=%s rls=%s force=%s options=%s comment=%s',
       relname, relkind, relowner::regrole, relrowsecurity, relforcerowsecurity, reloptions, obj_description(oid, 'pg_class'))
-    from pg_class where relnamespace = 'public'::regnamespace and relkind not in ('i', 'I')
+    from pg_class where relnamespace in ('public'::regnamespace, to_regnamespace('private')) and relkind not in ('i', 'I')
   union all
   select 'view', relname || ' ' || pg_get_viewdef(oid)
     from pg_class where relnamespace = 'public'::regnamespace and relkind in ('v', 'm')
   union all
   select 'constraint', format('%s %s %s valid=%s', conrelid::regclass, conname, pg_get_constraintdef(oid), convalidated)
-    from pg_constraint where connamespace = 'public'::regnamespace and contype <> 'n'
+    from pg_constraint where connamespace in ('public'::regnamespace, to_regnamespace('private')) and contype <> 'n'
   union all
   select 'index', format('%s valid=%s comment=%s', pg_get_indexdef(i.indexrelid), i.indisvalid, obj_description(i.indexrelid, 'pg_class'))
     from pg_index i join pg_class c on c.oid = i.indexrelid
-    where c.relnamespace = 'public'::regnamespace
+    where c.relnamespace in ('public'::regnamespace, to_regnamespace('private'))
   union all
   select 'enum', format('%s %s', enumtypid::regtype, string_agg(enumlabel, ',' order by enumsortorder))
     from pg_enum join pg_type t on t.oid = enumtypid
@@ -49,7 +49,7 @@ items (kind, item) as (
   union all
   select 'grant', format('%s %s %s', c.relname, g.grantee::regrole, string_agg(g.privilege_type || case when g.is_grantable then '*' else '' end, ',' order by g.privilege_type))
     from pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) g
-    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'S') and g.grantee <> c.relowner
+    where c.relnamespace in ('public'::regnamespace, to_regnamespace('private')) and c.relkind in ('r', 'p', 'v', 'm', 'S') and g.grantee <> c.relowner
     group by c.relname, g.grantee
   union all
   select 'grant', format('%s.%s %s %s', a.attrelid::regclass, a.attname, g.grantee::regrole, g.privilege_type || case when g.is_grantable then '*' else '' end)
@@ -68,6 +68,11 @@ items (kind, item) as (
     from pg_default_acl, aclexplode(defaclacl) g
     where defaclnamespace in ('public'::regnamespace, 0) and defaclrole = 'postgres'::regrole and g.grantee <> defaclrole
     group by defaclnamespace, defaclobjtype, g.grantee
+  union all
+  -- What Realtime sends to the browsers.
+  select 'publication', format('%s.%s in %s insert=%s update=%s delete=%s', t.schemaname, t.tablename, p.pubname, p.pubinsert, p.pubupdate, p.pubdelete)
+    from pg_publication p join pg_publication_tables t using (pubname)
+    where p.pubname = 'supabase_realtime'
   union all
   select 'bucket', format('%s public=%s limit=%s types=%s', id, public, file_size_limit, allowed_mime_types)
     from storage.buckets

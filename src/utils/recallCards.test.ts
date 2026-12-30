@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RecallEntry, RecallKind } from '@/types/RecallRoom';
-import { cardTitle, groupRecallCards, mostConfirmed } from './recallCards';
+import { cardTitle, currentTexts, groupRecallCards, mostConfirmed } from './recallCards';
 
 const START = Date.parse('2027-02-15T12:00:00Z');
 let made = 0;
@@ -18,9 +18,52 @@ const text = (
   confirmedBy: 1,
   votes: 0,
   createdAt: new Date(START + made * 60_000).toISOString(),
+  updatedAt: new Date(START + made * 60_000).toISOString(),
   ...numbers,
 });
 const later = START + 24 * 3_600_000;
+
+describe('currentTexts', () => {
+  const read = { ...text('c', 'answer', 'Alpha'), isMine: true };
+  const change = (seconds: number, changes: Partial<RecallEntry>): RecallEntry => {
+    const { isMine: _, ...entry } = read;
+    const updatedAt = new Date(Date.parse(read.updatedAt) + seconds * 1000).toISOString();
+    return { ...entry, updatedAt, ...changes };
+  };
+  const current = (texts: (typeof read)[], ...sent: RecallEntry[]) =>
+    currentTexts(texts, new Map(sent.map((entry) => [entry.id, entry])), (entry) => ({
+      ...entry,
+      isMine: false,
+    }));
+
+  it('takes the newer state of a text, and keeps what only the read knows', () => {
+    const newer = change(1, { votes: 4 });
+    expect(current([read], newer)).toEqual([{ ...newer, isMine: true }]);
+    expect(current([read], change(-1, { votes: 4 }))).toEqual([read]);
+  });
+
+  it('leaves out what has been taken back, whoever says so', () => {
+    expect(current([read], change(1, { body: '' }))).toEqual([]);
+    // Sent when it was there, and read after it was gone.
+    expect(current([{ ...read, body: '' }], change(-1, {}))).toEqual([]);
+    // An admin shows it again.
+    expect(current([{ ...read, body: '' }], change(1, {}))).toHaveLength(1);
+  });
+
+  it('adds a text that no read has brought yet, in the order of writing', () => {
+    const [before, after] = [-60, 60].map((seconds) =>
+      change(seconds, {
+        id: `e${seconds}`,
+        createdAt: new Date(Date.parse(read.createdAt) + seconds * 1000).toISOString(),
+      }),
+    );
+    expect(current([read], after, before)).toEqual([
+      { ...before, isMine: false },
+      read,
+      { ...after, isMine: false },
+    ]);
+  });
+});
 
 describe('mostConfirmed', () => {
   it('puts the text of the most people first, and the older one of two equals', () => {
