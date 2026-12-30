@@ -55,6 +55,11 @@ worker, which also polls every 60 s and writes `questions.subject`.
    `ai_answer_comments` and `ai_commentary_summaries`.
 5. `reconcile-stuck-ai-commentary-jobs` returns jobs whose lease expired.
 
+**Writing down an exam together** (in the making, no page yet). An admin of a university
+creates a room for an exam (`recall_rooms`). Its members add cards, confirm each other's
+texts and vote for the right answer, all through `api.*_recall_*`. See "Writing down an
+exam together" in `docs/modernisation.md`.
+
 **Error reports.** `src/lib/errorReporting.ts` sends uncaught errors, render
 errors (`ErrorBoundary.tsx`) and failed queries of the SPA to GlitchTip,
 through Sentry's browser SDK, which GlitchTip speaks. `cleanEvent` keeps out
@@ -83,7 +88,8 @@ comes from an exact match of the email domain.
 **Account deletion.** The browser calls `delete-account`, which checks the
 user, cancels their Stripe subscriptions (the customer stays) and calls the
 database function `delete_user_account`. That removes the account and private
-questions in one transaction and strips the owner from shared questions. The
+questions in one transaction and strips the owner from shared questions, and from
+what was written, confirmed and voted for in a room (`recall_*`). The
 function then removes the files the database function returned from Storage.
 
 ## Who calls whom, and with what

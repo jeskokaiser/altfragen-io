@@ -57,7 +57,8 @@ the way from login to a finished session and a CSV upload, `mirror.spec.ts` that
 answers also reach the new answer tables, `save-answer.spec.ts` the function that
 will save them, `load-session-questions.spec.ts` the one that loads the questions
 of a session, `create-and-end-session.spec.ts` those that create one and end it,
-`pick-session-questions.spec.ts` those that choose its questions. CI does not run them, because they need a password:
+`pick-session-questions.spec.ts` those that choose its questions,
+`recall-rooms.spec.ts` those for writing down an exam together. CI does not run them, because they need a password:
 
 1. Set a random password for the accounts, as above. The API has to expose
    the schema `api` as well, which the test project does since 2026-12-29
@@ -81,15 +82,17 @@ of a session, `create-and-end-session.spec.ts` those that create one and end it,
    where user_id in (select id from auth.users where email like '%.test');
    ```
 
-   and, in the test project only, the questions the tests have shared. A shared
-   question stays shared, so its owner cannot delete it:
+   and, in the test project only, the questions the tests have shared, and their
+   rooms. A shared question stays shared, so its owner cannot delete it, and
+   nobody can delete a room:
 
    ```sql
    delete from public.questions where filename like 'e2e-%';
+   delete from public.recall_rooms where exam_name like 'e2e-%';
    ```
 
 The tests refuse the live project's address, and a build that contains it does
-not start. They remove what they add, except for the questions they have shared
+not start. They remove what they add, except for the questions they have shared and their rooms
 (step 3) and what no account may delete: rows in `user_preferences`, rows in
 `user_ai_comment_usage` and `user_private_ai_quota` dated 2000-01-01, and the
 image `e2e-rules.png`. A few `updated_at` times of the seed move as well.

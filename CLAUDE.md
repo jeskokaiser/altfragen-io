@@ -213,6 +213,12 @@ them; a query the screen makes per question belongs in there. Everything still r
 the old tables: do not read the new ones yet, see "Answers move to one table" in
 `docs/modernisation.md`.
 
+**Writing down an exam together** (`recall_rooms`, `recall_cards`, `recall_entries`; no
+page yet) is written to only through the functions in `api`. Everybody in the
+university reads these three, so nothing in them may say who wrote it: persons are only in
+`recall_confirmations` and `recall_votes`, which never go to Realtime or to other users.
+A text is taken back by emptying it, never by deleting the row.
+
 **AI commentary** is a batch pipeline, not a request/response call: questions
 are queued (`ai_commentary_job_queue`), dispatched to providers in batches
 (`dispatch-next-ai-commentary-batch`), and a reconciler

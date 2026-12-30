@@ -20,6 +20,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      add_recall_card: {
+        Args: { p_id: string; p_room_id: string; p_topic: string }
+        Returns: undefined
+      }
+      add_recall_entry: {
+        Args: { p_body: string; p_card_id: string; p_kind: string }
+        Returns: string
+      }
+      confirm_recall_entry: {
+        Args: { p_confirm: boolean; p_entry_id: string }
+        Returns: undefined
+      }
       create_session: {
         Args: {
           p_filter_settings: Json
@@ -72,12 +84,26 @@ export type Database = {
         }
         Returns: boolean
       }
+      save_recall_room: {
+        Args: {
+          p_exam_name: string
+          p_exam_semester: string
+          p_exam_year: string
+          p_id: string
+          p_opens_at: string
+        }
+        Returns: undefined
+      }
       save_session_state: {
         Args: {
           p_current_index: number
           p_session_id: string
           p_status?: string
         }
+        Returns: undefined
+      }
+      vote_recall_entry: {
+        Args: { p_entry_id: string; p_vote: boolean }
         Returns: undefined
       }
     }
@@ -1201,6 +1227,200 @@ export type Database = {
             columns: ["university_id"]
             isOneToOne: false
             referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recall_cards: {
+        Row: {
+          created_at: string
+          id: string
+          room_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id: string
+          room_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          room_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recall_cards_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "recall_rooms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recall_confirmations: {
+        Row: {
+          confirmed: boolean
+          created_at: string
+          entry_id: string
+          id: string
+          is_author: boolean
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          confirmed?: boolean
+          created_at?: string
+          entry_id: string
+          id?: string
+          is_author: boolean
+          user_id?: string | null
+        }
+        Update: {
+          confirmed?: boolean
+          created_at?: string
+          entry_id?: string
+          id?: string
+          is_author?: boolean
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recall_confirmations_entry_id_fkey"
+            columns: ["entry_id"]
+            isOneToOne: false
+            referencedRelation: "recall_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recall_confirmations_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recall_entries: {
+        Row: {
+          body: string | null
+          card_id: string
+          confirmed_by: number
+          created_at: string
+          id: string
+          kind: string
+          room_id: string
+          updated_at: string
+          votes: number
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string | null
+          card_id: string
+          confirmed_by?: number
+          created_at?: string
+          id?: string
+          kind: string
+          room_id: string
+          updated_at?: string
+          votes?: number
+        }
+        Update: {
+          body?: string | null
+          card_id?: string
+          confirmed_by?: number
+          created_at?: string
+          id?: string
+          kind?: string
+          room_id?: string
+          updated_at?: string
+          votes?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recall_entries_card_fkey"
+            columns: ["room_id", "card_id"]
+            isOneToOne: false
+            referencedRelation: "recall_cards"
+            referencedColumns: ["room_id", "id"]
+          },
+        ]
+      }
+      recall_rooms: {
+        Row: {
+          created_at: string
+          exam_name: string
+          exam_semester: string
+          exam_year: string
+          id: string
+          opens_at: string
+          university_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          exam_name: string
+          exam_semester: string
+          exam_year: string
+          id: string
+          opens_at: string
+          university_id: string
+        }
+        Update: {
+          created_at?: string
+          exam_name?: string
+          exam_semester?: string
+          exam_year?: string
+          id?: string
+          opens_at?: string
+          university_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recall_rooms_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recall_votes: {
+        Row: {
+          card_id: string
+          entry_id: string
+          id: string
+          user_id: string | null
+          voted_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          card_id: string
+          entry_id: string
+          id?: string
+          user_id?: string | null
+          voted_at?: string
+        }
+        Update: {
+          card_id?: string
+          entry_id?: string
+          id?: string
+          user_id?: string | null
+          voted_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recall_votes_entry_fkey"
+            columns: ["card_id", "entry_id"]
+            isOneToOne: false
+            referencedRelation: "recall_entries"
+            referencedColumns: ["card_id", "id"]
+          },
+          {
+            foreignKeyName: "recall_votes_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
