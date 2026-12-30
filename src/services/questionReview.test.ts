@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Question } from '@/types/Question';
 
-const updateQuestion = vi.hoisted(() => vi.fn());
-vi.mock('./DatabaseService', () => ({ updateQuestion }));
+const { updateQuestion, fetchSubjectsAndImages } = vi.hoisted(() => ({
+  updateQuestion: vi.fn(),
+  fetchSubjectsAndImages: vi.fn(),
+}));
+vi.mock('./DatabaseService', () => ({ updateQuestion, fetchSubjectsAndImages }));
 
 import { planImageSteps, saveReviewedQuestions } from './questionReview';
 
@@ -29,7 +32,19 @@ const question = (id: string, changes: Partial<Question> = {}): Question => ({
 beforeEach(() => {
   updateQuestion.mockReset();
   updateQuestion.mockResolvedValue(undefined);
+  // Nothing has changed since it was last read.
+  fetchSubjectsAndImages.mockReset();
+  fetchSubjectsAndImages.mockResolvedValue(new Map());
 });
+
+/** Random numbers that are the same in every run. */
+const seededRandom = () => {
+  let seed = 1;
+  return (below: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % below;
+  };
+};
 
 describe('planImageSteps', () => {
   /**
@@ -104,17 +119,15 @@ describe('planImageSteps', () => {
 
     expect(trade([question('s', shared), question('p')])[0].id).toBe('p');
     expect(trade([question('s', shared)], shared)[0].id).toBe('s');
+    const elsewhere = { visibility: 'university', university_id: 'u2' } as const;
+    expect(trade([question('s', shared)], elsewhere)).toEqual([]);
     // Rather no step than one that loses an image.
     expect(trade([question('s', shared)])).toEqual([]);
     expect(trade([])).toEqual([]);
   });
 
   it('gets every arrangement right that moving and removing images brings about', () => {
-    let seed = 1;
-    const random = (below: number) => {
-      seed = (seed * 48271) % 2147483647;
-      return seed % below;
-    };
+    const random = seededRandom();
     for (let round = 0; round < 3000; round++) {
       // Now and then two questions have the same image.
       const before = Array.from({ length: 2 + random(6) }, (_, i) =>
@@ -136,34 +149,62 @@ describe('planImageSteps', () => {
 });
 
 describe('saveReviewedQuestions', () => {
-  it('finishes in the next attempt, whichever step of a trade has failed', async () => {
-    const before = [
-      question('1', { image_key: 'x' }),
-      question('2', { image_key: 'y' }),
-      question('3'),
-    ];
-    const reviewed = [
-      question('1', { image_key: 'y' }),
-      question('2', { image_key: 'x' }),
-      question('3'),
-    ];
-    for (let failing = 1; failing <= 4; failing++) {
-      let database = before;
-      let call = 0;
+  it('loses no image on a bad connection, however often it takes', async () => {
+    const random = seededRandom();
+    for (let round = 0; round < 500; round++) {
+      let database = Array.from({ length: 3 + random(4) }, (_, i) =>
+        question(`${i}`, { image_key: i > 0 && random(3) ? `image-${i}` : null }),
+      );
+      let known = database;
+      let reviewed = database;
+      const move = () => {
+        const [from, to] = [random(reviewed.length), random(reviewed.length)];
+        const image_key = reviewed[from].image_key;
+        if (!image_key || reviewed[to].image_key) return;
+        reviewed = reviewed.map((q, i) =>
+          i === from ? { ...q, image_key: null } : i === to ? { ...q, image_key } : q,
+        );
+      };
+      const images = database.flatMap((q) => q.image_key ?? []);
+      let isBad = true;
+      fetchSubjectsAndImages.mockImplementation(
+        async () => new Map(database.map((q) => [q.id, q])),
+      );
       updateQuestion.mockImplementation(async (id, { image_key }) => {
-        if (++call === failing) throw new Error('offline');
-        const isReadable = database.some((q) => q.image_key === image_key);
-        if (image_key && !isReadable) throw new Error('refused');
+        const luck = isBad ? random(4) : 3;
+        if (luck === 0) throw new Error('not sent');
+        if (image_key && !database.some((q) => q.image_key === image_key)) {
+          throw new Error('refused');
+        }
         database = database.map((q) => (q.id === id ? { ...q, image_key } : q));
+        if (luck === 1) throw new Error('stored, but the answer was lost');
       });
 
-      const first = await saveReviewedQuestions(before, reviewed);
-      expect(first.failed, `step ${failing}`).toBeGreaterThan(0);
-      const stored = before.map((q) => ({ ...q, ...first.saved.get(q.id) }));
-      expect(stored).toEqual(database);
-      expect(await saveReviewedQuestions(stored, reviewed)).toMatchObject({ failed: 0 });
+      for (let attempt = 0; attempt < 5; attempt++) {
+        for (let i = random(6); i > 0; i--) move();
+        const { saved } = await saveReviewedQuestions(known, reviewed);
+        known = known.map((q) => ({ ...q, ...saved.get(q.id) }));
+        expect(database.map((q) => q.image_key)).toEqual(expect.arrayContaining(images));
+      }
+      isBad = false;
+      // Moved once more, so that there is something to save.
+      while (images.length > 0 && reviewed.every((q, i) => q.image_key === known[i].image_key)) {
+        move();
+      }
+
+      expect(await saveReviewedQuestions(known, reviewed)).toMatchObject({ failed: 0 });
       expect(database).toEqual(reviewed);
     }
+  });
+
+  it('moves no image without knowing where the images are', async () => {
+    fetchSubjectsAndImages.mockRejectedValue(new Error('offline'));
+    const before = [question('1', { image_key: 'x' }), question('2')];
+
+    expect(
+      await saveReviewedQuestions(before, [question('1'), question('2', { image_key: 'x' })]),
+    ).toMatchObject({ failed: 2, error: new Error('offline') });
+    expect(updateQuestion).not.toHaveBeenCalled();
   });
 
   it('stores the changed fields of the changed questions, and nothing else', async () => {

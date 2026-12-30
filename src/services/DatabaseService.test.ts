@@ -5,7 +5,11 @@ vi.mock('@/integrations/supabase/client', async () => ({
   supabase: (await import('@/test/supabaseDouble')).supabaseDouble,
 }));
 
-import { fetchQuestionsByFilename, fetchQuestionSubjects, updateQuestion } from './DatabaseService';
+import {
+  fetchQuestionsByFilename,
+  fetchSubjectsAndImages,
+  updateQuestion,
+} from './DatabaseService';
 
 beforeEach(resetSupabaseDouble);
 
@@ -159,23 +163,23 @@ describe('fetchQuestionsByFilename', () => {
   });
 });
 
-describe('fetchQuestionSubjects', () => {
-  it('reads the subjects by id, at most 100 at a time', async () => {
+describe('fetchSubjectsAndImages', () => {
+  it('reads them by id, at most 100 at a time', async () => {
     const ids = Array.from({ length: 150 }, (_, i) => `q${i}`);
     queueResponse('questions', {
       data: [
-        { id: 'q0', subject: 'Anatomie' },
-        { id: 'q1', subject: '' },
+        { id: 'q0', subject: 'Anatomie', image_key: 'x.png' },
+        { id: 'q1', subject: '', image_key: null },
       ],
     });
-    queueResponse('questions', { data: [{ id: 'q149', subject: 'Physiologie' }] });
+    queueResponse('questions', { data: [{ id: 'q149', subject: 'Physiologie', image_key: null }] });
 
-    const subjects = await fetchQuestionSubjects(ids);
+    const stored = await fetchSubjectsAndImages(ids);
 
-    expect([...subjects]).toEqual([
-      ['q0', 'Anatomie'],
-      ['q1', ''],
-      ['q149', 'Physiologie'],
+    expect([...stored]).toEqual([
+      ['q0', { subject: 'Anatomie', image_key: 'x.png' }],
+      ['q1', { subject: '', image_key: null }],
+      ['q149', { subject: 'Physiologie', image_key: null }],
     ]);
     expect(queriesFor('questions').map(({ ops }) => ops.find((op) => op.method === 'in'))).toEqual([
       { method: 'in', args: ['id', ids.slice(0, 100)] },
@@ -186,6 +190,6 @@ describe('fetchQuestionSubjects', () => {
   it('fails when a part cannot be read', async () => {
     queueResponse('questions', { error: new Error('offline') });
 
-    await expect(fetchQuestionSubjects(['q0'])).rejects.toThrow('offline');
+    await expect(fetchSubjectsAndImages(['q0'])).rejects.toThrow('offline');
   });
 });

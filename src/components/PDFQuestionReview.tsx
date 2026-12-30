@@ -46,7 +46,7 @@ import ImageAssignment from './questions/ImageAssignment';
 import { supabase } from '@/integrations/supabase/client';
 import { showToast } from '@/utils/toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchQuestionSubjects } from '@/services/DatabaseService';
+import { fetchSubjectsAndImages } from '@/services/DatabaseService';
 import { saveReviewedQuestions } from '@/services/questionReview';
 
 interface PDFQuestionReviewProps {
@@ -194,8 +194,9 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
       console.error('Error updating questions:', error);
       const total = questions.length + removed.length;
       showToast.error(`${total - failed} Fragen aktualisiert, ${failed} Fehler`, {
-        description:
-          'Einige Änderungen konnten nicht gespeichert werden. Bitte versuche es noch einmal.',
+        description: error
+          ? 'Einige Änderungen konnten nicht gespeichert werden. Bitte versuche es noch einmal.'
+          : 'Zum Tauschen der Bilder fehlt eine Frage ohne Bild, die genauso geteilt ist.',
       });
       return;
     }
@@ -237,8 +238,11 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
   /** Shows the subjects the AI has stored. One typed in here stays, saving stores it. */
   const loadAssignedSubjects = async () => {
     const before = new Map(storedQuestions.current.map((q) => [q.id, q.subject]));
-    const assigned = await fetchQuestionSubjects([...before.keys()]);
-    const withAssigned = (q: Question) => ({ ...q, subject: assigned.get(q.id) ?? q.subject });
+    const assigned = await fetchSubjectsAndImages([...before.keys()]);
+    const withAssigned = (q: Question) => ({
+      ...q,
+      subject: assigned.get(q.id)?.subject ?? q.subject,
+    });
     storedQuestions.current = storedQuestions.current.map(withAssigned);
     setQuestions((current) =>
       current.map((q) => (q.subject === before.get(q.id) ? withAssigned(q) : q)),

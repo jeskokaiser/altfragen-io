@@ -1,5 +1,5 @@
 import { Question } from '@/types/Question';
-import { updateQuestion } from './DatabaseService';
+import { fetchSubjectsAndImages, updateQuestion } from './DatabaseService';
 
 /**
  * What the review after an upload lets people change, next to the image. Not the
@@ -34,6 +34,12 @@ type ImageKey = string | null;
 const imagesById = (questions: Question[]) =>
   new Map<string, ImageKey>(questions.map((q) => [q.id, q.image_key ?? null]));
 
+/** Who can see a question, to compare it with another one of the same person. */
+const audience = (question: Question) =>
+  question.visibility === 'private'
+    ? 'private'
+    : `${question.visibility} ${question.university_id ?? ''}`;
+
 /**
  * The steps that bring the images from where they are to where they should be. Both
  * lists hold the same questions.
@@ -46,7 +52,7 @@ const imagesById = (questions: Question[]) =>
 export const planImageSteps = (before: Question[], after: Question[]) => {
   const now = imagesById(before);
   const wanted = imagesById(after);
-  const visibility = new Map(before.map((q) => [q.id, q.visibility]));
+  const audiences = new Map(before.map((q) => [q.id, audience(q)]));
   const steps: { id: string; image_key: ImageKey }[] = [];
   const store = (id: string, image_key: ImageKey) => {
     steps.push({ id, image_key });
@@ -68,14 +74,14 @@ export const planImageSteps = (before: Question[], after: Question[]) => {
     if (!next) {
       // Two questions trade images, and each waits for the other. One without an image
       // keeps the first image meanwhile, but none that shows it to more people.
-      next = open[0];
-      const from = next[0];
       const free = [...now.keys()].filter((id) => !now.get(id));
-      const spare =
-        free.find((id) => visibility.get(id) === 'private') ??
-        free.find((id) => visibility.get(id) === visibility.get(from));
-      if (!spare) break;
-      store(spare, now.get(from) ?? null);
+      const spareFor = (from: string) =>
+        free.find((id) => audiences.get(id) === 'private') ??
+        free.find((id) => audiences.get(id) === audiences.get(from));
+      next = open.find(([id]) => spareFor(id));
+      const spare = next && spareFor(next[0]);
+      if (!next || !spare) break;
+      store(spare, now.get(next[0]) ?? null);
     }
     store(...next);
   }
@@ -91,7 +97,8 @@ const PARALLEL_UPDATES = 20;
  * subject the AI has assigned. Both lists hold the same questions.
  *
  * Returns the changes that were stored, by question id, how many questions could not be
- * stored completely, and the first error.
+ * stored completely, and the first error. No error if two images could not trade places
+ * for want of a question that keeps one meanwhile.
  */
 export const saveReviewedQuestions = async (before: Question[], reviewed: Question[]) => {
   const beforeById = new Map(before.map((q) => [q.id, q]));
@@ -107,29 +114,34 @@ export const saveReviewedQuestions = async (before: Question[], reviewed: Questi
       return false;
     }
   };
-  const leftToStore = (question: Question) => {
-    const stored = { ...question, ...beforeById.get(question.id), ...saved.get(question.id) };
-    const fields = changedFields(stored, question);
-    return {
-      fields,
-      isDone:
-        Object.keys(fields).length === 0 &&
-        (stored.image_key ?? null) === (question.image_key ?? null),
-    };
-  };
+  const stored = (q: Question): Question => ({
+    ...q,
+    ...beforeById.get(q.id),
+    ...saved.get(q.id),
+  });
+  const openFields = (q: Question) => changedFields(stored(q), q);
+  const hasOpenFields = (q: Question) => Object.keys(openFields(q)).length > 0;
+  const hasOpenImage = (q: Question) => (stored(q).image_key ?? null) !== (q.image_key ?? null);
 
-  const edited = reviewed
-    .map((q) => ({ id: q.id, fields: leftToStore(q).fields }))
-    .filter(({ fields }) => Object.keys(fields).length > 0);
+  const edited = reviewed.filter(hasOpenFields);
   for (let i = 0; i < edited.length; i += PARALLEL_UPDATES) {
-    await Promise.all(
-      edited.slice(i, i + PARALLEL_UPDATES).map(({ id, fields }) => store(id, fields)),
-    );
+    await Promise.all(edited.slice(i, i + PARALLEL_UPDATES).map((q) => store(q.id, openFields(q))));
   }
-  for (const { id, image_key } of planImageSteps(before, reviewed)) {
-    // The steps build on each other.
-    if (!(await store(id, { image_key }))) break;
+  if (reviewed.some(hasOpenImage)) {
+    try {
+      // Where the images really are. In an earlier attempt a step may have been stored
+      // and only its answer lost, and planned without it the steps could lose an image.
+      const now = await fetchSubjectsAndImages(before.map((q) => q.id));
+      now.forEach(({ image_key }, id) => saved.set(id, { ...saved.get(id), image_key }));
+      for (const { id, image_key } of planImageSteps(before.map(stored), reviewed)) {
+        // The steps build on each other.
+        if (!(await store(id, { image_key }))) break;
+      }
+    } catch (reason) {
+      error ??= reason;
+    }
   }
 
-  return { saved, failed: reviewed.filter((q) => !leftToStore(q).isDone).length, error };
+  const failed = reviewed.filter((q) => hasOpenFields(q) || hasOpenImage(q)).length;
+  return { saved, failed, error };
 };
