@@ -336,6 +336,30 @@ test('the review stores moved and removed images', async ({ page }) => {
   ]);
 });
 
+test('an image is not lost with a question taken out of the review', async ({ page }) => {
+  const tables = seed();
+  await openReview(page, tables, [
+    { id: 'q1', question: 'Eins?', image_key: 'bild-1.png' },
+    { id: 'q2', question: 'Zwei?', image_key: null },
+  ]);
+
+  await page.getByRole('tab', { name: 'Bilder zuordnen' }).click();
+  await page.getByRole('button', { name: 'Bild hierhin' }).click();
+  await page.getByRole('tab', { name: 'Fragen überprüfen' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByLabel('Frage', { exact: true })).toHaveValue('Zwei?');
+  await page.getByRole('button', { name: 'Frage entfernen' }).click();
+  await page.getByRole('button', { name: 'Alle speichern' }).click();
+  await page.clock.runFor(1_000);
+
+  // The question stays in the database, and the image with it.
+  await expect(page.getByText('2 Fragen erfolgreich aktualisiert')).toBeVisible();
+  expect(tables.questions.slice(0, 2)).toMatchObject([
+    { id: 'q1', image_key: null },
+    { id: 'q2', image_key: 'bild-1.png' },
+  ]);
+});
+
 test('the review shows the subjects the AI has assigned, and saving keeps them', async ({
   page,
 }) => {

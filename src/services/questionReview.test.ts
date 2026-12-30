@@ -32,7 +32,10 @@ beforeEach(() => {
 });
 
 describe('planImageSteps', () => {
-  /** Carries out the steps as the database does: only an image that some question has. */
+  /**
+   * Carries out the steps as the database does: a question takes only an image that some
+   * question has. And no image may be gone in between, should the next step fail.
+   */
   const run = (before: Question[], after: Question[]) => {
     const images = new Map(before.map((q) => [q.id, q.image_key ?? null]));
     const steps = planImageSteps(before, after);
@@ -41,6 +44,9 @@ describe('planImageSteps', () => {
         expect([...images.values()], `${id} takes ${image_key}`).toContain(image_key);
       }
       images.set(id, image_key);
+      for (const { image_key: kept } of after) {
+        if (kept) expect([...images.values()], `after ${id}`).toContain(kept);
+      }
     }
     return { steps, images: Object.fromEntries(images) };
   };
@@ -85,34 +91,34 @@ describe('planImageSteps', () => {
     expect(run(before, after).images).toEqual({ 1: 'y', 2: 'x', 3: null });
   });
 
-  it('trades them as well when that question was taken out of the review', () => {
-    const before = [
-      question('1', { image_key: 'x' }),
-      question('2', { image_key: 'y' }),
-      question('3'),
-    ];
-    const after = [question('1', { image_key: 'y' }), question('2', { image_key: 'x' })];
+  it('keeps an image meanwhile only where no more people see it', () => {
+    const shared = { visibility: 'university', university_id: 'u1' } as const;
+    const trade = (spare: Question[], changes: Partial<Question> = {}) => {
+      const x = question('1', { ...changes, image_key: 'x' });
+      const y = question('2', { ...changes, image_key: 'y' });
+      return planImageSteps(
+        [...spare, x, y],
+        [...spare, { ...x, image_key: 'y' }, { ...y, image_key: 'x' }],
+      );
+    };
 
-    expect(run(before, after).images).toEqual({ 1: 'y', 2: 'x', 3: null });
+    expect(trade([question('s', shared), question('p')])[0].id).toBe('p');
+    expect(trade([question('s', shared)], shared)[0].id).toBe('s');
+    // Rather no step than one that loses an image.
+    expect(trade([question('s', shared)])).toEqual([]);
+    expect(trade([])).toEqual([]);
   });
 
-  it('comes to an end without a question to spare', () => {
-    const before = [question('1', { image_key: 'x' }), question('2', { image_key: 'y' })];
-    const after = [question('1', { image_key: 'y' }), question('2', { image_key: 'x' })];
-
-    // The database refuses the second step, and the review says so.
-    expect(planImageSteps(before, after)).toHaveLength(2);
-  });
-
-  it('gets every arrangement right that the review can bring about', () => {
+  it('gets every arrangement right that moving and removing images brings about', () => {
     let seed = 1;
     const random = (below: number) => {
       seed = (seed * 48271) % 2147483647;
       return seed % below;
     };
     for (let round = 0; round < 3000; round++) {
+      // Now and then two questions have the same image.
       const before = Array.from({ length: 2 + random(6) }, (_, i) =>
-        question(`${i}`, { image_key: random(3) ? `image-${i}` : null }),
+        question(`${i}`, { image_key: random(3) ? `image-${random(8) ? i : 0}` : null }),
       );
       const images = before.map((q) => q.image_key ?? null);
       for (let move = random(12); move > 0; move--) {
@@ -130,6 +136,36 @@ describe('planImageSteps', () => {
 });
 
 describe('saveReviewedQuestions', () => {
+  it('finishes in the next attempt, whichever step of a trade has failed', async () => {
+    const before = [
+      question('1', { image_key: 'x' }),
+      question('2', { image_key: 'y' }),
+      question('3'),
+    ];
+    const reviewed = [
+      question('1', { image_key: 'y' }),
+      question('2', { image_key: 'x' }),
+      question('3'),
+    ];
+    for (let failing = 1; failing <= 4; failing++) {
+      let database = before;
+      let call = 0;
+      updateQuestion.mockImplementation(async (id, { image_key }) => {
+        if (++call === failing) throw new Error('offline');
+        const isReadable = database.some((q) => q.image_key === image_key);
+        if (image_key && !isReadable) throw new Error('refused');
+        database = database.map((q) => (q.id === id ? { ...q, image_key } : q));
+      });
+
+      const first = await saveReviewedQuestions(before, reviewed);
+      expect(first.failed, `step ${failing}`).toBeGreaterThan(0);
+      const stored = before.map((q) => ({ ...q, ...first.saved.get(q.id) }));
+      expect(stored).toEqual(database);
+      expect(await saveReviewedQuestions(stored, reviewed)).toMatchObject({ failed: 0 });
+      expect(database).toEqual(reviewed);
+    }
+  });
+
   it('stores the changed fields of the changed questions, and nothing else', async () => {
     const before = [question('1'), question('2'), question('3')];
     const reviewed = [
@@ -144,7 +180,11 @@ describe('saveReviewedQuestions', () => {
       ['2', { question: 'Neu', correctAnswer: 'C' }],
       ['3', { semester: 'SS', year: '2027' }],
     ]);
-    expect(result).toEqual({ stored: reviewed, failed: 0, error: undefined });
+    expect(result).toEqual({
+      saved: new Map(updateQuestion.mock.calls as [string, Partial<Question>][]),
+      failed: 0,
+      error: undefined,
+    });
   });
 
   it('never stores who a question is shared with', async () => {
@@ -170,6 +210,15 @@ describe('saveReviewedQuestions', () => {
       ['1', { image_key: null }],
       ['3', { image_key: null }],
     ]);
+  });
+
+  it('returns all that was stored of a question, its image next to its fields', async () => {
+    const before = [question('1', { image_key: 'x' }), question('2')];
+    const reviewed = [question('1'), question('2', { image_key: 'x', comment: 'Neu' })];
+
+    const { saved } = await saveReviewedQuestions(before, reviewed);
+
+    expect(before.map((q) => ({ ...q, ...saved.get(q.id) }))).toEqual(reviewed);
   });
 
   it('sends at most 20 requests at the same time', async () => {
@@ -199,10 +248,15 @@ describe('saveReviewedQuestions', () => {
 
     const first = await saveReviewedQuestions(before, reviewed);
 
-    expect(first).toEqual({ stored: [reviewed[0], before[1]], failed: 1, error: reason });
+    expect(first).toEqual({
+      saved: new Map([['1', { comment: 'Eins' }]]),
+      failed: 1,
+      error: reason,
+    });
 
     updateQuestion.mockClear();
-    expect(await saveReviewedQuestions(first.stored, reviewed)).toMatchObject({ failed: 0 });
+    const stored = before.map((q) => ({ ...q, ...first.saved.get(q.id) }));
+    expect(await saveReviewedQuestions(stored, reviewed)).toMatchObject({ failed: 0 });
     expect(updateQuestion.mock.calls).toEqual([['2', { comment: 'Zwei' }]]);
   });
 
@@ -212,9 +266,45 @@ describe('saveReviewedQuestions', () => {
     updateQuestion.mockRejectedValue(new Error('refused'));
 
     expect(await saveReviewedQuestions(before, reviewed)).toMatchObject({
-      stored: before,
+      saved: new Map(),
       failed: 2,
     });
     expect(updateQuestion).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when two images cannot trade places, and leaves both', async () => {
+    const [x, y] = [question('1', { image_key: 'x' }), question('2', { image_key: 'y' })];
+
+    expect(
+      await saveReviewedQuestions(
+        [x, y],
+        [
+          { ...x, image_key: 'y' },
+          { ...y, image_key: 'x' },
+        ],
+      ),
+    ).toMatchObject({ failed: 2 });
+    expect(updateQuestion).not.toHaveBeenCalled();
+  });
+
+  it('counts a question that still keeps the image of another one', async () => {
+    const [x, y, spare] = [
+      question('1', { image_key: 'x' }),
+      question('2', { image_key: 'y' }),
+      question('3'),
+    ];
+    const reviewed = [{ ...x, image_key: 'y' }, { ...y, image_key: 'x' }, spare];
+    // All but the last step, which empties the third question again.
+    updateQuestion.mockImplementation(async (id, { image_key }) => {
+      if (id === '3' && image_key === null) throw new Error('offline');
+    });
+
+    const first = await saveReviewedQuestions([x, y, spare], reviewed);
+    expect(first).toMatchObject({ failed: 1 });
+
+    updateQuestion.mockReset();
+    const stored = [x, y, spare].map((q) => ({ ...q, ...first.saved.get(q.id) }));
+    expect(await saveReviewedQuestions(stored, reviewed)).toMatchObject({ failed: 0 });
+    expect(updateQuestion.mock.calls).toEqual([['3', { image_key: null }]]);
   });
 });

@@ -74,6 +74,8 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
   const [questions, setQuestions] = useState<Question[]>(initialQuestions);
   /** The questions as the database holds them, so that only real changes are saved. */
   const storedQuestions = useRef(initialQuestions);
+  /** The images of the questions taken out of the review, which stay in the database. */
+  const removedImages = useRef(new Map<string, Question['image_key']>());
   const [currentIndex, setCurrentIndex] = useState(0);
   const [activeTab, setActiveTab] = useState('review');
   const [selectedTargetQuestion, setSelectedTargetQuestion] = useState<number | null>(null);
@@ -132,9 +134,7 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
   }, []);
 
   const updateQuestion = (index: number, updates: Partial<Question>) => {
-    const updatedQuestions = [...questions];
-    updatedQuestions[index] = { ...updatedQuestions[index], ...updates };
-    setQuestions(updatedQuestions);
+    setQuestions((current) => current.map((q, i) => (i === index ? { ...q, ...updates } : q)));
   };
 
   const handleImageReassign = (fromQuestionIndex: number, toQuestionIndex: number) => {
@@ -179,16 +179,21 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
 
   const handleSave = async () => {
     setIsSaving(true);
-    const { stored, failed, error } = await saveReviewedQuestions(
-      storedQuestions.current,
-      questions,
-    );
-    storedQuestions.current = stored;
+    // An image may have been moved to or from a question before it was taken out.
+    const removed = storedQuestions.current
+      .filter((q) => removedImages.current.has(q.id))
+      .map((q) => ({ ...q, image_key: removedImages.current.get(q.id) }));
+    const { saved, failed, error } = await saveReviewedQuestions(storedQuestions.current, [
+      ...questions,
+      ...removed,
+    ]);
+    storedQuestions.current = storedQuestions.current.map((q) => ({ ...q, ...saved.get(q.id) }));
     setIsSaving(false);
 
     if (failed > 0) {
       console.error('Error updating questions:', error);
-      showToast.error(`${questions.length - failed} Fragen aktualisiert, ${failed} Fehler`, {
+      const total = questions.length + removed.length;
+      showToast.error(`${total - failed} Fragen aktualisiert, ${failed} Fehler`, {
         description:
           'Einige Änderungen konnten nicht gespeichert werden. Bitte versuche es noch einmal.',
       });
@@ -197,7 +202,7 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
     showToast.success(`${questions.length} Fragen erfolgreich aktualisiert`, {
       description: 'Alle Fragen wurden erfolgreich in der Datenbank aktualisiert',
     });
-    onClose(stored);
+    onClose(storedQuestions.current);
   };
 
   const handleRemoveQuestion = (index: number) => {
@@ -205,6 +210,7 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
       return; // Don't remove the last question
     }
 
+    removedImages.current.set(questions[index].id, questions[index].image_key);
     const newQuestions = [...questions];
     newQuestions.splice(index, 1);
 
