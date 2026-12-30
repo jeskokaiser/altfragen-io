@@ -155,8 +155,15 @@ test('after the connection was lost the room is read again, and goes on live', a
   const tables = seed();
   const realtime = await openRoom(page, tables);
   await expect(link(page, /Aortenstenose/)).toBeVisible();
+  // Written while the page is told nothing. Only a read after the second connection gets
+  // it: one that followed the first may still be on its way, and would show it too early.
+  await page.route(reads, (route) => {
+    if (realtime.joined() === 2 && !tables.recall_entries.some(({ id }) => id === 't2')) {
+      tables.recall_entries.push(text('t2', 'c2', 'topic', 'Lungenembolie'));
+    }
+    return route.fallback();
+  });
   await realtime.disconnect();
-  tables.recall_entries.push(text('t2', 'c2', 'topic', 'Lungenembolie'));
   // The list alone would ask after 30 seconds.
   await expect(link(page, /Lungenembolie/)).toBeVisible({ timeout: 15_000 });
   expect(realtime.joined()).toBe(2);

@@ -181,6 +181,10 @@ asks `questions` through `image_key`, so a change to the read policy of
 `questions` changes who sees images too. A client may set `image_key` only to an image it can already
 read (trigger `guard_question_image_key`): upload first, then update the question.
 
+**Uploads** will be jobs: `uploads` has one row per file, the private bucket `uploads` the
+file. Nothing uses them yet, see "Uploads become jobs" in `docs/modernisation.md`. Only the
+functions write there, and SQL cannot delete a file.
+
 **Universities** come from the user's profile (`AuthContext` exposes
 `universityId`). Shared questions and public comments are scoped to it.
 `ProfileService` and `UniversityService` own the two tables. A university is
@@ -191,6 +195,11 @@ and put people into universities they did not belong to.
 (`option_a`, `exam_year`) while the domain type is camelCase (`optionA`) --
 services do the mapping. `question_case` is an **integer** case-group number,
 not a string.
+
+**Question sets** ("Fragensatz") and subjects are free text on the question so far:
+`exam_name` and `subject`. `question_sets` and `question_set_subjects` will hold them per
+university. Nothing uses the two yet: do not read or fill them before the steps in
+`docs/modernisation.md` ("Question sets and subjects get tables").
 
 **Training sessions** (`training_sessions`, `session_question_progress`) back
 the `/training/session/*` routes via `TrainingSessionService`. A one-off run

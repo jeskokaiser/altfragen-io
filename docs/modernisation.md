@@ -648,6 +648,85 @@ What is left to respect:
   before the switch that this is wanted. The block ends with the old table. `ai_commentary_summaries` blocks in the same way, and that one stays
   until its foreign key cascades too.
 
+**Uploads become jobs: the database.** Today an upload lives in one request (OCR) or in
+the memory of the parser: whoever closes the tab never learns what was saved, a restart
+loses what was being read, and a second try saves everything twice. `uploads` has one row
+per file, and the private bucket `uploads` keeps the file until it has been read. The
+database can do it; the app and the services do not use it yet.
+
+1. The browser announces the upload with `api.create_upload`, with an id of its choice and
+   the hash of the file, and gets back the id that counts. Under that one it puts the file
+   into the bucket. The file being there is what makes it ready: the browser has nothing
+   else to say and may be closed.
+2. A reader, that is the `parser` or the `ocr` service, asks `claim_upload` for the next
+   one, says from time to time how far it is (`report_upload`), and ends with
+   `finish_upload`, which saves the questions, or with `fail_upload`.
+3. The app reads the row: how far it is, which questions came out (`question_ids`), what was
+   skipped (`skipped`), or why it failed (`error`).
+
+- Nothing is saved twice. The questions and the end of the upload are one transaction, and
+  a reader names the attempt it is. One that comes back after its time (`lease_until`) and
+  finds the upload with another reader saves nothing. An answer that got lost can be asked
+  for again.
+- The same file of the same person is the same upload, also under a new id: whoever closed
+  the tab may not know that it worked. One that waits takes over what has been typed now,
+  one that is being read stays as it is, and one that is done comes back as long as one of its
+  questions is still there. `p_again` reads it once more. Sending the same id again changes
+  nothing at all: whoever corrects the details before the file is read needs a new id. Telling single questions that are
+  already there from new ones is a check of its own, still to come.
+- A reader that dies says nothing, so the upload is handed out again once its time is up,
+  three times in all. For a passing failure a reader does the same: it just lets go.
+  `fail_upload` is for files that cannot be read however often one tries; its text is shown
+  to the user.
+- A file that has not arrived after an hour counts as lost: the tab was closed too early.
+  The next `claim_upload` closes such an upload, so the services have to be running for that.
+- One upload at a time per person and reader, and the next turn goes to whoever has had none
+  yet, then to whoever had one the longest ago: nobody stands behind a hundred files of
+  somebody else. Two calls of `claim_upload` at the same moment can still give one person two.
+- Users read their own rows and write through `api.create_upload` only. It asks for the
+  same as the insert policy on `questions` (a university and a confirmed address for sharing)
+  and for premium for `ocr`. 300 uploads a day bound what one person can put into storage.
+  The bucket takes PDF, DOCX, PNG and JPEG up to 50 MB, one file per waiting upload, and
+  nobody but the services reads, replaces or deletes it.
+- The functions of the readers are for the service role only. `reader` and `status` have no
+  constraint, because one cannot be loosened without a `DROP`.
+- Deleting an account deletes its uploads, and `delete_user_account` names their files for
+  removal, as they belong to the user. A result that comes in at the same moment is lost.
+- What the services have to do beyond calling the functions:
+  - Check premium again and count the pages of the day before spending money (OCR).
+  - Report from beside the work, not after it, or the upload is handed out a second time,
+    and name the pages every time: without them the progress is empty again.
+  - Clean the questions before they send them (no `\u0000`, numbers that fit an `integer`)
+    and put what is unusable into `skipped`. One bad question refuses the whole list, and it
+    would do so three times.
+  - Give the questions of an upload the same ids in every attempt, because the images are
+    stored under them. If `finish_upload` answers `23505`, ask once more: the first call was
+    still on its way. `PT409` means the same as `false`, somebody else has it now.
+  - Be done within two hours. After that `report_upload` says `false`.
+  - Delete the file after the end, and now and then what `list_upload_leftovers` names, also
+    when nothing is uploaded: a file can still arrive late. SQL cannot delete files.
+  - Never use `filename` as a path. It is what the user's file is called.
+- What the app has to do: set the type of a DOCX, which browsers do not always know, or the
+  bucket refuses the file; take "already exists" for a success; use a new id after a failed
+  upload; show the questions in the order of `question_ids`, as they all have the same
+  `created_at`; and say so when a file is there already, because details typed anew count
+  only as long as it waits. The privacy policy has to name what is kept (`Privacy.tsx`).
+- To do before the first use, in one small migration: a report without pages keeps the
+  progress; the questions of an upload get a `created_at` in their order; `claim_upload`
+  stays quick with thousands waiting and gives one person one upload also when called twice
+  at once.
+- Rows stay until the account is deleted, with the name of the file and how the skipped
+  questions began. A way to remove one, or a time limit, comes with the list in the app.
+- Still to come, each a step of its own: the services read uploads, next to the old routes;
+  the app sends its files this way and shows the list of uploads; the old routes and the Edge
+  Functions `process-pdf` and `check-pdf-status` go. The contract in `docs/cross-repo-plan.md`
+  needs an entry for it before the first of them.
+- Tested in `e2e/testproject/uploads.spec.ts`, with the real storage: what users may do. By
+  hand, on a local database: the functions of the readers under every role; what a user gets
+  for the same file while it is read, when it is done and with `p_again`; that the bucket
+  refuses a file once a reader has taken the upload; the limit per day; eight readers at once,
+  the same call twice at the same moment, and an account deleted meanwhile.
+
 **Writing down an exam together: the database.** After an exam, everybody who sat it
 writes down together what they remember. This is the first step of a new feature: six
 tables and the functions that write to them. Without a room nobody sees anything. A room (`recall_rooms`) is for one exam of a university, a card
@@ -837,6 +916,36 @@ for it yet.
 - Tested in `e2e/testproject/recall-merge.spec.ts`. By hand, on a local database: the pace,
   many people at once, and random walks of 32,000 steps, each state compared with a second
   model of the rules.
+
+**Question sets and subjects get tables: the structure.** A question set is free text in
+`questions.exam_name`, a subject free text in `questions.subject`, and an exam names its
+sets with commas between them (`upcoming_exams.exam_name`). So one set ended up under
+several names, and the list of subjects is typed in anew for every job. `question_sets`
+has one row per set of a university, `question_set_subjects` one per subject of a set.
+Both are empty, and nothing reads or writes them yet: the text columns stay what counts.
+
+- Only for questions shared with a university. Private ones keep their free names, and
+  public ones belong to no university.
+- Semester and year belong into the columns of the question, not into the name of a set.
+- A name is there once per university, a subject once per set, whatever the capitals. The
+  same subject in two sets is two rows.
+- Those who may read the questions shared with a university read its sets: its members with
+  a confirmed address. Nobody writes through the API, and the service role has no rights
+  yet. The step that needs one grants it.
+- The tables refuse only what can never be right, because loosening a constraint later
+  takes a `DROP`. What else a name must not have belongs into the function that will save
+  it: a comma above all, as long as exams list their sets with commas, and line breaks.
+- Still to come, each a step of its own: filling the lists, linking the questions, choosing
+  instead of typing in the upload, the subject worker reading the list, exams linked by id.
+- For linking the questions: every member of a university may change its shared questions,
+  so a new column on `questions` is open to the API at once. Composite foreign keys
+  (university and set, set and subject) keep a link from pointing to another university or
+  to a subject of another set, but check nothing while one of the two columns is null: a
+  private or public question needs a check of its own that it has no set. The parser, OCR,
+  the subject worker and the uploads keep writing text, so text and link can drift apart
+  unless a trigger keeps them together.
+- Names of sets come from questions shared with the university only. Those of private
+  questions are for nobody else to see.
 
 **The API row cap is handled where it bites.** The API returns at most 20,000
 rows per response and cuts the rest off without an error. That had been
@@ -1107,7 +1216,7 @@ so a re-upload of the same file shows old and new rows. Saving the review stores
 only what was changed in it (`src/services/questionReview.ts`), so it no longer
 writes over the older rows, over their `visibility`, or over the subjects an AI job
 has assigned meanwhile. A shared re-upload does not share earlier private rows, which
-the review does not say.
+the review does not say. Uploads as jobs solve it: each knows its own questions.
 
 **Search pages are wrong.** The same range is applied to each of three scope
 queries and the results concatenated (`QuestionSearchService.ts:190-219`): a
@@ -1127,7 +1236,8 @@ entitlement survives a sign-out until the next read lands
 
 - Deleting an exam deletes its sessions and the exam in separate requests.
 - Exams link to several exam names joined with `', '`, so a name containing a
-  comma splits.
+  comma splits. Linking them by id solves it, see "Question sets and subjects get
+  tables".
 - Two quick preference changes overwrite each other
   (`UserPreferencesContext.tsx:50-62`).
 - Saving a private note duplicates older notes into it

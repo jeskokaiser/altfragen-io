@@ -10,6 +10,7 @@ import {
   questionId,
   questionNumber,
   range,
+  SET_A,
   SPECIAL,
   UNI_A,
   UNI_B,
@@ -53,12 +54,15 @@ const TABLES = {
   disposable_email_blocklist: 'hidden',
   job_progress: 'hidden',
   subject_jobs: 'hidden',
-  // Users read, the server writes. Who reads which row: access.spec.ts.
+  // Users read, the server writes (nobody yet in `question_sets` and
+  // `question_set_subjects`). Who reads which row: access.spec.ts.
   ai_answer_comments: 'read-only',
   ai_commentary_settings: 'read-only',
   ai_commentary_summaries: 'read-only',
   answer_attempts: 'read-only',
   question_difficulty_ratings: 'read-only',
+  question_set_subjects: 'read-only',
+  question_sets: 'read-only',
   subscribers: 'read-only',
   universities: 'read-only',
   // Everybody reads and writes what is theirs, see OWN.
@@ -70,7 +74,8 @@ const TABLES = {
   user_preferences: 'own',
   user_private_ai_quota: 'own',
   user_progress: 'own',
-  // Rules of their own, each with a test below, in access.spec.ts or recall-rooms.spec.ts.
+  // Rules of their own, each with a test below, in access.spec.ts, recall-rooms.spec.ts or
+  // uploads.spec.ts.
   campaigns: 'own test',
   profiles: 'own test',
   question_comments: 'own test',
@@ -83,6 +88,7 @@ const TABLES = {
   recall_votes: 'own test',
   university_moderators: 'own test',
   upcoming_exam_questions: 'own test',
+  uploads: 'own test',
 } satisfies Record<
   keyof Public['Tables'] | keyof Public['Views'],
   'closed' | 'closed view' | 'hidden' | 'read-only' | 'own' | 'own test'
@@ -202,6 +208,8 @@ const LIKELY: Record<Of<'hidden' | 'read-only'>, (me: string, question: string) 
     is_correct: true,
   }),
   question_difficulty_ratings: (me, id) => ({ user_id: me, question_id: id, difficulty: 1 }),
+  question_set_subjects: () => ({ question_set_id: SET_A, name: MARK }),
+  question_sets: () => ({ university_id: UNI_A, name: MARK }),
   subscribers: (me) => ({ user_id: me, email: MARK, subscribed: true }),
   universities: () => ({ name: MARK, email_domain: 'e2e.test' }),
 };
@@ -573,6 +581,12 @@ const FUNCTIONS: {
     },
   ],
   update_question_answer_stats: ['server', {}],
+  // The services that read uploads.
+  claim_upload: ['server', { p_reader: MARK }],
+  report_upload: ['server', { p_id: NOBODY, p_attempt: 1 }],
+  finish_upload: ['server', { p_id: NOBODY, p_attempt: 1, p_questions: [] }],
+  fail_upload: ['server', { p_id: NOBODY, p_attempt: 1, p_error: MARK }],
+  list_upload_leftovers: ['server', {}],
   exam_recon_assign_tasks: ['server', { p_workspace_id: NOBODY }],
   exam_recon_create_split_canonical: ['server', { p_from: NOBODY }],
   exam_recon_is_member: ['server', { p_workspace_id: NOBODY }],

@@ -11,6 +11,7 @@ import {
   UNI_A,
   UNI_B,
   type Client,
+  type Login,
 } from './project';
 
 // The access rules, asked directly: what a curious user could do with their own
@@ -141,6 +142,31 @@ for (const name of NAMES) {
     }
   });
 }
+
+test('question sets and their subjects are for the members of their university', async () => {
+  const sets = async (login: Login) => {
+    const db = await as(login);
+    const query = db.from('question_sets').select('name, subjects:question_set_subjects(name)');
+    return (await read(query.order('name'))).map(
+      ({ name, subjects }) => `${name}: ${subjects.length}`,
+    );
+  };
+  const uniA = [1, 2, 3, 4, 5].map((n) => `Testklausur ${n}: 6`);
+  for (const login of ['anna', 'ben', 'dora'] as const) expect(await sets(login)).toEqual(uniA);
+  expect(await sets('cleo')).toEqual(['Testklausur 6: 6']);
+
+  // Neither the sets nor, asked past them, the subjects. Emil's address is unconfirmed,
+  // Finn has no university.
+  for (const login of ['emil', 'finn'] as const) {
+    expect(await sets(login), login).toEqual([]);
+    const subjects = (await as(login)).from('question_set_subjects').select('name');
+    expect(await read(subjects), login).toEqual([]);
+  }
+  const cleos = (await as('cleo')).from('question_set_subjects').select('name');
+  expect(await read(cleos)).toHaveLength(6);
+  await expectRefused(anonymous.from('question_sets').select('id'));
+  await expectRefused(anonymous.from('question_set_subjects').select('id'));
+});
 
 test('comments: private ones stay private, public ones within the university', async () => {
   // Without what other specs add at the same time.
