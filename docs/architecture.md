@@ -55,9 +55,9 @@ worker, which also polls every 60 s and writes `questions.subject`.
    `ai_answer_comments` and `ai_commentary_summaries`.
 5. `reconcile-stuck-ai-commentary-jobs` returns jobs whose lease expired.
 
-**Writing down an exam together** (in the making, no page yet). An admin of a university
+**Writing down an exam together** (in the making, nothing links to it yet). An admin of a university
 creates a room for an exam (`recall_rooms`). Its members add cards, confirm each other's
-texts and vote for the right answer, all through `api.*_recall_*`. See "Writing down an
+texts and vote for the right answer on `/recall/:roomId`, all through `api.*_recall_*`. See "Writing down an
 exam together" in `docs/modernisation.md`.
 
 **Error reports.** `src/lib/errorReporting.ts` sends uncaught errors, render

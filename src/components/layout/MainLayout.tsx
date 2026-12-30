@@ -24,6 +24,7 @@ import TrainingSessionOneOffPage from '@/pages/TrainingSessionOneOff';
 import ExamAnalyticsPage from '@/pages/ExamAnalytics';
 import TrainingSessionAnalyticsPage from '@/pages/TrainingSessionAnalytics';
 import QuestionSearchPage from '@/pages/QuestionSearch';
+import RecallRoomPage from '@/pages/RecallRoom';
 import NotFoundPage from '@/pages/NotFound';
 import PublicHeader from '@/components/layout/PublicHeader';
 import { PageErrorBoundary } from '@/components/layout/ErrorBoundary';
@@ -97,6 +98,7 @@ const MainLayout: React.FC = () => {
             <Route path="/ai-commentary" element={<AICommentaryAdminPage />} />
             <Route path="/tutorial" element={<TutorialPage />} />
             <Route path="/search" element={<QuestionSearchPage />} />
+            <Route path="/recall/:roomId/:cardId?" element={<RecallRoomPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </PageErrorBoundary>

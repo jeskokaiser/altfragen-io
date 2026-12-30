@@ -258,7 +258,7 @@ and `broadcast_logs` tables.
   `src/test/supabaseDouble.ts`. Browser tests in `e2e/` cover login, creating a session, a training
   session up to its analytics page, answers and the place in a session sent again
   after a lost connection,
-  continuing a session, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
+  continuing a session, writing down an exam together, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
   which has no RLS, fakes Edge Functions and Stripe, and never reaches live
   data. The access rules have specs in `e2e/testproject/`, which run by hand
   against the test project, not in CI; a new table or function in `public` needs a

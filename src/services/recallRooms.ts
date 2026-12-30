@@ -1,0 +1,156 @@
+import { supabase } from '@/integrations/supabase/client';
+import { fetchAllRows } from '@/services/fetchAllRows';
+import type { OwnRecallEntry, RecallEntry, RecallKind, RecallRoom } from '@/types/RecallRoom';
+
+/**
+ * Writing down an exam together. Reading asks the tables, whose rules show a member
+ * the rooms of the own university and who did what only of the member itself. Writing
+ * goes through functions, and each may be called again: the same call twice counts once.
+ * The rules are in docs/modernisation.md, "Writing down an exam together".
+ */
+
+/** As for answers: a phone between two networks can leave a request open for minutes. */
+const TIMEOUT_MS = 15_000;
+const timeout = () => AbortSignal.timeout(TIMEOUT_MS);
+
+/** What Postgres says to a mistyped link. */
+const NOT_A_UUID = '22P02';
+
+const ENTRY = 'id, card_id, kind, body, confirmed_by, votes, created_at';
+
+interface EntryRow {
+  id: string;
+  card_id: string;
+  kind: string;
+  body: string | null;
+  confirmed_by: number;
+  votes: number;
+  created_at: string;
+}
+
+const toEntry = (row: EntryRow): RecallEntry => ({
+  id: row.id,
+  cardId: row.card_id,
+  kind: row.kind as RecallKind,
+  body: row.body ?? '',
+  confirmedBy: row.confirmed_by,
+  votes: row.votes,
+  createdAt: row.created_at,
+});
+
+/** The room, or null if there is none the user may see. */
+export const loadRecallRoom = async (roomId: string): Promise<RecallRoom | null> => {
+  const { data, error } = await supabase
+    .from('recall_rooms')
+    .select('id, exam_name, exam_semester, exam_year, opens_at')
+    .eq('id', roomId)
+    .abortSignal(timeout())
+    .maybeSingle();
+  if (error?.code === NOT_A_UUID) return null;
+  if (error) throw error;
+
+  return (
+    data && {
+      id: data.id,
+      examName: data.exam_name,
+      examSemester: data.exam_semester,
+      examYear: data.exam_year,
+      opensAt: data.opens_at,
+    }
+  );
+};
+
+/** Every text in the room. One that has been taken back is empty and stays out. */
+export const loadRecallEntries = async (roomId: string): Promise<RecallEntry[]> => {
+  const rows = await fetchAllRows((from, to) =>
+    supabase
+      .from('recall_entries')
+      .select(ENTRY, { count: 'exact' })
+      .eq('room_id', roomId)
+      .not('body', 'is', null)
+      .order('id')
+      .range(from, to)
+      .abortSignal(timeout()),
+  );
+  return rows.map(toEntry);
+};
+
+/** The texts of one card, oldest first, with what this user has done. */
+export const loadRecallCard = async (
+  roomId: string,
+  cardId: string,
+  userId: string,
+): Promise<OwnRecallEntry[]> => {
+  const { data, error } = await supabase
+    .from('recall_entries')
+    .select(`${ENTRY}, recall_confirmations(is_author, confirmed), recall_votes(id)`)
+    .eq('room_id', roomId)
+    .eq('card_id', cardId)
+    .not('body', 'is', null)
+    // The rules of these two show nobody else's rows anyway.
+    .eq('recall_confirmations.user_id', userId)
+    .eq('recall_votes.user_id', userId)
+    .order('created_at')
+    .order('id')
+    .abortSignal(timeout());
+  if (error?.code === NOT_A_UUID) return [];
+  if (error) throw error;
+
+  return data.map(({ recall_confirmations: [own], recall_votes: votes, ...row }) => ({
+    ...toEntry(row),
+    isAuthor: own?.is_author ?? false,
+    isConfirmed: own?.confirmed ?? false,
+    isVotedFor: votes.length > 0,
+  }));
+};
+
+/**
+ * The functions that return nothing answer with "204 No Content". Any other success
+ * comes from something in between, a login page of a Wi-Fi say.
+ */
+const expectNothing = ({ error, status }: { error: unknown; status: number }) => {
+  if (error) throw error;
+  if (status !== 204) throw new Error('recall: not the reply of the function');
+};
+
+/** A new question, to begin with only what it was about. The caller makes the id. */
+export const addRecallCard = async (card: { id: string; roomId: string; topic: string }) =>
+  expectNothing(
+    await supabase
+      .schema('api')
+      .rpc('add_recall_card', { p_id: card.id, p_room_id: card.roomId, p_topic: card.topic })
+      .abortSignal(timeout()),
+  );
+
+/** Adds a text and returns its id. If it is there already, that confirms it. */
+export const addRecallEntry = async (entry: {
+  cardId: string;
+  kind: RecallKind;
+  body: string;
+}): Promise<string> => {
+  const { data, error } = await supabase
+    .schema('api')
+    .rpc('add_recall_entry', { p_card_id: entry.cardId, p_kind: entry.kind, p_body: entry.body })
+    .abortSignal(timeout());
+  if (error) throw error;
+  if (typeof data !== 'string') throw new Error('recall: not the reply of the function');
+  return data;
+};
+
+/** Says that a text was there, or takes it back. The author's only one goes with it. */
+export const confirmRecallEntry = async (entryId: string, confirm: boolean) =>
+  expectNothing(
+    await supabase
+      .schema('api')
+      .rpc('confirm_recall_entry', { p_entry_id: entryId, p_confirm: confirm })
+      .abortSignal(timeout()),
+  );
+
+/** Takes an answer for the right one, or takes that back. One vote per card. */
+export const voteRecallEntry = async (entryId: string, vote: boolean) =>
+  expectNothing(
+    await supabase
+      .schema('api')
+      .rpc('vote_recall_entry', { p_entry_id: entryId, p_vote: vote })
+      .abortSignal(timeout()),
+  );

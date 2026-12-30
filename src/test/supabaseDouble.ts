@@ -91,6 +91,7 @@ const CHAIN_METHODS = [
   'insert',
   'upsert',
   'delete',
+  'abortSignal',
 ] as const;
 
 /** Terminal methods that resolve instead of continuing the chain. */
