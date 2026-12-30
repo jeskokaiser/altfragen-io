@@ -6,6 +6,12 @@ import {
   SortField,
 } from '@/types/QuestionSearchFilters';
 
+/**
+ * Not `neq`: that also leaves out every question without an owner, as those of a deleted
+ * account and those a university has written down together.
+ */
+const notOwnedBy = (userId: string) => `user_id.is.null,user_id.neq.${userId}`;
+
 export const searchQuestions = async (
   options: QuestionSearchOptions,
 ): Promise<QuestionSearchResult> => {
@@ -64,7 +70,7 @@ export const searchQuestions = async (
         .select(questionColumns, { count: 'exact' })
         .eq('university_id', universityId)
         .eq('visibility', 'university')
-        .neq('user_id', userId)
+        .or(notOwnedBy(userId))
     : null;
 
   // Public questions query (only if user has a university_id)
@@ -74,7 +80,7 @@ export const searchQuestions = async (
         .select(questionColumns, { count: 'exact' })
         .eq('visibility', 'public')
         .is('university_id', null) // Public questions have university_id = NULL
-        .neq('user_id', userId)
+        .or(notOwnedBy(userId))
     : null;
 
   // Apply full-text search if provided

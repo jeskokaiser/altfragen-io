@@ -9,10 +9,35 @@ import {
   countExamQuestions,
   listQuestionExamNames,
   listQuestionSubjects,
+  searchQuestions,
   suggestExamNames,
 } from './QuestionSearchService';
 
 beforeEach(resetSupabaseDouble);
+
+describe('searchQuestions', () => {
+  it('finds shared questions that have no owner, and leaves the own ones to the first query', async () => {
+    await searchQuestions({ userId: 'user-1', universityId: 'uni-1' });
+
+    const filters = queriesFor('questions').map(({ ops }) =>
+      ops.filter(({ method }) => !['select', 'order', 'range'].includes(method)),
+    );
+    const notOwn = { method: 'or', args: ['user_id.is.null,user_id.neq.user-1'] };
+    expect(filters).toEqual([
+      [{ method: 'eq', args: ['user_id', 'user-1'] }],
+      [
+        { method: 'eq', args: ['university_id', 'uni-1'] },
+        { method: 'eq', args: ['visibility', 'university'] },
+        notOwn,
+      ],
+      [
+        { method: 'eq', args: ['visibility', 'public'] },
+        { method: 'is', args: ['university_id', null] },
+        notOwn,
+      ],
+    ]);
+  });
+});
 
 describe('listQuestionSubjects', () => {
   it('asks the database function, not the questions table', async () => {
