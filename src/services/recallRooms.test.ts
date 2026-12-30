@@ -12,6 +12,8 @@ import {
   loadRecallCard,
   loadRecallEntries,
   loadRecallRoom,
+  loadRecallRooms,
+  saveRecallRoom,
   voteRecallEntry,
 } from './recallRooms';
 
@@ -75,6 +77,28 @@ describe('loadRecallRoom', () => {
   });
 });
 
+describe('loadRecallRooms', () => {
+  it('returns every room the user may see', async () => {
+    const row = { exam_semester: 'WS', exam_year: '2026', opens_at: '2027-02-15T12:00:00Z' };
+    queueResponse('recall_rooms', {
+      data: [
+        { id: 'r1', exam_name: 'E3', ...row },
+        { id: 'r2', exam_name: 'F3', ...row },
+      ],
+    });
+    const room = { examSemester: 'WS', examYear: '2026', opensAt: '2027-02-15T12:00:00Z' };
+    expect(await loadRecallRooms()).toEqual([
+      { id: 'r1', examName: 'E3', ...room },
+      { id: 'r2', examName: 'F3', ...room },
+    ]);
+  });
+
+  it('throws when the read fails', async () => {
+    queueResponse('recall_rooms', { error: { message: 'boom' } });
+    await expect(loadRecallRooms()).rejects.toEqual({ message: 'boom' });
+  });
+});
+
 describe('reading texts', () => {
   it('reads those of a room that nobody has taken back', async () => {
     queueResponse('recall_entries', { data: [row], count: 1 });
@@ -135,6 +159,26 @@ describe('writing', () => {
     ]);
     expect(argsOf('confirm_recall_entry')).toEqual([{ p_entry_id: 'e1', p_confirm: false }]);
     expect(argsOf('vote_recall_entry')).toEqual([{ p_entry_id: 'e1', p_vote: true }]);
+  });
+
+  it('creates a room with everything about it', async () => {
+    queueResponse('save_recall_room', { status: 204 });
+    await saveRecallRoom({
+      id: 'r1',
+      examName: 'E3',
+      examSemester: 'WS',
+      examYear: '2026',
+      opensAt: '2027-02-15T12:00:00Z',
+    });
+    expect(argsOf('save_recall_room')).toEqual([
+      {
+        p_id: 'r1',
+        p_exam_name: 'E3',
+        p_exam_semester: 'WS',
+        p_exam_year: '2026',
+        p_opens_at: '2027-02-15T12:00:00Z',
+      },
+    ]);
   });
 
   it('does not take the reply of something else for a success', async () => {

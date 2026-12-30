@@ -165,6 +165,18 @@ const pickSessionQuestions = (
  * e2e/testproject/recall-rooms.spec.ts.
  */
 const recallFunctions: Record<string, (tables: Tables, call: Row) => unknown> = {
+  save_recall_room: (tables, call) => {
+    const rooms = (tables.recall_rooms ??= []);
+    const known = rooms.find((row) => row.id === call.p_id);
+    const room = known ?? { id: call.p_id };
+    if (!known) rooms.push(room);
+    Object.assign(room, {
+      exam_name: call.p_exam_name,
+      exam_semester: call.p_exam_semester,
+      exam_year: call.p_exam_year,
+      opens_at: call.p_opens_at,
+    });
+  },
   add_recall_card: (tables, call) => {
     const { p_id: p_card_id, p_room_id: room_id, p_topic: p_body } = call;
     (tables.recall_cards ??= []).push({ id: p_card_id, room_id });

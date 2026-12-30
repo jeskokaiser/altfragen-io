@@ -214,7 +214,7 @@ the old tables: do not read the new ones yet, see "Answers move to one table" in
 `docs/modernisation.md`.
 
 **Writing down an exam together** (`recall_rooms`, `recall_cards`, `recall_entries`; the
-page is `/recall/:roomId`, nothing links to it yet) is written to only through the
+page is `/recall/:roomId`; an exam on the dashboard links to it, see `roomsForExam`) is written to only through the
 functions in `api`, by `src/services/recallRooms.ts`. A room changes while somebody types
 in it, so what is typed lives in `useRecallDraft`, not in a component. Everybody in the
 university reads these three, so nothing in them may say who wrote it: persons are only in

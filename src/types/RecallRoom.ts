@@ -1,10 +1,13 @@
-/** One exam that the members of a university write down together. */
-export interface RecallRoom {
-  id: string;
-  examName: string;
-  /** `WS` or `SS`, and the year it starts in: the winter term 2026/27 is WS and 2026. */
+/** `WS` or `SS`, and the year it starts in: the winter term 2026/27 is WS and 2026. */
+export interface Semester {
   examSemester: string;
   examYear: string;
+}
+
+/** One exam that the members of a university write down together. */
+export interface RecallRoom extends Semester {
+  id: string;
+  examName: string;
   /** Nobody writes before, and an admin closes the room by moving it. */
   opensAt: string;
 }

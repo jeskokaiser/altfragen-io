@@ -6,7 +6,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import SubjectReassignmentPanel from '@/components/admin/SubjectReassignmentPanel';
 import CampaignManagement from '@/components/admin/CampaignManagement';
 import QuestionEditorPanel from '@/components/admin/QuestionEditorPanel';
-import { RefreshCw, AlertCircle, Megaphone, Edit } from 'lucide-react';
+import { RecallRoomPanel } from '@/components/admin/RecallRoomPanel';
+import { RefreshCw, AlertCircle, Megaphone, Edit, NotebookPen } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 
 const AICommentaryAdmin: React.FC = () => {
@@ -45,7 +46,7 @@ const AICommentaryAdmin: React.FC = () => {
       </div>
 
       <Tabs defaultValue="subjects" className="w-full">
-        <TabsList className="grid w-full grid-cols-3">
+        <TabsList className="grid h-auto w-full grid-cols-2 md:grid-cols-4">
           <TabsTrigger value="subjects" className="flex items-center gap-2">
             <RefreshCw className="h-4 w-4" />
             Fächer
@@ -57,6 +58,10 @@ const AICommentaryAdmin: React.FC = () => {
           <TabsTrigger value="questions" className="flex items-center gap-2">
             <Edit className="h-4 w-4" />
             Fragen bearbeiten
+          </TabsTrigger>
+          <TabsTrigger value="recall" className="flex items-center gap-2">
+            <NotebookPen className="h-4 w-4" />
+            Protokolle
           </TabsTrigger>
         </TabsList>
 
@@ -70,6 +75,10 @@ const AICommentaryAdmin: React.FC = () => {
 
         <TabsContent value="questions" className="space-y-6">
           <QuestionEditorPanel />
+        </TabsContent>
+
+        <TabsContent value="recall" className="space-y-6">
+          <RecallRoomPanel />
         </TabsContent>
       </Tabs>
     </div>

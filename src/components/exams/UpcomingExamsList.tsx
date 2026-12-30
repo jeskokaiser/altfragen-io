@@ -18,8 +18,15 @@ import {
   List,
 } from 'lucide-react';
 import type { UpcomingExamWithStats } from '@/types/UpcomingExam';
-import { getExamStatsForUser, type ExamUserStats } from '@/services/UpcomingExamService';
+import {
+  getExamStatsForUser,
+  splitExamNames,
+  type ExamUserStats,
+} from '@/services/UpcomingExamService';
 import { useTrainingSessions } from '@/hooks/useTrainingSessions';
+import { useRecallRooms } from '@/hooks/useRecallRoom';
+import { RecallRoomLink } from '@/components/recall/RecallRoomLink';
+import { roomsForExam } from '@/utils/recallRooms';
 import { useNavigate } from 'react-router-dom';
 import { useSubscription } from '@/contexts/SubscriptionContext';
 import { useAICommentarySettings } from '@/hooks/useAICommentarySettings';
@@ -63,6 +70,7 @@ const UpcomingExamsList: React.FC<UpcomingExamsListProps> = ({
   const { subscribed } = useSubscription();
 
   const { sessions } = useTrainingSessions(currentUserId);
+  const { data: recallRooms = [] } = useRecallRooms(!!exams?.some((exam) => exam.exam_name));
 
   const {
     settings: { maxFreeSessions },
@@ -226,6 +234,11 @@ const UpcomingExamsList: React.FC<UpcomingExamsListProps> = ({
                 </CardTitle>
               </CardHeader>
               <CardContent className="flex-1 flex flex-col gap-3">
+                {roomsForExam(recallRooms, splitExamNames(exam.exam_name), exam.due_date).map(
+                  (room) => (
+                    <RecallRoomLink key={room.id} room={room} />
+                  ),
+                )}
                 {exam.subject && (
                   <div className="text-sm">
                     Fach: <span className="font-medium">{exam.subject}</span>
