@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+import type { RecallEntry, RecallKind } from '@/types/RecallRoom';
+import { similarCardFinder } from './similarRecallCards';
+
+const START = Date.parse('2027-02-15T12:00:00Z');
+let made = 0;
+/** One text after the other, a minute apart. Only with what the finder reads. */
+const text = (cardId: string, kind: RecallKind, body: string, confirmedBy = 1) =>
+  ({
+    id: `e${(made += 1)}`,
+    cardId,
+    kind,
+    body,
+    confirmedBy,
+    createdAt: new Date(START + made * 60_000).toISOString(),
+  }) as RecallEntry;
+
+/** A room with one card for each of these keywords, in this order. */
+const roomOf = (...topics: string[]) => topics.map((topic) => text(topic, 'topic', topic));
+const suggested = (entries: RecallEntry[], typed: string) =>
+  similarCardFinder(entries)(typed).map(({ title }) => title);
+
+describe('similarCardFinder', () => {
+  const room = roomOf(
+    'Aortenstenose, Auskultation',
+    'Mitralklappeninsuffizienz',
+    'Pankreatitis, Lipase',
+    'Pneumonie, Erreger',
+    'Hepatitis B Serologie',
+    'Hepatitis C Übertragung',
+    'Kolonkarzinom',
+    'Mammakarzinom',
+    'Ösophagusvarizen',
+    'Diabetes Typ 2, Therapie',
+    'Asthma Therapie',
+    'Morbus Crohn',
+    'EKG bei Hyperkaliämie',
+    'Masern',
+    'Abszess',
+  );
+
+  it.each([
+    ['while it is still being typed', 'Aort', ['Aortenstenose, Auskultation']],
+    ['with other words around it', 'Geräusch bei Aortenstenose', ['Aortenstenose, Auskultation']],
+    ['all of a keyword in a long sentence', 'Kind im Urlaub mit Masern angesteckt', ['Masern']],
+    ['the last part of a compound', 'Stenose', ['Aortenstenose, Auskultation']],
+    ['a compound with a part more', 'Aortenklappenstenose', ['Aortenstenose, Auskultation']],
+    ['two letters the wrong way round', 'Penumonie', ['Pneumonie, Erreger']],
+    ['a letter missing', 'pankratitis', ['Pankreatitis, Lipase']],
+    ['the Latin spelling', 'Coloncarcinom', ['Kolonkarzinom']],
+    ['an umlaut in two letters', 'Oesophagus', ['Ösophagusvarizen']],
+    ['an umlaut in two characters', 'O\u0308sophagus', ['Ösophagusvarizen']],
+    [
+      'the one that says more first',
+      'Hepatitis C',
+      ['Hepatitis C Übertragung', 'Hepatitis B Serologie'],
+    ],
+  ])('finds a question by its keyword: %s', (_, typed, expected) => {
+    expect(suggested(room, typed)).toEqual(expected);
+  });
+
+  it.each([
+    ['nothing typed', ''],
+    ['a single letter', 'A'],
+    ['another disease that ends the same', 'Mitralstenose'],
+    ['another organ', 'Prostatakarzinom'],
+    ['a word that could stand on any card', 'Therapie'],
+    ['the same while it is still being typed', 'Therap'],
+    ['another disease with the same word before it', 'Morbus Bechterew'],
+    ['a short word that is only similar', 'EEG'],
+    ['a letter that is the same', 'Vitamin B'],
+    ['a word with two letters changed', 'Magen'],
+    ['a short word whose letters are at both ends of another', 'ASS'],
+  ])('suggests nothing: %s', (_, typed) => {
+    expect(suggested(room, typed)).toEqual([]);
+  });
+
+  it('finds it by a wording as well and shows that, after those with the keyword', () => {
+    const entries = [
+      text('heart', 'topic', 'Herzgeräusch'),
+      text('heart', 'question', 'Welche Ursache hat eine Aortenstenose im Alter?'),
+      text('heart', 'question', 'Was hört man bei einer Aortenstenose?', 3),
+      ...roomOf('Aortenstenose'),
+    ];
+    expect(similarCardFinder(entries)('Aortenstenose')).toEqual([
+      { id: 'Aortenstenose', title: 'Aortenstenose' },
+      { id: 'heart', title: 'Herzgeräusch', question: 'Was hört man bei einer Aortenstenose?' },
+    ]);
+  });
+
+  it('does not say the wording twice when it is the title already', () => {
+    const [found] = similarCardFinder([text('c', 'question', 'Was ist Gicht?')])('Gicht');
+    expect(found).toEqual({ id: 'c', title: 'Was ist Gicht?' });
+  });
+
+  it('does not look at the answers, most of which are about something else', () => {
+    const entries = [...roomOf('Herzgeräusch'), text('Herzgeräusch', 'answer', 'Aortenstenose')];
+    expect(suggested(entries, 'Aortenstenose')).toEqual([]);
+  });
+
+  it('says nothing when a word stands in the wording of many', () => {
+    const entries = ['Gicht', 'Masern', 'Sepsis', 'Malaria'].flatMap((topic) => [
+      ...roomOf(topic),
+      text(topic, 'question', 'Ein Mann kommt mit Fieber. Was tun Sie?'),
+    ]);
+    expect(suggested(entries, 'Fieber')).toEqual([]);
+    expect(suggested(entries.slice(2), 'Fieber')).toEqual(['Masern', 'Sepsis', 'Malaria']);
+    expect(suggested([...entries, ...roomOf('Fieberkurve')], 'Fieber')).toEqual(['Fieberkurve']);
+  });
+
+  it('shows three at most, and a new one does not push the others down', () => {
+    const entries = roomOf('Gicht 1', 'Gicht 2', 'Gicht 3', 'Gicht 4');
+    expect(suggested(entries, 'Gicht')).toEqual(['Gicht 1', 'Gicht 2', 'Gicht 3']);
+  });
+
+  it('counts a word that many cards have less than one that few have', () => {
+    const entries = roomOf('EKG, Kammerflimmern', 'EKG, Hypokaliämie', 'EKG, AV-Block', 'Herztod');
+    expect(suggested(entries, 'EKG bei Kammerflimmern')).toEqual(['EKG, Kammerflimmern']);
+  });
+});

@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { RecallHiddenTexts } from '@/components/recall/RecallHiddenTexts';
 import { RecallOffline } from '@/components/recall/RecallOffline';
+import { SimilarRecallCards } from '@/components/recall/SimilarRecallCards';
 import { useRecallDraft } from '@/hooks/useRecallDraft';
 import { useArrival, useRecallEntries, useRecallWrite } from '@/hooks/useRecallRoom';
 import { addRecallCard } from '@/services/recallRooms';
@@ -81,7 +82,7 @@ export function RecallCardList({
   const wantsNext = useLocation().state?.next === true;
   const add = useRecallWrite({ roomId: room.id, cardId: 'new' }, addRecallCard);
   const place = `${room.id}/new/topic`;
-  const { draft, change } = useRecallDraft(place);
+  const { draft, change, clear } = useRecallDraft(place);
   const arrive = useArrival();
   const viewRef = useRef<HTMLDivElement>(null);
 
@@ -120,6 +121,15 @@ export function RecallCardList({
               isOpen={isOpen}
               onSubmit={addCard}
             />
+            {/* Not while it is being saved: it would find the very question it creates. */}
+            {entries && isOpen && !draft.isSaving && (
+              <SimilarRecallCards
+                roomId={room.id}
+                entries={entries}
+                text={draft.text}
+                onChoose={clear}
+              />
+            )}
           </CardContent>
         </Card>
       )}

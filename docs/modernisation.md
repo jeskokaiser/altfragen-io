@@ -734,6 +734,12 @@ in `src/utils/recallCards.ts`.
 - An admin creates a room in the admin panel (`RecallRoomPanel.tsx`), closes it again by
   moving its time, and copies its link. Nobody can delete one, so everything about it can
   be changed.
+- Whoever types a keyword for a new question is shown up to three that are there already and
+  could be the same ("Meinst du diese?", `SimilarRecallCards.tsx`, tested in
+  `e2e/recall-similar.spec.ts`). It is an offer and holds nobody up. The page has all texts of
+  the room, so it looks itself (`src/utils/similarRecallCards.ts`) and asks the database
+  nothing. It knows compounds, typing errors and Latin spellings, but no synonyms:
+  "Myokardinfarkt" does not find "Herzinfarkt".
 - An exam on the dashboard leads to its room from the day the room opens
   (`RecallRoomLink.tsx`). They belong together when the exam is linked to the question set
   of the room and its date is in the same semester (`src/utils/recallRooms.ts`): April to
