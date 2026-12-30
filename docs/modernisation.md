@@ -700,7 +700,7 @@ card: what the question was about, its wording, an answer, or its number.
   the last group has finished. An admin of the university creates the room, and closes it
   again by moving that time. Taking back works in a closed room, too.
 - An account that is deleted leaves its texts and the numbers, without the person.
-- Still to come: the way into a room (below), the live view (publish `recall_rooms`,
+- Still to come: the live view (publish `recall_rooms`,
   `recall_cards` and `recall_entries`), putting two cards together, and
   taking confirmed cards over into `questions`. Each needs at most new columns. The privacy
   policy has to name what a room stores before the first one opens.
