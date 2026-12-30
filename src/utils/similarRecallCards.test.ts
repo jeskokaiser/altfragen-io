@@ -37,6 +37,7 @@ describe('similarCardFinder', () => {
     'EKG bei Hyperkaliämie',
     'Masern',
     'Abszess',
+    'Fieber',
     'ALS',
     'Hyperkalzämie',
     'Polyneuropathie',
@@ -53,8 +54,8 @@ describe('similarCardFinder', () => {
     ['two letters the wrong way round', 'Penumonie', ['Pneumonie, Erreger']],
     ['a letter missing', 'pankratitis', ['Pankreatitis, Lipase']],
     ['the Latin spelling', 'Coloncarcinom', ['Kolonkarzinom']],
-    ['an abbreviation that is written like "als"', 'ALS', ['ALS']],
-    ['the same in small letters', 'als', ['ALS']],
+    ['an abbreviation that is written like "als"', 'ALS, Verlauf', ['ALS']],
+    ['the same alone and in small letters', 'als', ['ALS']],
     [
       'the very same keyword, though it could stand on any card',
       'B-Symptomatik',
@@ -81,7 +82,7 @@ describe('similarCardFinder', () => {
     ['another disease with the same word before it', 'Morbus Bechterew'],
     ['a short word that is only similar', 'EEG'],
     ['a letter that is the same', 'Vitamin B'],
-    ['a word with two letters changed', 'Magen'],
+    ['a short word with two letters changed', 'Leber'],
     ['the opposite', 'Hypokalzämie'],
     ['a long word that begins and ends the same', 'Polyurie'],
     ['another one of these', 'Thrombose'],
@@ -122,6 +123,19 @@ describe('similarCardFinder', () => {
     expect(suggested(entries, 'Fieber')).toEqual([]);
     expect(suggested(entries.slice(2), 'Fieber')).toEqual(['Masern', 'Sepsis', 'Malaria']);
     expect(suggested([...entries, ...roomOf('Fieberkurve')], 'Fieber')).toEqual(['Fieberkurve']);
+  });
+
+  it('puts the very same keyword first, also when others are older', () => {
+    const entries = roomOf('Gicht, Therapie', 'Gicht, Kristalle', 'Gicht, Harnsäure', 'Gicht');
+    expect(suggested(entries, 'gicht')[0]).toBe('Gicht');
+  });
+
+  it('takes no word in capitals for an abbreviation because of them', () => {
+    const entries = [
+      ...roomOf('Heparin'),
+      text('Heparin', 'question', 'Welche Aussage zu Heparin trifft NICHT zu?'),
+    ];
+    expect(suggested(entries, 'Gicht, was NICHT')).toEqual([]);
   });
 
   it('shows three at most, and a new one does not push the others down', () => {

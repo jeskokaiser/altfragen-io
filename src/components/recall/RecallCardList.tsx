@@ -125,7 +125,12 @@ export function RecallCardList({
                 entries &&
                 isOpen &&
                 !draft.isSaving && (
-                  <SimilarRecallCards roomId={room.id} entries={entries} text={draft.text} />
+                  <SimilarRecallCards
+                    roomId={room.id}
+                    entries={entries}
+                    text={draft.text}
+                    onOpen={(id) => change({ openedFor: { id, topic: draft.text } })}
+                  />
                 )
               }
             />

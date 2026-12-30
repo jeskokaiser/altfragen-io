@@ -58,11 +58,14 @@ const COMMON = new Set(
   `),
 );
 
-/** What a text is about. In capitals it is an abbreviation: ALS and ALT are not "als", "alt". */
+/** In capitals these are none of the ignored words "als" and "alt". */
+const ABBREVIATIONS = new Set(['ALS', 'ALT']);
+
+/** What a text is about. */
 const wordsOf = (text: string) => [
   ...new Set(
     rawWords(text)
-      .filter((word) => !IGNORED.has(fold(word)) || /^\p{Lu}{2,}$/u.test(word))
+      .filter((word) => !IGNORED.has(fold(word)) || ABBREVIATIONS.has(word))
       .map(fold),
   ),
 ];
@@ -156,9 +159,9 @@ export const similarCardFinder = (entries: RecallEntry[]) => {
     const found = cards
       .map(({ shown, keys, topics, keywords, words, since }) => {
         // Either way around: one of the two can say more than the other. The very same
-        // keyword counts whatever its words are, as in "B-Symptomatik".
+        // keyword comes first, whatever its words are: "B-Symptomatik" has only common ones.
         const byKeyword = Math.max(
-          key && keys.includes(key) ? 1 : 0,
+          key && keys.includes(key) ? 2 : 0,
           share(typed, keywords),
           ...topics.map((topic) => share(topic, typed)),
         );

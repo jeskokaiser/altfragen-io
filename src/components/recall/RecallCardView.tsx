@@ -95,7 +95,7 @@ export function RecallCardView({
               isAdmin={isAdmin}
             />
           ))}
-          {isOpen && <NextRecallQuestion roomId={room.id} />}
+          {isOpen && <NextRecallQuestion roomId={room.id} cardId={cardId} />}
         </>
       )}
     </div>

@@ -14,11 +14,13 @@ export function SimilarRecallCards({
   roomId,
   entries,
   text,
+  onOpen,
 }: {
   roomId: string;
   /** All texts of the room. */
   entries: RecallEntry[];
   text: string;
+  onOpen: (cardId: string) => void;
 }) {
   const find = useMemo(() => similarCardFinder(entries), [entries]);
   const cards = find(text);
@@ -43,7 +45,7 @@ export function SimilarRecallCards({
             <li key={id}>
               <Link
                 to={`/recall/${roomId}/${id}`}
-                state={{ insteadOf: text }}
+                onClick={() => onOpen(id)}
                 className="flex min-h-12 items-center gap-3 px-3 py-2 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 <div className="min-w-0 flex-1">

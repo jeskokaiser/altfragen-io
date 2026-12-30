@@ -76,6 +76,8 @@ test('whoever types a question that is there already is led to it', async ({ pag
     page.getByRole('heading', { level: 1, name: 'Aortenstenose, Auskultation' }),
   ).toBeFocused();
   expect(tables.recall_cards).toHaveLength(2);
+  // What is typed is kept in one place only, from where logging out removes it.
+  expect(await page.evaluate<string>('JSON.stringify(history.state)')).not.toContain('klappen');
   // The next question begins with an empty field.
   await page.getByRole('link', { name: 'Nächste Frage eintragen' }).click();
   await expect(field(page)).toBeFocused();
