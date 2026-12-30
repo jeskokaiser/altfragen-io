@@ -1,0 +1,183 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { RecallEntryForm } from '@/components/recall/RecallEntryForm';
+import { RecallEntryItem } from '@/components/recall/RecallEntryItem';
+import { Callout } from '@/components/ds/Callout';
+import { useRecallDraft } from '@/hooks/useRecallDraft';
+import { useRecallWrite } from '@/hooks/useRecallRoom';
+import { addRecallEntry } from '@/services/recallRooms';
+import type { OwnRecallEntry, RecallKind } from '@/types/RecallRoom';
+import { ANSWERS_PER_QUESTION, mostConfirmed } from '@/utils/recallCards';
+
+const COPY = {
+  question: {
+    title: 'Fragetext',
+    confirm: 'Stand so da',
+    label: 'Wie lautete die Frage?',
+    hint: 'Sinngemäß reicht.',
+    submit: 'Fragetext eintragen',
+    another: 'Andere Fassung eintragen',
+    maxLength: 2000,
+    field: 'text',
+  },
+  answer: {
+    title: 'Antworten',
+    confirm: 'Stand so da',
+    label: 'Antwort ergänzen',
+    hint: 'Ohne Buchstaben, die Reihenfolge ist egal.',
+    submit: 'Antwort eintragen',
+    another: null,
+    maxLength: 2000,
+    field: 'line',
+  },
+  topic: {
+    title: 'Stichwort',
+    confirm: 'Kam dran',
+    label: 'Worum ging es?',
+    hint: undefined,
+    submit: 'Stichwort eintragen',
+    another: 'Anderes Stichwort eintragen',
+    maxLength: 200,
+    field: 'line',
+  },
+  number: {
+    title: 'Nummer in der Klausur',
+    confirm: 'Stimmt',
+    label: 'Welche Nummer hatte die Frage?',
+    hint: 'Nur ein Hinweis: Die Reihenfolge war vielleicht nicht bei allen gleich.',
+    submit: 'Nummer eintragen',
+    another: 'Andere Nummer eintragen',
+    maxLength: 3,
+    field: 'number',
+  },
+} as const satisfies Record<RecallKind, unknown>;
+
+/** All texts of one kind on a card, and the field for one more. */
+export function RecallSection({
+  roomId,
+  cardId,
+  kind,
+  entries,
+  isOpen,
+}: {
+  roomId: string;
+  cardId: string;
+  kind: RecallKind;
+  /** All texts of the card, oldest first. */
+  entries: OwnRecallEntry[];
+  isOpen: boolean;
+}) {
+  const headingId = useId();
+  const copy = COPY[kind];
+  const [wantsAnother, setWantsAnother] = useState(false);
+  const [takenBack, setTakenBack] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const add = useRecallWrite({ roomId, cardId }, addRecallEntry);
+  const place = `${roomId}/${cardId}/${kind}`;
+  const hasDraft = useRecallDraft(place).draft.text !== '';
+
+  const texts =
+    // Answers keep their place, or one would click on another than one has read.
+    kind === 'answer'
+      ? entries.filter((entry) => entry.kind === kind)
+      : mostConfirmed(entries, kind);
+  const votesOnCard = entries.reduce((sum, entry) => sum + entry.votes, 0);
+  // A field somebody has typed in stays until the text is stored, whoever was faster,
+  // also when it is emptied to begin again.
+  if (hasDraft && !wantsAnother) setWantsAnother(true);
+  const showsForm = hasDraft || (isOpen && (!copy.another || texts.length === 0 || wantsAnother));
+
+  const submit = async (body: string) => {
+    setMessage('');
+    const known = texts.map((entry) => entry.id);
+    const id = await add.mutateAsync({ cardId, kind, body });
+    setMessage(known.includes(id) ? 'Stand schon da, du hast es bestätigt.' : 'Eingetragen.');
+  };
+
+  // Only what the database says counts: somebody else may have confirmed the text
+  // meanwhile, and then it stays.
+  useEffect(() => {
+    if (!takenBack) return;
+    const entry = entries.find(({ id }) => id === takenBack);
+    if (entry?.isConfirmed) return; // not read again yet
+    setTakenBack(null);
+    if (entry) return;
+    setMessage('Gelöscht.');
+    // The button is gone, and the focus with it.
+    if (document.activeElement === document.body) headingRef.current?.focus();
+  }, [takenBack, entries]);
+
+  // Nothing there and nothing to do: a closed room.
+  if (texts.length === 0 && !isOpen && !showsForm) return null;
+
+  return (
+    <section aria-labelledby={headingId} className="space-y-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2
+          id={headingId}
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-xl font-semibold focus-visible:ring-0 focus-visible:ring-offset-0"
+        >
+          {copy.title}
+        </h2>
+        {kind === 'answer' && texts.length <= ANSWERS_PER_QUESTION && (
+          <p className="text-sm tabular-nums text-muted-foreground">
+            {texts.length} von {ANSWERS_PER_QUESTION}
+          </p>
+        )}
+      </div>
+      {kind === 'answer' && texts.length > ANSWERS_PER_QUESTION && (
+        <Callout variant="neutral">
+          {texts.length} Antworten sind mehr als üblich. Vielleicht steht eine doppelt da, oder sie
+          gehört zu einer anderen Frage.
+        </Callout>
+      )}
+      {texts.length > 0 && (
+        <Card>
+          <ul className="divide-y">
+            {texts.map((entry) => (
+              <RecallEntryItem
+                key={entry.id}
+                roomId={roomId}
+                entry={entry}
+                confirmLabel={copy.confirm}
+                votesOnCard={votesOnCard}
+                isOpen={isOpen}
+                onTakenBack={() => setTakenBack(entry.id)}
+              />
+            ))}
+          </ul>
+        </Card>
+      )}
+      {showsForm && (
+        <RecallEntryForm
+          place={place}
+          label={copy.label}
+          hint={copy.hint}
+          submitLabel={copy.submit}
+          maxLength={copy.maxLength}
+          field={copy.field}
+          autoFocus={wantsAnother}
+          isOpen={isOpen}
+          // This form goes away then. Only answers follow one another.
+          focusAfter={copy.another ? headingRef : undefined}
+          onSubmit={submit}
+          onStored={() => setWantsAnother(false)}
+        />
+      )}
+      {isOpen && !showsForm && (
+        <Button type="button" variant="ghost" size="sm" onClick={() => setWantsAnother(true)}>
+          <Plus aria-hidden="true" />
+          {copy.another}
+        </Button>
+      )}
+      <p role="status" className="text-sm text-muted-foreground empty:sr-only">
+        {message}
+      </p>
+    </section>
+  );
+}

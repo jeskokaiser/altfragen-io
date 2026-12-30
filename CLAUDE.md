@@ -213,8 +213,10 @@ them; a query the screen makes per question belongs in there. Everything still r
 the old tables: do not read the new ones yet, see "Answers move to one table" in
 `docs/modernisation.md`.
 
-**Writing down an exam together** (`recall_rooms`, `recall_cards`, `recall_entries`; no
-page yet) is written to only through the functions in `api`. Everybody in the
+**Writing down an exam together** (`recall_rooms`, `recall_cards`, `recall_entries`; the
+page is `/recall/:roomId`, nothing links to it yet) is written to only through the
+functions in `api`, by `src/services/recallRooms.ts`. A room changes while somebody types
+in it, so what is typed lives in `useRecallDraft`, not in a component. Everybody in the
 university reads these three, so nothing in them may say who wrote it: persons are only in
 `recall_confirmations` and `recall_votes`, which never go to Realtime or to other users.
 A text is taken back by emptying it, never by deleting the row.
@@ -258,7 +260,7 @@ and `broadcast_logs` tables.
   `src/test/supabaseDouble.ts`. Browser tests in `e2e/` cover login, creating a session, a training
   session up to its analytics page, answers and the place in a session sent again
   after a lost connection,
-  continuing a session, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
+  continuing a session, writing down an exam together, the uploads and the checkout; they run against `e2e/fakeSupabase.ts`,
   which has no RLS, fakes Edge Functions and Stripe, and never reaches live
   data. The access rules have specs in `e2e/testproject/`, which run by hand
   against the test project, not in CI; a new table or function in `public` needs a

@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { ACCOUNTS, anonymous, as, range, SPECIAL, UNI_A, type Login } from './project';
+import {
+  ACCOUNTS,
+  anonymous,
+  as,
+  login as logIn,
+  range,
+  SPECIAL,
+  UNI_A,
+  type Login,
+} from './project';
 
 // Writing down an exam together: the functions in `api` and the rules of the tables
 // behind them, over the same HTTP interface the app will use. The accounts are
@@ -447,4 +456,54 @@ test('texts without sense are refused', async () => {
   await ok(add('anna', card, 'question', 'ä'.repeat(2000)));
   await ok(add('ben', card, 'question', 'Ä'.repeat(2000)));
   expect((await read('ben', card))[1].slice(2)).toEqual([2, 0]);
+});
+
+test('in the app: one starts a question, another one confirms, adds and votes', async ({
+  page: annas,
+  browser,
+}) => {
+  // Two logins, and up to ten seconds until one page asks for what the other has done.
+  test.setTimeout(60_000);
+  const bens = await (await browser.newContext()).newPage();
+  const problems = [await logIn(annas, 'anna'), await logIn(bens, 'ben')];
+  const topic = `Thema ${randomUUID()}`;
+  const answer = (body: string) => annas.getByRole('listitem').filter({ hasText: body });
+
+  await annas.goto(`/recall/${ROOM}`);
+  await annas.getByLabel('Neue Frage: Worum ging es?').fill(topic);
+  await annas.getByRole('button', { name: 'Frage anlegen' }).click();
+  await expect(annas.getByRole('heading', { level: 1, name: topic })).toBeVisible();
+  await annas.getByLabel('Antwort ergänzen').fill('Rechter Vorhof');
+  await annas.keyboard.press('Enter');
+  await expect(answer('Rechter Vorhof')).toContainText('noch nicht bestätigt');
+
+  await bens.goto(`/recall/${ROOM}`);
+  await bens.getByRole('link', { name: topic }).click();
+  await bens.getByRole('button', { name: 'Halte ich für richtig' }).click();
+  await expect(bens.getByText('1 von 1 halten das für richtig')).toBeVisible();
+  // The same as Anna's, so it confirms hers.
+  await bens.getByLabel('Antwort ergänzen').fill('rechter vorhof.');
+  await bens.keyboard.press('Enter');
+  await expect(bens.getByText('Stand schon da, du hast es bestätigt.')).toBeVisible();
+  await expect(bens.getByRole('button', { name: 'Löschen' })).toHaveCount(0);
+
+  // Anna sees it without doing anything, and what Ben has done is not shown as hers.
+  await expect(answer('Rechter Vorhof')).toContainText('2 Personen erinnern sich so', {
+    timeout: 15_000,
+  });
+  const vote = answer('Rechter Vorhof').getByRole('button', { name: 'Halte ich für richtig' });
+  await expect(vote).toHaveAttribute('aria-pressed', 'false');
+  await vote.click();
+  await expect(answer('Rechter Vorhof')).toContainText('2 von 2 halten das für richtig');
+
+  await annas.goto(`/recall/${CLOSED}`);
+  await expect(annas.getByText('Eintragen geht gerade nicht')).toBeVisible();
+  await expect(annas.getByLabel('Neue Frage: Worum ging es?')).toHaveCount(0);
+  expect(problems.flat()).toEqual([]);
+});
+
+test('in the app: a member of another university finds no room', async ({ page }) => {
+  await logIn(page, 'cleo');
+  await page.goto(`/recall/${ROOM}`);
+  await expect(page.getByText('Diesen Raum gibt es nicht')).toBeVisible();
 });

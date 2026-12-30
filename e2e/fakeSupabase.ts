@@ -159,11 +159,69 @@ const pickSessionQuestions = (
 };
 
 /**
+ * The functions for writing down an exam together, in short. `tables.recall_entries`
+ * holds the numbers, and with each text what the logged-in user has done, as the page
+ * reads it. The rest of the rules need the real functions, see
+ * e2e/testproject/recall-rooms.spec.ts.
+ */
+const recallFunctions: Record<string, (tables: Tables, call: Row) => unknown> = {
+  add_recall_card: (tables, call) => {
+    const { p_id: p_card_id, p_room_id: room_id, p_topic: p_body } = call;
+    (tables.recall_cards ??= []).push({ id: p_card_id, room_id });
+    recallFunctions.add_recall_entry(tables, { p_card_id, p_kind: 'topic', p_body });
+  },
+  add_recall_entry: (tables, call) => {
+    const same = (body: unknown) =>
+      String(body).toLowerCase() === String(call.p_body).toLowerCase();
+    const known = tables.recall_entries.find(
+      (row) => row.card_id === call.p_card_id && row.kind === call.p_kind && same(row.body),
+    );
+    if (known) {
+      recallFunctions.confirm_recall_entry(tables, { p_entry_id: known.id, p_confirm: true });
+      return known.id;
+    }
+    const id = crypto.randomUUID();
+    tables.recall_entries.push({
+      id,
+      room_id: tables.recall_cards.find((row) => row.id === call.p_card_id)?.room_id,
+      card_id: call.p_card_id,
+      kind: call.p_kind,
+      body: call.p_body,
+      confirmed_by: 1,
+      votes: 0,
+      created_at: new Date().toISOString(),
+      recall_confirmations: [{ is_author: true, confirmed: true }],
+      recall_votes: [],
+    });
+    return id;
+  },
+  confirm_recall_entry: (tables, { p_entry_id, p_confirm }) => {
+    const entry = tables.recall_entries.find((row) => row.id === p_entry_id)!;
+    const [own] = entry.recall_confirmations as Row[];
+    if (Boolean(own?.confirmed) !== p_confirm) {
+      entry.confirmed_by = Number(entry.confirmed_by) + (p_confirm ? 1 : -1);
+      entry.recall_confirmations = [{ is_author: own?.is_author ?? false, confirmed: p_confirm }];
+    }
+    if (!p_confirm) recallFunctions.vote_recall_entry(tables, { p_entry_id, p_vote: false });
+    if (Number(entry.confirmed_by) + Number(entry.votes) === 0) entry.body = null;
+  },
+  vote_recall_entry: (tables, { p_entry_id, p_vote }) => {
+    const entry = tables.recall_entries.find((row) => row.id === p_entry_id)!;
+    for (const row of tables.recall_entries.filter((row) => row.card_id === entry.card_id)) {
+      const had = (row.recall_votes as Row[]).length;
+      const has = row === entry ? Number(p_vote) : p_vote ? 0 : had;
+      row.votes = Number(row.votes) + has - had;
+      row.recall_votes = has ? [{ id: 'own' }] : [];
+    }
+  },
+};
+
+/**
  * Answers every Supabase request of the page from `tables`, and blocks every
  * other host, so a run needs no credentials and cannot touch live data.
  *
- * shortcut: only `column=eq.value` and `column=in.(...)` filters are applied and
- * RLS is not modelled; a spec that depends on either needs a real database.
+ * shortcut: only `column=eq.value`, `column=in.(...)` and `column=not.is.null` filters
+ * are applied and RLS is not modelled; a spec that depends on either needs a real database.
  */
 export const fakeSupabase = async (page: Page, tables: Tables) => {
   const json = (route: Route, status: number, body: unknown) =>
@@ -254,6 +312,15 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
           : json(route, 403, { code: '42501', message: 'no such session of this user' });
       }
 
+      const recall = recallFunctions[url.pathname.replace('/rest/v1/rpc/', '')];
+      if (recall) {
+        if (request.headers()['content-profile'] !== 'api') return json(route, 404, {});
+        const returned = recall(tables, request.postDataJSON());
+        return returned
+          ? json(route, 200, returned)
+          : route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+      }
+
       if (url.pathname === '/rest/v1/rpc/list_question_exam_names') {
         return json(route, 200, [...new Set(tables.questions.map((row) => row.exam_name))]);
       }
@@ -264,6 +331,9 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
       const rows = (tables[table] ??= []);
       const matches = (row: Row) =>
         [...url.searchParams].every(([column, filter]) => {
+          // A filter on an embedded table narrows only what is embedded.
+          if (column.includes('.')) return true;
+          if (filter === 'not.is.null') return row[column] !== null;
           if (filter.startsWith('eq.')) return String(row[column]) === filter.slice(3);
           if (filter.startsWith('in.(')) {
             return filter.slice(4, -1).replaceAll('"', '').split(',').includes(String(row[column]));

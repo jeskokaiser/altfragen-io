@@ -650,8 +650,7 @@ What is left to respect:
 
 **Writing down an exam together: the database.** After an exam, everybody who sat it
 writes down together what they remember. This is the first step of a new feature: five
-tables and the functions that write to them. No page uses them yet, and without a room
-nobody sees anything. A room (`recall_rooms`) is for one exam of a university, a card
+tables and the functions that write to them. Without a room nobody sees anything. A room (`recall_rooms`) is for one exam of a university, a card
 (`recall_cards`) for one question of it. An entry (`recall_entries`) is one text on a
 card: what the question was about, its wording, an answer, or its number.
 
@@ -680,12 +679,39 @@ card: what the question was about, its wording, an answer, or its number.
   the last group has finished. An admin of the university creates the room, and closes it
   again by moving that time. Taking back works in a closed room, too.
 - An account that is deleted leaves its texts and the numbers, without the person.
-- Still to come: the page, the live view (publish `recall_rooms`, `recall_cards` and
-  `recall_entries`), putting two cards together, hiding what does not belong there, and
+- Still to come: the way into a room (below), the live view (publish `recall_rooms`,
+  `recall_cards` and `recall_entries`), putting two cards together, hiding what does not belong there, and
   taking confirmed cards over into `questions`. Each needs at most new columns. The privacy
   policy has to name what a room stores before the first one opens.
 - Checked by hand only: the limit of 2,000 texts, and deleting an account that has
   written in a room.
+
+**Writing down an exam together: the page.** `/recall/:roomId` lists the questions of a
+room, those with gaps first, and `/recall/:roomId/:cardId` shows one of them. A new
+question starts with a keyword only, so that everybody sees at once that somebody is on
+it. Reading is in `src/services/recallRooms.ts`, what a card is called and what it lacks
+in `src/utils/recallCards.ts`.
+
+- The numbers on the screen always come from the database. After a click the page reads
+  the card again instead of counting itself.
+- Every write is sent up to three times. That is safe because the same call twice counts
+  once, and because the writes to one card wait for each other: a vote that is tried again
+  must not arrive after the next one. A new card keeps its id as long as the keyword is
+  the same, also when somebody presses the button again.
+- A room changes while somebody types in it: another one is faster, the room closes, the
+  only keyword is taken back. So what is typed is kept outside the components
+  (`src/hooks/useRecallDraft.ts`), and a field somebody has typed in stays until the text
+  is stored. Loading the page anew ends it. Storing drafts in the browser would have to be
+  in the privacy policy first.
+- Answers keep the order in which they were written, whatever people click: nobody shall
+  hit another one than they have read.
+- Until there is a live view the page asks again: every 10 seconds for one card, every 30
+  for the list of a room.
+- Nothing links to the page yet. Still to come: an admin creates a room, "Anstehende
+  Prüfungen" leads to it, and its link survives the login and the first visit, which both
+  end elsewhere today.
+- `e2e/recall-room.spec.ts` covers the page in CI, and `recall-rooms.spec.ts` in
+  `e2e/testproject/` has two accounts write in the same room of a real database.
 
 **The API row cap is handled where it bites.** The API returns at most 20,000
 rows per response and cuts the rest off without an error. That had been

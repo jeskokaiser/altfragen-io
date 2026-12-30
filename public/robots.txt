@@ -6,6 +6,7 @@ Disallow: /exam/
 Disallow: /settings
 Disallow: /subscription
 Disallow: /search
+Disallow: /recall/
 Disallow: /tutorial
 Disallow: /ai-commentary
 Disallow: /unclear-questions/

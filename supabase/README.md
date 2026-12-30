@@ -58,7 +58,7 @@ answers also reach the new answer tables, `save-answer.spec.ts` the function tha
 will save them, `load-session-questions.spec.ts` the one that loads the questions
 of a session, `create-and-end-session.spec.ts` those that create one and end it,
 `pick-session-questions.spec.ts` those that choose its questions,
-`recall-rooms.spec.ts` those for writing down an exam together. CI does not run them, because they need a password:
+`recall-rooms.spec.ts` those for writing down an exam together, and its page. CI does not run them, because they need a password:
 
 1. Set a random password for the accounts, as above. The API has to expose
    the schema `api` as well, which the test project does since 2026-12-29

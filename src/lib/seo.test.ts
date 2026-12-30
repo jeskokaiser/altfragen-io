@@ -44,6 +44,17 @@ describe('resolveRouteMeta', () => {
     });
   });
 
+  it('knows the rooms for writing down an exam, with and without a card', () => {
+    for (const path of ['/recall/r1', '/recall/r1/c1']) {
+      expect(isProtectedRoute(path)).toBe(true);
+      expect(resolveRouteMeta(path)).toMatchObject({
+        title: 'Gedächtnisprotokoll – Altfragen.io',
+        robots: 'noindex, nofollow',
+      });
+    }
+    expect(isProtectedRoute('/recall')).toBe(false);
+  });
+
   it('returns 404 metadata with noindex, nofollow for unknown paths', () => {
     expect(resolveRouteMeta('/gibts-nicht')).toEqual(NOT_FOUND_META);
     expect(resolveRouteMeta('/training/unknown/subpath')).toEqual(NOT_FOUND_META);

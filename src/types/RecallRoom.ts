@@ -1,0 +1,33 @@
+/** One exam that the members of a university write down together. */
+export interface RecallRoom {
+  id: string;
+  examName: string;
+  /** `WS` or `SS`, and the year it starts in: the winter term 2026/27 is WS and 2026. */
+  examSemester: string;
+  examYear: string;
+  /** Nobody writes before, and an admin closes the room by moving it. */
+  opensAt: string;
+}
+
+/** What a text on a card is: a keyword, the wording, one option, or the place in the exam. */
+export type RecallKind = 'topic' | 'question' | 'answer' | 'number';
+
+/** One text somebody remembers. */
+export interface RecallEntry {
+  id: string;
+  cardId: string;
+  kind: RecallKind;
+  body: string;
+  /** How many people say it was there, the one who typed it included. */
+  confirmedBy: number;
+  /** How many people take this answer for the right one. */
+  votes: number;
+  createdAt: string;
+}
+
+/** The same with what the user has done. Of others nobody learns that. */
+export interface OwnRecallEntry extends RecallEntry {
+  isAuthor: boolean;
+  isConfirmed: boolean;
+  isVotedFor: boolean;
+}
