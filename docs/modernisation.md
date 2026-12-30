@@ -669,8 +669,8 @@ card: what the question was about, its wording, an answer, or its number.
   (`set statistics 0`). Whoever changes the function rebuilds the index on it in the same
   migration (`reindex`). Once there are rooms, that migration first locks the table
   (`access exclusive`) and puts texts together that have become the same, or it fails.
-  It also writes the keys of the hidden texts anew
-  (`update public.recall_hidden_texts set body = body`).
+  It also writes the stored keys anew: `recall_entries.text_key`, and those of the hidden
+  texts (`update public.recall_hidden_texts set body = body`).
 - A text keeps no characters that turn the direction of writing: with them it could look
   like another one than is stored.
 - Rooms, cards and entries say nothing about who wrote them. Persons are only in
@@ -711,9 +711,9 @@ card: what the question was about, its wording, an answer, or its number.
   the last group has finished. An admin of the university creates the room, and closes it
   again by moving that time. Taking back works in a closed room, too.
 - An account that is deleted leaves its texts and the numbers, without the person.
-- Still to come: putting two cards together, and
-  taking confirmed cards over into `questions`. Each needs at most new columns. The privacy
-  policy has to name what a room stores before the first one opens.
+- Still to come: a button for putting two cards together (see below), and taking confirmed
+  cards over into `questions`. The privacy policy has to name what a room stores before the
+  first one opens.
 - Checked by hand only: the limit of 2,000 texts, deleting an account that has written in
   a room, and the statistics setting of the index, which `schema-fingerprint.sql` does not
   show either.
@@ -781,6 +781,62 @@ in `src/utils/recallCards.ts`.
   hides, `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
   `e2e/testproject/` has two accounts write in the same room of a real database, with the
   real Realtime.
+
+**Writing down an exam together: putting two cards together.** Two people sometimes start
+a card for the same question. `api.merge_recall_cards` puts one to the other, and
+`api.split_recall_card` takes it off again. The database can do it, no page has a button
+for it yet.
+
+- Nothing moves. A card remembers which one it was put to (`recall_cards.merged_into`), and
+  every text, confirmation and vote stays with the card it was made on. What a page shows is
+  worked out from that anew: `recall_entries.shown_on` is the card a text is shown on,
+  `same_as` the entry that already shows the same text. So taking apart brings back what was
+  there, together with what has been written on that card since. A text typed again meanwhile
+  counts for the entry that shows it.
+- A page therefore asks for `shown_on`, not `card_id`, and leaves out what has a `same_as`.
+  The page of today does neither. It would go on showing two cards, a text typed on one that
+  is already on the other would not appear, and one hidden on one card only would still be
+  there on the other.
+- `confirmed_by` and `votes` of an entry include those of the entries that are the same as it,
+  everybody once. Taking back takes back on every card. Whoever had voted for different
+  answers on two cards counts for both until the next vote.
+- What an admin has hidden on one card is hidden on all, and hiding takes in every card the
+  text is on. So nobody brings it back by putting a card to it. If it was hidden on one card
+  only, the row of the other one still has it: the page leaves it out, and it is there again
+  when the cards are taken apart.
+- A card that has been put to another can take further ones along. Each can be taken off
+  again, in any order. Putting two together that already are does nothing, so it does not
+  matter who is faster, or whether a call is sent twice. Only a call that is sent again
+  after somebody else has undone it puts them together again.
+- All who write share an advisory lock on the room, and whoever puts cards together or takes
+  them apart has it alone (`private.lock_recall_cards`, `private.lock_recall_room`). It is
+  not a lock on the row of the room: many writers would share that one and overtake whoever
+  waits for it, an admin who closes the room included.
+- That has to be quick, so the key that decides whether two texts are the same is stored with
+  the text (`recall_entries.text_key`), and cards are put together only up to 100 texts and
+  20,000 characters (`private.recall_texts_fit`). What is typed later on a card that has been
+  put to another stays with the card that shows it once that is reached.
+- `text_key` is empty whenever `body` is. With it, anybody could try out what a hidden text
+  says. Whoever changes `recall_text_key` writes it anew, as the hidden texts.
+- `recall_entries_text_key` does what `recall_entries_same_text_key` was for. That one works
+  the key out again whenever a text changes its card, up to 0.15 s for a text made for it.
+  It can go as soon as the owner drops it.
+- Realtime tells of every text that changes its card. So each of them counts for the pace of
+  the one who puts cards together (`private.recall_pace`), before the work is done: about
+  ten cards at once. A text that has been taken back never comes back, so it does not move
+  either, and its `shown_on` stays as it was.
+- To do before the first room opens: the page reads `shown_on` and `same_as`, and a small
+  migration settles how taking apart counts for the pace. Until then it can be refused with
+  `PT429` when a number rises by it. The migration also keeps `text_key` in the row
+  (`storage main`), or Realtime leaves it out of long texts.
+- Any member can do both while the room is open. Nothing records who it was.
+- An account that is deleted has no id left to count it once: with confirmations of the same
+  text on two cards it counts as two from the next change on.
+- `shown_on` has no foreign key: a second one between the two tables would make the API
+  refuse to embed one in the other. `same_as` has none either, the functions work both out.
+- Tested in `e2e/testproject/recall-merge.spec.ts`. By hand, on a local database: the pace,
+  many people at once, and random walks of 32,000 steps, each state compared with a second
+  model of the rules.
 
 **The API row cap is handled where it bites.** The API returns at most 20,000
 rows per response and cuts the rest off without an error. That had been

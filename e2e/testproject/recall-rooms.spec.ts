@@ -728,6 +728,9 @@ test('members of the university are told of every change, nobody else, and never
     'id',
     'kind',
     'room_id',
+    'same_as',
+    'shown_on',
+    'text_key',
     'updated_at',
     'votes',
   ]);
