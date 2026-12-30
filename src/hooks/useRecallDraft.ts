@@ -12,11 +12,42 @@ export interface RecallDraft {
 
 /**
  * Kept outside the components, because a room changes under the hands of whoever is
- * typing: somebody else is faster, the room closes, another question is opened. In
- * memory only, so it ends when the page is loaded anew. Storing it in the browser would
- * have to be in the privacy policy first.
+ * typing: somebody else is faster, the room closes, another question is opened. Also in
+ * sessionStorage, because a phone loads a tab anew that has been in the background. That
+ * ends with the tab, as the privacy policy says in section 8.
  */
-const drafts = new Map<string, RecallDraft>();
+const KEY_PREFIX = 'recall_draft_';
+
+/** What this tab still has from before the page was loaded anew. */
+const readStored = (): [string, RecallDraft][] => {
+  const read = (name: string): [string, RecallDraft][] => {
+    try {
+      const { text, sentAs } = JSON.parse(sessionStorage.getItem(name) ?? '');
+      return typeof text === 'string' ? [[name.slice(KEY_PREFIX.length), { text, sentAs }]] : [];
+    } catch {
+      return []; // An unreadable one must not hide the others.
+    }
+  };
+  try {
+    return Object.keys(sessionStorage)
+      .filter((name) => name.startsWith(KEY_PREFIX))
+      .flatMap(read);
+  } catch {
+    return []; // Switched off.
+  }
+};
+
+/** Not whether it is being saved: after loading the page nobody waits for that reply. */
+const store = (key: string, { text, sentAs }: RecallDraft) => {
+  try {
+    if (text) sessionStorage.setItem(KEY_PREFIX + key, JSON.stringify({ text, sentAs }));
+    else sessionStorage.removeItem(KEY_PREFIX + key);
+  } catch {
+    // Full or switched off: the draft is still in memory.
+  }
+};
+
+const drafts = new Map(readStored());
 const listeners = new Set<() => void>();
 const NOTHING: RecallDraft = { text: '' };
 
@@ -27,6 +58,7 @@ const subscribe = (listener: () => void) => {
 const put = (key: string, draft: RecallDraft | null) => {
   if (draft) drafts.set(key, draft);
   else drafts.delete(key);
+  store(key, draft ?? NOTHING);
   listeners.forEach((listener) => listener());
 };
 

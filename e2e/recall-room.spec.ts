@@ -236,6 +236,37 @@ test('nothing typed is lost when the connection is, and sent again it is there o
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('what somebody types survives loading the page anew, until it is stored', async ({ page }) => {
+  await openRoom(page, seed(), '/recall/r1/c1');
+  const answer = page.getByLabel('Antwort ergänzen');
+  const question = page.getByLabel('Wie lautete die Frage?');
+  /** The privacy policy says: only in this tab, and only until it is stored. */
+  const kept = async () => ({
+    tab: await page.evaluate<string>('JSON.stringify(sessionStorage)'),
+    browser: await page.evaluate<string>('JSON.stringify(localStorage)'),
+  });
+  await answer.fill('Kontinuierlich');
+  await page.getByRole('button', { name: 'Andere Fassung eintragen' }).click();
+  await question.fill('Was hört man?');
+
+  await page.reload();
+  await expect(answer).toHaveValue('Kontinuierlich');
+  await expect(question).toHaveValue('Was hört man?');
+  expect((await kept()).browser).not.toContain('Kontinuierlich');
+
+  await answer.press('Enter');
+  await expect(item(page, 'Kontinuierlich')).toBeVisible();
+  await expect(answer).toHaveValue('');
+  expect((await kept()).tab).not.toContain('Kontinuierlich');
+  await page.reload();
+  await expect(question).toHaveValue('Was hört man?');
+  await expect(answer).toHaveValue('');
+
+  // Emptied by hand it is gone as well.
+  await question.fill('');
+  expect((await kept()).tab).not.toContain('recall_draft_');
+});
+
 /** Holds back every call of this function until `release`. */
 const holdBack = async (page: Page, name: string) => {
   let release = () => {};
@@ -441,14 +472,21 @@ test('a new question sent again stays one card, another keyword is another card'
     await expect.poll(() => sent.length, { timeout: 15_000 }).toBe(tries);
     await expect(failed).toBeVisible();
   }
+  // Also after loading the page anew.
+  await page.reload();
+  await expect(topic).toHaveValue('Herzinfarkt');
+  await topic.press('Enter');
+  await expect.poll(() => sent.length, { timeout: 15_000 }).toBe(9);
+  await expect(failed).toBeVisible();
+
   isOffline = false;
   await topic.fill('Niereninsuffizienz');
   await topic.press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: 'Niereninsuffizienz' })).toBeVisible();
 
   const [first] = sent;
-  expect(sent.slice(0, 6)).toEqual(Array(6).fill(first));
-  expect(sent[6].p_id).not.toBe(first.p_id);
+  expect(sent.slice(0, 9)).toEqual(Array(9).fill(first));
+  expect(sent[9].p_id).not.toBe(first.p_id);
 });
 
 test('saving does not take the focus away from another field', async ({ page }) => {

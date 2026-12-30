@@ -120,7 +120,7 @@ export function RecallEntryForm({
       )}
       {!isOpen && (
         <p role="status" className="text-sm text-muted-foreground">
-          Der Raum ist geschlossen. Dein Text bleibt hier stehen, bis du die Seite neu lädst.
+          Der Raum ist geschlossen. Dein Text bleibt hier stehen, bis du diesen Tab schließt.
         </p>
       )}
       {/* Not disabled while it saves, or the focus would be lost. */}

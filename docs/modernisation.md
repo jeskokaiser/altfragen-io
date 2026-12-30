@@ -711,8 +711,8 @@ in `src/utils/recallCards.ts`.
 - A room changes while somebody types in it: another one is faster, the room closes, the
   only keyword is taken back. So what is typed is kept outside the components
   (`src/hooks/useRecallDraft.ts`), and a field somebody has typed in stays until the text
-  is stored. Loading the page anew ends it. Storing drafts in the browser would have to be
-  in the privacy policy first.
+  is stored. It survives loading the page anew and ends with the tab: it is in
+  `sessionStorage`, as the privacy policy says in section 8.
 - Answers keep the order in which they were written, whatever people click: nobody shall
   hit another one than they have read.
 - Until there is a live view the page asks again: every 10 seconds for one card, every 30
