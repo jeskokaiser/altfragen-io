@@ -986,9 +986,8 @@ what `USER_UPDATED` must still refresh.
   the file as `pdf` where `process-pdf` reads `file`), and the one-off
   training flow (`Training.tsx`, `recordAnswerAttempt`).
 - **Not called:** `AIAnswerCommentaryService.triggerProcessing` (it invokes a
-  function that does not exist), `getProcessingStats`,
-  `updateQuestionVisibility`, and the Edge Function
-  `ai-comment-credits-status`, which has no caller.
+  function that does not exist), `getProcessingStats`
+  and `updateQuestionVisibility`.
 - **Always refused:** `ProfileService.setEmailVerified`, called from
   `AuthContext` and `Auth.tsx`. The database keeps `is_email_verified`; both
   callers only log the error.
