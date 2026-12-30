@@ -7,7 +7,7 @@ import { AlertCircle, Upload, FileText, X, ArrowRight, Search } from 'lucide-rea
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Progress } from '@/components/ui/progress';
 import { supabase } from '@/integrations/supabase/client';
-import { fetchQuestionsByFilename, updateQuestion } from '@/services/DatabaseService';
+import { fetchQuestionsByFilename } from '@/services/DatabaseService';
 import { suggestExamNames } from '@/services/QuestionSearchService';
 import {
   Form,
@@ -405,49 +405,8 @@ const PDFUpload: React.FC<PDFUploadProps> = ({
     }
   };
 
-  const handleReviewSave = async (reviewedQuestions: Question[]) => {
-    try {
-      // Update questions in the database instead of creating new ones
-      for (const question of reviewedQuestions) {
-        // Without the visibility: the upload has set it, and the review also lists
-        // questions of earlier uploads of the same file, which may be shared.
-        await updateQuestion(question.id, {
-          question: question.question,
-          optionA: question.optionA,
-          optionB: question.optionB,
-          optionC: question.optionC,
-          optionD: question.optionD,
-          optionE: question.optionE,
-          subject: question.subject,
-          correctAnswer: question.correctAnswer,
-          comment: question.comment,
-          difficulty: question.difficulty,
-          semester: question.semester,
-          year: question.year,
-          exam_name: question.exam_name,
-        });
-      }
-
-      onQuestionsLoaded(reviewedQuestions);
-
-      showToast.success(`${reviewedQuestions.length} Fragen aktualisiert`, {
-        description: 'Die Fragen wurden erfolgreich in der Datenbank aktualisiert',
-      });
-
-      resetState();
-    } catch (error: any) {
-      console.error('Error updating questions:', error);
-      showToast.error('Fehler beim Aktualisieren', {
-        description: error.message || 'Die Fragen konnten nicht aktualisiert werden',
-      });
-    }
-  };
-
-  const handleReviewCancel = () => {
-    // Questions are already saved, just notify parent about them
-    if (extractedQuestions) {
-      onQuestionsLoaded(extractedQuestions);
-    }
+  const handleReviewClose = (questions: Question[]) => {
+    onQuestionsLoaded(questions);
     resetState();
   };
 
@@ -465,8 +424,7 @@ const PDFUpload: React.FC<PDFUploadProps> = ({
       <div className="flex flex-col items-center gap-6 w-full max-w-4xl mx-auto">
         <PDFQuestionReview
           questions={extractedQuestions}
-          onSave={handleReviewSave}
-          onCancel={handleReviewCancel}
+          onClose={handleReviewClose}
           filename={selectedFile?.name || 'PDF'}
           stats={processingStats}
           isEditMode={true}

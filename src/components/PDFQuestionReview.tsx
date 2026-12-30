@@ -46,11 +46,13 @@ import ImageAssignment from './questions/ImageAssignment';
 import { supabase } from '@/integrations/supabase/client';
 import { showToast } from '@/utils/toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { fetchSubjectsAndImages } from '@/services/DatabaseService';
+import { saveReviewedQuestions } from '@/services/questionReview';
 
 interface PDFQuestionReviewProps {
   questions: Question[];
-  onSave: (questions: Question[]) => void;
-  onCancel: () => void;
+  /** Saved or left: gets the questions as the database holds them now. */
+  onClose: (questions: Question[]) => void;
   filename: string;
   stats?: {
     exam_name: string;
@@ -63,14 +65,17 @@ interface PDFQuestionReviewProps {
 
 const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
   questions: initialQuestions,
-  onSave,
-  onCancel,
+  onClose,
   filename,
   stats,
   isEditMode = false,
 }) => {
   const { user } = useAuth();
   const [questions, setQuestions] = useState<Question[]>(initialQuestions);
+  /** The questions as the database holds them, so that only real changes are saved. */
+  const storedQuestions = useRef(initialQuestions);
+  /** The images of the questions taken out of the review, which stay in the database. */
+  const removedImages = useRef(new Map<string, Question['image_key']>());
   const [currentIndex, setCurrentIndex] = useState(0);
   const [activeTab, setActiveTab] = useState('review');
   const [selectedTargetQuestion, setSelectedTargetQuestion] = useState<number | null>(null);
@@ -129,12 +134,18 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
   }, []);
 
   const updateQuestion = (index: number, updates: Partial<Question>) => {
-    const updatedQuestions = [...questions];
-    updatedQuestions[index] = { ...updatedQuestions[index], ...updates };
-    setQuestions(updatedQuestions);
+    setQuestions((current) => current.map((q, i) => (i === index ? { ...q, ...updates } : q)));
   };
 
   const handleImageReassign = (fromQuestionIndex: number, toQuestionIndex: number) => {
+    // A question holds one image, so the other one would be lost.
+    if (questions[toQuestionIndex].image_key) {
+      showToast.error(`Frage ${toQuestionIndex + 1} hat schon ein Bild`, {
+        description: 'Verschiebe oder entferne es zuerst.',
+      });
+      return;
+    }
+
     const updatedQuestions = [...questions];
     const imageKey = updatedQuestions[fromQuestionIndex].image_key;
 
@@ -168,16 +179,31 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
 
   const handleSave = async () => {
     setIsSaving(true);
+    // An image may have been moved to or from a question before it was taken out.
+    const removed = storedQuestions.current
+      .filter((q) => removedImages.current.has(q.id))
+      .map((q) => ({ ...q, image_key: removedImages.current.get(q.id) }));
+    const { saved, failed, error } = await saveReviewedQuestions(storedQuestions.current, [
+      ...questions,
+      ...removed,
+    ]);
+    storedQuestions.current = storedQuestions.current.map((q) => ({ ...q, ...saved.get(q.id) }));
+    setIsSaving(false);
 
-    try {
-      // Add a small delay to show the loading state
-      await new Promise((resolve) => setTimeout(resolve, 500));
-
-      // Save all questions without validation
-      onSave(questions);
-    } finally {
-      setIsSaving(false);
+    if (failed > 0) {
+      console.error('Error updating questions:', error);
+      const total = questions.length + removed.length;
+      showToast.error(`${total - failed} Fragen aktualisiert, ${failed} Fehler`, {
+        description: error
+          ? 'Einige Änderungen konnten nicht gespeichert werden. Bitte versuche es noch einmal.'
+          : 'Zum Tauschen der Bilder fehlt eine Frage ohne Bild, die genauso geteilt ist.',
+      });
+      return;
     }
+    showToast.success(`${questions.length} Fragen erfolgreich aktualisiert`, {
+      description: 'Alle Fragen wurden erfolgreich in der Datenbank aktualisiert',
+    });
+    onClose(storedQuestions.current);
   };
 
   const handleRemoveQuestion = (index: number) => {
@@ -185,6 +211,7 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
       return; // Don't remove the last question
     }
 
+    removedImages.current.set(questions[index].id, questions[index].image_key);
     const newQuestions = [...questions];
     newQuestions.splice(index, 1);
 
@@ -206,6 +233,20 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
     if (selectedTargetQuestion !== null) {
       handleImageReassign(currentIndex, selectedTargetQuestion);
     }
+  };
+
+  /** Shows the subjects the AI has stored. One typed in here stays, saving stores it. */
+  const loadAssignedSubjects = async () => {
+    const before = new Map(storedQuestions.current.map((q) => [q.id, q.subject]));
+    const assigned = await fetchSubjectsAndImages([...before.keys()]);
+    const withAssigned = (q: Question) => ({
+      ...q,
+      subject: assigned.get(q.id)?.subject ?? q.subject,
+    });
+    storedQuestions.current = storedQuestions.current.map(withAssigned);
+    setQuestions((current) =>
+      current.map((q) => (q.subject === before.get(q.id) ? withAssigned(q) : q)),
+    );
   };
 
   const handleLLMSubjectAssignment = async () => {
@@ -314,21 +355,21 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
               clearTimeout(pollTimeoutRef.current);
               pollTimeoutRef.current = null;
             }
+            const isLoaded = await loadAssignedSubjects().then(
+              () => true,
+              () => false,
+            );
             setIsAssigningSubjects(false);
 
-            // Fetch updated questions from the job result
             const result = job.result || {};
             const successCount = result.successful || job.progress || 0;
             const totalProcessed = result.total || questions.length;
-            const errors = result.errors || 0;
+            const unchanged = (result.errors || 0) + (result.unmatched || 0);
             const successRate =
               totalProcessed > 0 ? Math.round((successCount / totalProcessed) * 100) : 100;
 
-            // Reload questions from database to get updated subjects
-            // For now, we'll just show the completion message
-            // The user can refresh to see updated subjects
             showToast.success('Fächer erfolgreich zugewiesen', {
-              description: `${successCount} von ${totalProcessed} Fragen (${successRate}%) erfolgreich verarbeitet${errors > 0 ? `. ${errors} Fragen verwendeten Fallback-Fächer.` : ''}`,
+              description: `${successCount} von ${totalProcessed} Fragen (${successRate}%) erfolgreich verarbeitet${unchanged > 0 ? `. ${unchanged} Fragen behalten ihr bisheriges Fach.` : ''}${isLoaded ? '' : '. Die neuen Fächer sind gespeichert, werden hier aber nicht angezeigt.'}`,
               duration: 6000,
             });
 
@@ -336,9 +377,6 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
             setTimeout(() => {
               setAssignmentProgress(null);
             }, 2000);
-
-            // Optionally reload the page or refresh questions
-            // window.location.reload();
           } else if (job.status === 'failed') {
             if (pollIntervalRef.current) {
               clearInterval(pollIntervalRef.current);
@@ -753,7 +791,12 @@ const PDFQuestionReview: React.FC<PDFQuestionReviewProps> = ({
 
         <CardFooter className="flex justify-between">
           <div className="flex items-center space-x-2">
-            <Button variant="outline" size="sm" onClick={onCancel} disabled={isSaving}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onClose(storedQuestions.current)}
+              disabled={isSaving}
+            >
               {isEditMode ? 'Fertig' : 'Abbrechen'}
             </Button>
 

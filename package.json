@@ -12,7 +12,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:testproject": "playwright test --config playwright.testproject.config.ts",
-    "lint": "eslint . --max-warnings 140",
+    "lint": "eslint . --max-warnings 138",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
