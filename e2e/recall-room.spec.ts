@@ -281,6 +281,55 @@ const holdBack = async (page: Page, name: string) => {
   return release;
 };
 
+test('loaded anew while a text is being stored: it can be sent again and is there once', async ({
+  page,
+}) => {
+  await openRoom(page, seed(), '/recall/r1/c1');
+  const release = await holdBack(page, 'add_recall_entry');
+  const answer = page.getByLabel('Antwort ergänzen');
+  await answer.fill('Kontinuierlich');
+  await answer.press('Enter');
+  await expect(page.getByRole('button', { name: 'Wird gespeichert …' })).toBeVisible();
+
+  await page.reload();
+  release();
+  await expect(answer).toHaveValue('Kontinuierlich');
+  await expect(answer).toBeEditable();
+  await answer.press('Enter');
+  await expect(answer).toHaveValue('');
+  await expect(item(page, 'Kontinuierlich')).toHaveCount(1);
+});
+
+test('loaded anew in a closed room the text is still there', async ({ page }) => {
+  const tables = seed();
+  await openRoom(page, tables);
+  const topic = page.getByLabel('Neue Frage: Worum ging es?');
+  await topic.fill('Herzinfarkt');
+  tables.recall_rooms[0].opens_at = new Date(Date.now() + HOUR).toISOString();
+  await page.reload();
+  await expect(page.getByText('Eintragen geht gerade nicht')).toBeVisible();
+  await expect(topic).toHaveValue('Herzinfarkt');
+});
+
+test('what one person has typed is not for the next one at this computer', async ({ page }) => {
+  await openRoom(page, seed(), '/recall/r1/c1');
+  // Somebody whose login has ended by itself.
+  await page.evaluate(
+    `sessionStorage.setItem('recall_draft_somebody-else/r1/c1/answer', '{"text":"Fremd"}')`,
+  );
+  await page.reload();
+  const answer = page.getByLabel('Antwort ergänzen');
+  await expect(answer).toHaveValue('');
+  await answer.fill('Kontinuierlich');
+
+  await page.getByRole('button', { name: 'Konto-Menü' }).click();
+  await page.getByRole('menuitem', { name: 'Abmelden' }).click();
+  await expect(page).not.toHaveURL(/recall/);
+  await expect
+    .poll(() => page.evaluate<string>('JSON.stringify(sessionStorage)'))
+    .not.toContain('recall_draft_');
+});
+
 test('somebody else is faster: what one is typing stays and becomes a second version', async ({
   page,
 }) => {

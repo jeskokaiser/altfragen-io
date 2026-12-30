@@ -248,10 +248,10 @@ const Privacy = () => {
               <p>
                 Wir speichern Ihren Anmeldestatus, Ihre Einstellungen und Antworten, die noch nicht
                 an uns übertragen werden konnten, im lokalen Speicher Ihres Browsers. Was Sie in ein
-                gemeinsames Gedächtnisprotokoll eintippen, merkt sich Ihr Browser, bis es
-                gespeichert ist oder Sie den Tab schließen. Beides ist für den von Ihnen gewünschten
-                Dienst unbedingt erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG) und braucht daher keine
-                Einwilligung.
+                gemeinsames Gedächtnisprotokoll eintippen, merkt sich Ihr Browser im jeweiligen Tab,
+                bis wir die Speicherung bestätigt haben, Sie sich dort abmelden oder den Tab
+                schließen. Beides ist für den von Ihnen gewünschten Dienst unbedingt erforderlich (§
+                25 Abs. 2 Nr. 2 TDDDG) und braucht daher keine Einwilligung.
               </p>
               <p>
                 Wir verwenden keine Analyse-, Werbe- oder Tracking-Cookies und binden keine
