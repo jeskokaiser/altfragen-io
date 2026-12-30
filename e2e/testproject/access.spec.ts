@@ -144,11 +144,10 @@ for (const name of NAMES) {
 }
 
 test('question sets and their subjects are for the members of their university', async () => {
-  type Sets = { name: string; subjects: { name: string }[] }[];
   const sets = async (login: Login) => {
     const db = await as(login);
     const query = db.from('question_sets').select('name, subjects:question_set_subjects(name)');
-    return (await read(query.order('name') as unknown as PromiseLike<Result<Sets>>)).map(
+    return (await read(query.order('name'))).map(
       ({ name, subjects }) => `${name}: ${subjects.length}`,
     );
   };

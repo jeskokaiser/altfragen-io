@@ -1101,7 +1101,8 @@ entitlement survives a sign-out until the next read lands
 
 - Deleting an exam deletes its sessions and the exam in separate requests.
 - Exams link to several exam names joined with `', '`, so a name containing a
-  comma splits.
+  comma splits. Linking them by id solves it, see "Question sets and subjects get
+  tables".
 - Two quick preference changes overwrite each other
   (`UserPreferencesContext.tsx:50-62`).
 - Saving a private note duplicates older notes into it

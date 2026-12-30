@@ -54,7 +54,8 @@ const TABLES = {
   disposable_email_blocklist: 'hidden',
   job_progress: 'hidden',
   subject_jobs: 'hidden',
-  // Users read, the server writes. Who reads which row: access.spec.ts.
+  // Users read, the server writes (nobody yet in `question_sets` and
+  // `question_set_subjects`). Who reads which row: access.spec.ts.
   ai_answer_comments: 'read-only',
   ai_commentary_settings: 'read-only',
   ai_commentary_summaries: 'read-only',
