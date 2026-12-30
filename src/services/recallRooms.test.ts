@@ -9,6 +9,8 @@ import {
   addRecallCard,
   addRecallEntry,
   confirmRecallEntry,
+  hideRecallEntry,
+  loadHiddenRecallTexts,
   loadRecallCard,
   loadRecallEntries,
   loadRecallRoom,
@@ -139,17 +141,39 @@ describe('reading texts', () => {
   });
 });
 
+describe('loadHiddenRecallTexts', () => {
+  it('reads those of one room, with the question each belongs to', async () => {
+    queueResponse('recall_hidden_texts', {
+      data: [{ entry_id: 'e1', body: 'Unsinn', recall_entries: { card_id: 'c1', kind: 'answer' } }],
+    });
+    expect(await loadHiddenRecallTexts('r1')).toEqual([
+      { entryId: 'e1', cardId: 'c1', kind: 'answer', body: 'Unsinn' },
+    ]);
+    expect(filtersOf('recall_hidden_texts')).toEqual([['recall_entries.room_id', 'r1']]);
+    // Without `!inner` the filter would leave every text of the other rooms in.
+    const [{ args }] = queriesFor('recall_hidden_texts')[0].ops;
+    expect(args[0]).toContain('recall_entries!inner(');
+  });
+
+  it('throws when the read fails', async () => {
+    queueResponse('recall_hidden_texts', { error: { message: 'boom' } });
+    await expect(loadHiddenRecallTexts('r1')).rejects.toEqual({ message: 'boom' });
+  });
+});
+
 describe('writing', () => {
   it('passes on what was written', async () => {
     queueResponse('add_recall_card', { status: 204 });
     queueResponse('add_recall_entry', { data: 'e1' });
     queueResponse('confirm_recall_entry', { status: 204 });
     queueResponse('vote_recall_entry', { status: 204 });
+    queueResponse('hide_recall_entry', { status: 204 });
 
     await addRecallCard({ id: 'c1', roomId: 'r1', topic: 'Herztöne' });
     expect(await addRecallEntry({ cardId: 'c1', kind: 'answer', body: 'Alpha' })).toBe('e1');
     await confirmRecallEntry('e1', false);
     await voteRecallEntry('e1', true);
+    await hideRecallEntry('e1', false);
 
     expect(argsOf('add_recall_card')).toEqual([
       { p_id: 'c1', p_room_id: 'r1', p_topic: 'Herztöne' },
@@ -159,6 +183,7 @@ describe('writing', () => {
     ]);
     expect(argsOf('confirm_recall_entry')).toEqual([{ p_entry_id: 'e1', p_confirm: false }]);
     expect(argsOf('vote_recall_entry')).toEqual([{ p_entry_id: 'e1', p_vote: true }]);
+    expect(argsOf('hide_recall_entry')).toEqual([{ p_entry_id: 'e1', p_hide: false }]);
   });
 
   it('creates a room with everything about it', async () => {

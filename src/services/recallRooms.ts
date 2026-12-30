@@ -1,6 +1,12 @@
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/services/fetchAllRows';
-import type { OwnRecallEntry, RecallEntry, RecallKind, RecallRoom } from '@/types/RecallRoom';
+import type {
+  HiddenRecallText,
+  OwnRecallEntry,
+  RecallEntry,
+  RecallKind,
+  RecallRoom,
+} from '@/types/RecallRoom';
 
 /**
  * Writing down an exam together. Reading asks the tables, whose rules show a member
@@ -127,6 +133,25 @@ export const loadRecallCard = async (
   }));
 };
 
+/** What an admin has hidden in this room, the newest first. For everybody else nothing. */
+export const loadHiddenRecallTexts = async (roomId: string): Promise<HiddenRecallText[]> => {
+  const { data, error } = await supabase
+    .from('recall_hidden_texts')
+    .select('entry_id, body, recall_entries!inner(card_id, kind)')
+    .eq('recall_entries.room_id', roomId)
+    .order('hidden_at', { ascending: false })
+    .order('entry_id')
+    .abortSignal(timeout());
+  if (error) throw error;
+
+  return data.map(({ entry_id, body, recall_entries: entry }) => ({
+    entryId: entry_id,
+    cardId: entry.card_id,
+    kind: entry.kind as RecallKind,
+    body,
+  }));
+};
+
 /**
  * The functions that return nothing answer with "204 No Content". Any other success
  * comes from something in between, a login page of a Wi-Fi say.
@@ -190,5 +215,14 @@ export const voteRecallEntry = async (entryId: string, vote: boolean) =>
     await supabase
       .schema('api')
       .rpc('vote_recall_entry', { p_entry_id: entryId, p_vote: vote })
+      .abortSignal(timeout()),
+  );
+
+/** Hides a text from everybody but the admins, or shows it again. Only for an admin. */
+export const hideRecallEntry = async (entryId: string, hide: boolean) =>
+  expectNothing(
+    await supabase
+      .schema('api')
+      .rpc('hide_recall_entry', { p_entry_id: entryId, p_hide: hide })
       .abortSignal(timeout()),
   );

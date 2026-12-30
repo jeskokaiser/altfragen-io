@@ -62,6 +62,18 @@ const confirm = async (login: Login | null, entry: string, yes: boolean | null =
   (await api(login)).rpc('confirm_recall_entry', { p_entry_id: entry, p_confirm: yes as boolean });
 const vote = async (login: Login | null, entry: string, yes: boolean | null = true) =>
   (await api(login)).rpc('vote_recall_entry', { p_entry_id: entry, p_vote: yes as boolean });
+const hide = async (login: Login | null, entry: string, yes: boolean | null = true) =>
+  (await api(login)).rpc('hide_recall_entry', { p_entry_id: entry, p_hide: yes as boolean });
+/** The hidden texts of a card, as this account sees them. */
+const hidden = async (login: Login, card: string) =>
+  (
+    await ok(
+      (await as(login))
+        .from('recall_hidden_texts')
+        .select('body, recall_entries!inner(card_id)')
+        .eq('recall_entries.card_id', card),
+    )
+  ).map(({ body }) => body);
 
 /** What is on a card, as this account sees it: text, how many confirm it, how many vote for it. */
 const read = async (login: Login, card: string) =>
@@ -290,6 +302,100 @@ test('nobody takes back or votes for somebody else', async () => {
   expect(await answers(card)).toEqual([['Von Anna', 1, 1]]);
 });
 
+test('hidden by an admin, a text is gone for everybody else, until it is shown again', async () => {
+  const card = await newCard('anna');
+  const entry = await ok(add('anna', card, 'answer', 'Von Anna'));
+  await ok(confirm('ben', entry));
+  await ok(vote('ben', entry));
+  // Sent several times at once, it counts once.
+  await Promise.all(range(1, 5).map(() => ok(hide('dora', entry))));
+  for (const login of ['anna', 'ben', 'dora'] as const) {
+    expect((await read(login, card))[1]).toEqual(['answer', null, 2, 1]);
+  }
+  expect(await hidden('dora', card)).toEqual(['Von Anna']);
+  for (const login of ['anna', 'ben', 'cleo', 'emil', 'finn'] as const) {
+    expect(await hidden(login, card), login).toEqual([]);
+  }
+  await refused('42501', anonymous.from('recall_hidden_texts').select('body').limit(1));
+
+  // Nobody gets it back by typing, confirming or voting.
+  for (const login of ['anna', 'ben', 'dora'] as const) {
+    await refused('23505', add(login, card, 'answer', 'von anna!'));
+    await refused('22023', confirm(login, entry));
+    await refused('22023', vote(login, entry));
+  }
+  // It is hidden as this kind of text, on this card.
+  await ok(add('anna', card, 'question', 'Von Anna'));
+  await ok(add('anna', await newCard('anna'), 'answer', 'Von Anna'));
+
+  // Somebody votes for another answer meanwhile, somebody takes theirs back.
+  await ok(vote('ben', await ok(add('ben', card, 'answer', 'Andere'))));
+  await ok(confirm('anna', entry, false));
+  await Promise.all(range(1, 5).map(() => ok(hide('dora', entry, false))));
+  expect(await answers(card)).toEqual([
+    ['Von Anna', 1, 0],
+    ['Andere', 1, 1],
+  ]);
+  expect(await hidden('dora', card)).toEqual([]);
+  expect(await ok(add('anna', card, 'answer', 'von anna!'))).toBe(entry);
+  expect((await answers(card))[0]).toEqual(['Von Anna', 2, 0]);
+});
+
+test('a hidden text that everybody takes back is gone for good', async () => {
+  const card = await newCard('anna');
+  const entry = await ok(add('anna', card, 'answer', 'Von Anna'));
+  await ok(vote('ben', entry));
+  await ok(hide('dora', entry));
+  await ok(confirm('anna', entry, false));
+  expect(await hidden('dora', card)).toEqual(['Von Anna']);
+  await ok(vote('ben', entry, false));
+  expect(await hidden('dora', card)).toEqual([]);
+  // There is nothing left to show or to hide.
+  await ok(hide('dora', entry, false));
+  await ok(hide('dora', entry));
+  expect(await answers(card)).toEqual([[null, 0, 0]]);
+  expect(await hidden('dora', card)).toEqual([]);
+});
+
+test('hiding and typing the same at the same moment never leaves two of them', async () => {
+  for (const round of range(1, 10)) {
+    const card = await newCard('anna');
+    const entry = await ok(add('anna', card, 'answer', `Text ${round}`));
+    await Promise.all([ok(hide('dora', entry)), add('ben', card, 'answer', `text ${round}`)]);
+    expect((await answers(card)).map(([body]) => body)).toEqual([null]);
+    await Promise.all([
+      ok(hide('dora', entry, false)),
+      add('ben', card, 'answer', `text ${round}`),
+    ]);
+    expect((await answers(card)).map(([body]) => body)).toEqual([`Text ${round}`]);
+  }
+});
+
+test('only an admin of the university hides, also in a closed room', async () => {
+  const card = await newCard('anna');
+  const entry = await ok(add('anna', card, 'answer', 'Von Anna'));
+  for (const login of ['anna', 'ben', 'cleo', 'emil', 'finn', null] as const) {
+    await refused('42501', hide(login, entry));
+    await refused('42501', hide(login, entry, false));
+  }
+  await refused('42501', hide('dora', randomUUID()));
+  await refused('22023', hide('dora', entry, null));
+  expect(await answers(card)).toEqual([['Von Anna', 1, 0]]);
+
+  const id = '00000000-0000-4000-e000-000000000006';
+  const dora = await api('dora');
+  await ok(dora.rpc('save_recall_room', room(id, 'zum Ausblenden')));
+  const inClosed = randomUUID();
+  await ok(addCard('ben', { p_id: inClosed, p_room_id: id, p_topic: 'Unsinn' }));
+  const db = (await as('dora')).from('recall_entries').select('id').eq('card_id', inClosed);
+  const [topic] = await ok(db);
+  await ok(dora.rpc('save_recall_room', room(id, 'zum Ausblenden', { p_opens_at: inHours(1) })));
+  await ok(hide('dora', topic.id));
+  expect(await read('ben', inClosed)).toEqual([['topic', null, 1, 0]]);
+  await ok(hide('dora', topic.id, false));
+  expect(await read('ben', inClosed)).toEqual([['topic', 'Unsinn', 1, 0]]);
+});
+
 test('only an answer can be the right one', async () => {
   const card = await newCard('anna');
   const question = await ok(add('anna', card, 'question', 'Was hört man?'));
@@ -380,6 +486,11 @@ test('nobody writes past the functions, not even an admin', async () => {
       );
       await refused('42501', table().delete().eq('id', entry));
     }
+    // The only one without an id of its own.
+    const texts = () => db.from('recall_hidden_texts');
+    await refused('42501', texts().insert({ entry_id: entry, body: 'x' }));
+    await refused('42501', texts().update({ body: 'x' }).eq('entry_id', entry));
+    await refused('42501', texts().delete().eq('entry_id', entry));
   }
 });
 
@@ -527,6 +638,26 @@ test('in the app: one starts a question, another one confirms, adds and votes', 
   await annas.goto(`/recall/${CLOSED}`);
   await expect(annas.getByText('Eintragen geht gerade nicht')).toBeVisible();
   await expect(annas.getByLabel('Neue Frage: Worum ging es?')).toHaveCount(0);
+  expect(problems.flat()).toEqual([]);
+});
+
+test('in the app: an admin hides a text and shows it again', async ({ page }) => {
+  const card = await newCard('anna');
+  await ok(add('anna', card, 'answer', 'Unsinn von Anna'));
+  await ok(add('ben', card, 'answer', 'Unsinn von Anna'));
+  const problems = await logIn(page, 'dora');
+  const text = page.getByRole('listitem').filter({ hasText: 'Unsinn von Anna' });
+
+  await page.goto(`/recall/${ROOM}/${card}`);
+  await text.getByRole('button', { name: 'Ausblenden' }).click();
+  await expect(page.getByText('Ausgeblendet. Unter')).toBeVisible();
+  expect(await answers(card)).toEqual([[null, 2, 0]]);
+
+  await page.getByRole('link', { name: 'Alle Fragen' }).click();
+  await expect(text).toContainText('Antwort zu „Aortenstenose, Auskultation“');
+  await text.getByRole('button', { name: 'Wieder einblenden' }).click();
+  await expect(page.getByText('Wieder eingeblendet.')).toBeVisible();
+  expect(await answers(card)).toEqual([['Unsinn von Anna', 2, 0]]);
   expect(problems.flat()).toEqual([]);
 });
 

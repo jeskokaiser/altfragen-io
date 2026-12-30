@@ -57,7 +57,7 @@ worker, which also polls every 60 s and writes `questions.subject`.
 
 **Writing down an exam together** (in the making). An admin of a university
 creates a room for an exam (`recall_rooms`) in the admin panel, and the exam on the dashboard leads to it. Its members add cards, confirm each other's
-texts and vote for the right answer on `/recall/:roomId`, all through `api.*_recall_*`. See "Writing down an
+texts and vote for the right answer on `/recall/:roomId`, all through `api.*_recall_*`. An admin can hide a text (`recall_hidden_texts`). See "Writing down an
 exam together" in `docs/modernisation.md`.
 
 **Error reports.** `src/lib/errorReporting.ts` sends uncaught errors, render

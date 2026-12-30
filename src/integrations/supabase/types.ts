@@ -41,6 +41,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      hide_recall_entry: {
+        Args: { p_entry_id: string; p_hide: boolean }
+        Returns: undefined
+      }
       load_session_choices: {
         Args: { p_exam_names?: string[] }
         Returns: {
@@ -1343,6 +1347,36 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "recall_cards"
             referencedColumns: ["room_id", "id"]
+          },
+        ]
+      }
+      recall_hidden_texts: {
+        Row: {
+          body: string
+          entry_id: string
+          hidden_at: string
+          text_key: string
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          entry_id: string
+          hidden_at?: string
+          text_key?: never
+        }
+        Update: {
+          body?: string
+          entry_id?: string
+          hidden_at?: string
+          text_key?: never
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recall_hidden_texts_entry_id_fkey"
+            columns: ["entry_id"]
+            isOneToOne: true
+            referencedRelation: "recall_entries"
+            referencedColumns: ["id"]
           },
         ]
       }

@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/ds/States';
 import { RecallEntryForm } from '@/components/recall/RecallEntryForm';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
+import { RecallHiddenTexts } from '@/components/recall/RecallHiddenTexts';
 import { RecallOffline } from '@/components/recall/RecallOffline';
 import { useRecallDraft } from '@/hooks/useRecallDraft';
 import { useArrival, useRecallEntries, useRecallWrite } from '@/hooks/useRecallRoom';
@@ -66,7 +67,15 @@ function CardRows({
 }
 
 /** What is already there, first what still has gaps, and the field for a new question. */
-export function RecallCardList({ room, isOpen }: { room: RecallRoom; isOpen: boolean }) {
+export function RecallCardList({
+  room,
+  isOpen,
+  isAdmin,
+}: {
+  room: RecallRoom;
+  isOpen: boolean;
+  isAdmin: boolean;
+}) {
   const { data: entries, dataUpdatedAt, isError, refetch } = useRecallEntries(room.id);
   const navigate = useNavigate();
   const wantsNext = useLocation().state?.next === true;
@@ -132,6 +141,7 @@ export function RecallCardList({ room, isOpen }: { room: RecallRoom; isOpen: boo
         title="Vollständig"
         cards={cards.filter((card) => card.gaps.length === 0)}
       />
+      {isAdmin && entries && <RecallHiddenTexts roomId={room.id} entries={entries} />}
     </div>
   );
 }
