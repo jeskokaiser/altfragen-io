@@ -649,7 +649,7 @@ What is left to respect:
   until its foreign key cascades too.
 
 **Writing down an exam together: the database.** After an exam, everybody who sat it
-writes down together what they remember. This is the first step of a new feature: five
+writes down together what they remember. This is the first step of a new feature: six
 tables and the functions that write to them. Without a room nobody sees anything. A room (`recall_rooms`) is for one exam of a university, a card
 (`recall_cards`) for one question of it. An entry (`recall_entries`) is one text on a
 card: what the question was about, its wording, an answer, or its number.
@@ -669,6 +669,8 @@ card: what the question was about, its wording, an answer, or its number.
   (`set statistics 0`). Whoever changes the function rebuilds the index on it in the same
   migration (`reindex`). Once there are rooms, that migration first locks the table
   (`access exclusive`) and puts texts together that have become the same, or it fails.
+  It also writes the keys of the hidden texts anew
+  (`update public.recall_hidden_texts set body = body`).
 - A text keeps no characters that turn the direction of writing: with them it could look
   like another one than is stored.
 - Rooms, cards and entries say nothing about who wrote them, so that a live view can
@@ -681,6 +683,16 @@ card: what the question was about, its wording, an answer, or its number.
   everybody without asking the rules, and says nothing of one that has become invisible.
   A text stays as long as anybody confirms it or votes for it. A page shows only entries
   with a `body`.
+- An admin of the university hides a text and shows it again (`api.hide_recall_entry`),
+  also in a closed room. That empties it as well, so nobody reads it in `recall_entries`
+  any more, whatever page asks. The text moves to `recall_hidden_texts`, which only those
+  admins read. Its confirmations and votes stay, and with the last one that is taken back
+  the hidden text is deleted for good. The functions allow that; the page does not show a
+  hidden text to those who stand behind it, so it has no button for it yet.
+- Meanwhile the same text is refused on that card (`23505`). Otherwise the next one to type
+  it would bring it back, and there would be two once it is shown again.
+- `recall_entries` keeps its default replica identity: with `full`, Realtime would send the
+  text to everybody at the moment it is hidden. Never publish `recall_hidden_texts`.
 - A confirmation that is taken back stays as a row with `confirmed` false. So its author
   remains the author, and the limit of 2,000 texts per person and room cannot be walked
   around by adding and taking back.
@@ -689,7 +701,7 @@ card: what the question was about, its wording, an answer, or its number.
   again by moving that time. Taking back works in a closed room, too.
 - An account that is deleted leaves its texts and the numbers, without the person.
 - Still to come: the way into a room (below), the live view (publish `recall_rooms`,
-  `recall_cards` and `recall_entries`), putting two cards together, hiding what does not belong there, and
+  `recall_cards` and `recall_entries`), putting two cards together, and
   taking confirmed cards over into `questions`. Each needs at most new columns. The privacy
   policy has to name what a room stores before the first one opens.
 - Checked by hand only: the limit of 2,000 texts, deleting an account that has written in
@@ -715,6 +727,8 @@ in `src/utils/recallCards.ts`.
   tab: it is in `sessionStorage`, as the privacy policy says in section 8.
 - Answers keep the order in which they were written, whatever people click: nobody shall
   hit another one than they have read.
+- An admin finds "Ausblenden" at every text but an own one that can simply be deleted, and
+  below the list of the room what is hidden (`RecallHiddenTexts.tsx`).
 - Until there is a live view the page asks again: every 10 seconds for one card, every 30
   for the list of a room.
 - An admin creates a room in the admin panel (`RecallRoomPanel.tsx`), closes it again by
@@ -726,7 +740,8 @@ in `src/utils/recallCards.ts`.
   September is summer, the rest winter. The name alone would match the exams of years ago.
 - Still to come: a link that survives the login and the first visit, which both end
   elsewhere today.
-- `e2e/recall-room.spec.ts` covers the page in CI, `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
+- `e2e/recall-room.spec.ts` covers the page in CI, `e2e/recall-hide.spec.ts` what an admin
+  hides, `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
   `e2e/testproject/` has two accounts write in the same room of a real database.
 
 **The API row cap is handled where it bites.** The API returns at most 20,000

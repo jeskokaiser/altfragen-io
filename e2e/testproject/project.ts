@@ -114,7 +114,7 @@ export const cleanUp = async (mark: string, accounts: Login[] = NAMES) => {
  * Log in through the form. The returned list collects what the page should not
  * have done: talk to another host, or get an error from the database.
  */
-export const login = async (page: Page, account: Account): Promise<string[]> => {
+export const login = async (page: Page, account: Login): Promise<string[]> => {
   const problems: string[] = [];
   await page.route(
     (url) => url.hostname !== 'localhost' && url.origin !== new URL(SUPABASE_URL).origin,
@@ -130,11 +130,11 @@ export const login = async (page: Page, account: Account): Promise<string[]> => 
   });
   await page.addInitScript(
     (id) => localStorage.setItem(`hasSeenTutorial_${id}`, 'true'),
-    ACCOUNTS[account].id,
+    LOGINS[account].id,
   );
 
   await page.goto('/auth');
-  await page.getByLabel('E-Mail').fill(ACCOUNTS[account].email);
+  await page.getByLabel('E-Mail').fill(LOGINS[account].email);
   await page.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
   await expect(page).toHaveURL('/dashboard');

@@ -7,11 +7,14 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/ds/States';
 import { RecallCardList } from '@/components/recall/RecallCardList';
 import { RecallCardView } from '@/components/recall/RecallCardView';
 import { Button } from '@/components/ui/button';
+import { useAdminRole } from '@/hooks/useAdminRole';
 import { useHasCome, useRecallRoom } from '@/hooks/useRecallRoom';
 import type { RecallRoom } from '@/types/RecallRoom';
 
 function OpenOrClosed({ room, cardId }: { room: RecallRoom; cardId?: string }) {
   const isOpen = useHasCome(room.opensAt);
+  // Whoever sees the room is a member of its university, so an admin is one of it, too.
+  const { isAdmin } = useAdminRole();
   return (
     <>
       {!isOpen && (
@@ -22,9 +25,15 @@ function OpenOrClosed({ room, cardId }: { room: RecallRoom; cardId?: string }) {
       )}
       {cardId ? (
         // A key: what is typed for one card must not appear on the next.
-        <RecallCardView key={cardId} room={room} cardId={cardId} isOpen={isOpen} />
+        <RecallCardView
+          key={cardId}
+          room={room}
+          cardId={cardId}
+          isOpen={isOpen}
+          isAdmin={isAdmin}
+        />
       ) : (
-        <RecallCardList room={room} isOpen={isOpen} />
+        <RecallCardList room={room} isOpen={isOpen} isAdmin={isAdmin} />
       )}
     </>
   );

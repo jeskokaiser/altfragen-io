@@ -78,6 +78,7 @@ const TABLES = {
   recall_cards: 'own test',
   recall_confirmations: 'own test',
   recall_entries: 'own test',
+  recall_hidden_texts: 'own test',
   recall_rooms: 'own test',
   recall_votes: 'own test',
   university_moderators: 'own test',

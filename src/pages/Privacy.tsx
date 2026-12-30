@@ -71,7 +71,9 @@ const Privacy = () => {
                   Text stammt, wird ihnen nicht angezeigt. Wir speichern diese Zuordnung, damit jede
                   Person nur einmal zählt, damit Sie Ihre Einträge zurücknehmen können und um
                   Missbrauch zu begrenzen. Aus bestätigten Texten können Fragen im gemeinsamen
-                  Fragenbestand Ihrer Universität werden.
+                  Fragenbestand Ihrer Universität werden. Blendet ein Admin Ihrer Universität einen
+                  Text aus, können ihn nur noch Admins lesen. Wir löschen ihn, sobald ihn niemand
+                  mehr bestätigt und niemand mehr für ihn stimmt.
                 </li>
                 <li>
                   <strong>Nutzungsdaten:</strong> Trainings-Sessions, Ihre Antworten, Ihre
