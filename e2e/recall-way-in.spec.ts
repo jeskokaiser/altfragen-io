@@ -38,7 +38,15 @@ const seed = (changes: Tables = {}): Tables => ({
   profiles: [{ id: USER.id, university_id: 'u1', is_email_verified: true, is_admin: true }],
   universities: [{ id: 'u1', name: 'Testuni' }],
   subscribers: [],
-  questions: ['E3', 'F3'].map((exam_name) => ({ id: exam_name, exam_name, university_id: 'u1' })),
+  questions: [
+    ...['E3', 'F3'].map((exam_name) => ({
+      id: exam_name,
+      exam_name,
+      visibility: 'university',
+      university_id: 'u1',
+    })),
+    { id: 'own', exam_name: 'Meine Sammlung', visibility: 'private', user_id: USER.id },
+  ],
   recall_rooms: [],
   recall_entries: [],
   ...changes,
@@ -97,8 +105,14 @@ test('without a room, or when they do not load, the dashboard stays as it was', 
   await expect(page.getByRole('button', { name: 'Neue Session erstellen' })).toBeVisible();
   await expect(page.getByText('Gedächtnisprotokoll')).toHaveCount(0);
 
-  await page.route('**/rest/v1/recall_rooms*', (route) => route.abort());
+  let tries = 0;
+  await page.route('**/rest/v1/recall_rooms*', (route) => {
+    tries += 1;
+    return route.abort();
+  });
   await page.reload();
+  // The last one of them.
+  await expect.poll(() => tries, { timeout: 10_000 }).toBe(3);
   await expect(page.getByRole('button', { name: 'Neue Session erstellen' })).toBeVisible();
   await expect(page.getByText('Gedächtnisprotokoll')).toHaveCount(0);
 });
@@ -122,6 +136,10 @@ test('an admin creates a room, copies its link and closes it again', async ({ pa
   const create = page.getByRole('button', { name: 'Raum anlegen' });
   await expect(create).toBeDisabled();
 
+  // Only what the university has: everybody in it will read the name of the room.
+  await page.getByLabel('Fragensatz', { exact: true }).click();
+  await expect(page.getByRole('option')).toHaveText(['E3', 'F3']);
+  await page.keyboard.press('Escape');
   await choose(page, 'Fragensatz', 'E3');
   await expect(create).toBeDisabled();
   await opensAt(page).fill('2026-06-01T16:30');
@@ -147,6 +165,7 @@ test('an admin creates a room, copies its link and closes it again', async ({ pa
   );
 
   await page.getByRole('button', { name: `Ändern: ${title}` }).click();
+  await expect(page.getByText('Raum ändern', { exact: true })).toBeFocused();
   await expect(page.getByLabel('Fragensatz', { exact: true })).toHaveText('E3');
   await expect(opensAt(page)).toHaveValue('2026-06-01T16:30');
   const later = new Date(now.getTime() + 48 * HOUR);
@@ -158,7 +177,46 @@ test('an admin creates a room, copies its link and closes it again', async ({ pa
   expect(Date.parse(String(tables.recall_rooms[0].opens_at))).toBeGreaterThan(Date.now());
 });
 
+test('a room can be closed although its question set is gone', async ({ page }) => {
+  const tables = seed({ recall_rooms: [room('r1', 'Umbenannt')] });
+  // The question sets come late, so somebody can be faster.
+  await login(page, tables);
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/rest/v1/questions*', async (route) => {
+    await asked;
+    return route.fallback();
+  });
+  await page.goto('/ai-commentary');
+  await page.getByRole('tab', { name: 'Protokolle' }).click();
+  await page.getByRole('button', { name: /^Ändern: Umbenannt/ }).click();
+  const name = page.getByLabel('Fragensatz', { exact: true });
+  await expect(name).toHaveText('Umbenannt');
+  answer();
+  await name.click();
+  await expect(page.getByRole('option')).toHaveText(['E3', 'F3', 'Umbenannt']);
+  await page.keyboard.press('Escape');
+  await expect(name).toHaveText('Umbenannt');
+
+  await opensAt(page).fill(forField(new Date(now.getTime() + 48 * HOUR)));
+  await page.getByRole('button', { name: 'Änderung speichern' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Umbenannt' })).toContainText(
+    'Geschlossen',
+  );
+  expect(tables.recall_rooms).toMatchObject([{ id: 'r1', exam_name: 'Umbenannt' }]);
+});
+
+test('a time in another semester than the chosen one is pointed out', async ({ page }) => {
+  await openPanel(page, seed());
+  const hint = page.getByText('Der Raum erscheint nur bei Prüfungen mit einem Datum im');
+  await opensAt(page).fill(forField(now));
+  await expect(hint).toHaveCount(0);
+  await opensAt(page).fill(`${now.getFullYear() + 2}-02-15T16:30`);
+  await expect(hint).toBeVisible();
+});
+
 test('a room there is already is refused, and what was typed stays', async ({ page }) => {
+  const time = forField(now);
   await openPanel(page, seed({ recall_rooms: [room('r1', 'F3')] }));
   await page.route('**/rpc/save_recall_room', (route) =>
     route.fulfill({
@@ -168,12 +226,12 @@ test('a room there is already is refused, and what was typed stays', async ({ pa
     }),
   );
   await choose(page, 'Fragensatz', 'F3');
-  await opensAt(page).fill('2026-06-01T16:30');
+  await opensAt(page).fill(time);
   await page.getByRole('button', { name: 'Raum anlegen' }).click();
   await expect(page.getByRole('alert')).toContainText(
     'Für diesen Fragensatz gibt es in diesem Semester schon einen Raum.',
   );
-  await expect(opensAt(page)).toHaveValue('2026-06-01T16:30');
+  await expect(opensAt(page)).toHaveValue(time);
 });
 
 test('sent again after a lost reply, it is still one room', async ({ page }) => {
@@ -184,6 +242,9 @@ test('sent again after a lost reply, it is still one room', async ({ page }) => 
     if (route.request().method() !== 'POST') return route.fallback();
     ids.push(route.request().postDataJSON().p_id);
     if (ids.length > 1) return route.fallback();
+    // The database has it, and only the reply gets lost.
+    const call = route.request().postDataJSON();
+    tables.recall_rooms.push(room(call.p_id, call.p_exam_name));
     return route.abort();
   });
   await choose(page, 'Fragensatz', 'E3');

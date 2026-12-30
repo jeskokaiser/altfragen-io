@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { format } from 'date-fns';
@@ -19,8 +20,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useAuth } from '@/contexts/AuthContext';
 import { useHasCome, useRecallRooms, useSaveRecallRoom } from '@/hooks/useRecallRoom';
-import { listQuestionExamNames } from '@/services/QuestionSearchService';
+import { listExamNameCounts } from '@/services/UpcomingExamService';
 import type { RecallRoom, Semester } from '@/types/RecallRoom';
 import { roomTitle, semesterLabel, semesterOf, semestersAround } from '@/utils/recallRooms';
 
@@ -43,6 +45,8 @@ const errorText = (error: unknown) => {
   switch ((error as { code?: string } | null)?.code) {
     case '23505':
       return 'Für diesen Fragensatz gibt es in diesem Semester schon einen Raum.';
+    case '23514':
+      return 'Der Name des Fragensatzes ist zu lang, höchstens 200 Zeichen gehen.';
     case '42501':
       return 'Das darf nur ein Admin mit Uni und bestätigter E-Mail-Adresse.';
     default:
@@ -117,21 +121,28 @@ function RoomRow({
  * one, so everything about it can be changed, and moving the time closes it again.
  */
 export function RecallRoomPanel() {
+  const { universityId } = useAuth();
   const [draft, setDraft] = useState(newDraft);
-  const formRef = useRef<HTMLFormElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const { data: rooms, isError, refetch } = useRecallRooms();
   const save = useSaveRecallRoom();
   const { data: examNames, isError: examNamesFailed } = useQuery({
-    queryKey: ['exam-names', 'all'],
-    queryFn: listQuestionExamNames,
+    // The same key and the same rows as the dialog that links question sets to an exam.
+    queryKey: ['exam-names', 'university', universityId],
+    queryFn: () =>
+      universityId ? listExamNameCounts({ visibility: 'university', universityId }) : [],
+    select: (sets) => sets.map(({ exam_name }) => exam_name),
+    enabled: !!universityId,
   });
 
   // Not from which button somebody came: one that failed may be stored all the same.
   const isChange = !!rooms?.some((room) => room.id === draft.id);
   const change = (changes: Partial<Draft>) => setDraft((before) => ({ ...before, ...changes }));
-  const start = (next: Draft) => {
+  /** The button somebody has pressed for it goes away or is far below, so the title takes over. */
+  const start = (next: Draft, focus?: FocusOptions) => {
     save.reset();
-    setDraft(next);
+    flushSync(() => setDraft(next));
+    titleRef.current?.focus(focus);
   };
 
   // What the room has already must be there to choose, however old it is.
@@ -143,13 +154,16 @@ export function RecallRoomPanel() {
     ]),
   );
 
+  const semesterOfTime = draft.opensAt ? semesterOf(new Date(draft.opensAt)) : draft;
+  const isOtherSemester = semesterLabel(semesterOfTime) !== semesterLabel(draft);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const room = { ...draft, opensAt: new Date(draft.opensAt).toISOString() };
     save.mutate(room, {
       onSuccess: () => {
         toast.success(`Gespeichert: ${roomTitle(room)}`);
-        start(newDraft());
+        start(newDraft(), { preventScroll: true });
       },
     });
   };
@@ -158,10 +172,12 @@ export function RecallRoomPanel() {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>{isChange ? 'Raum ändern' : 'Raum für ein Gedächtnisprotokoll'}</CardTitle>
+          <CardTitle ref={titleRef} tabIndex={-1} className="scroll-mt-24 focus:outline-none">
+            {isChange ? 'Raum ändern' : 'Raum für ein Gedächtnisprotokoll'}
+          </CardTitle>
         </CardHeader>
         <CardContent>
-          <form ref={formRef} onSubmit={submit} className="space-y-4">
+          <form onSubmit={submit} className="space-y-4">
             <p className="max-w-prose text-sm text-muted-foreground">
               Im Raum schreiben alle, die eine Klausur geschrieben haben, gemeinsam auf, was sie
               noch wissen. Sobald es ihn gibt, können ihn alle Mitglieder deiner Uni mit bestätigter
@@ -177,7 +193,8 @@ export function RecallRoomPanel() {
               <Label htmlFor="recall-exam-name">Fragensatz</Label>
               <Select
                 value={draft.examName}
-                onValueChange={(examName) => change({ examName })}
+                // In a form it reports '' while it does not know the value yet.
+                onValueChange={(examName) => examName && change({ examName })}
                 disabled={save.isPending}
               >
                 <SelectTrigger id="recall-exam-name" aria-describedby="recall-exam-name-hint">
@@ -236,6 +253,13 @@ export function RecallRoomPanel() {
               </p>
             </div>
 
+            {isOtherSemester && (
+              <Callout variant="warning">
+                Dieser Zeitpunkt liegt im {semesterLabel(semesterOfTime)}, gewählt ist{' '}
+                {semesterLabel(draft)}. Der Raum erscheint nur bei Prüfungen mit einem Datum im
+                gewählten Semester.
+              </Callout>
+            )}
             {save.isError && <Callout variant="danger">{errorText(save.error)}</Callout>}
 
             <div className="flex flex-wrap gap-2">
@@ -273,10 +297,7 @@ export function RecallRoomPanel() {
                   key={room.id}
                   room={room}
                   isSaving={save.isPending}
-                  onEdit={() => {
-                    start(toDraft(room));
-                    formRef.current?.scrollIntoView({ block: 'center' });
-                  }}
+                  onEdit={() => start(toDraft(room))}
                 />
               ))}
             </ul>
