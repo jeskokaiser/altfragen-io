@@ -127,6 +127,10 @@ people read only their own rows: the API finds a row only by reading it.
 Never edit a migration that is already applied, the baseline included; write a
 new one.
 
+When a new migration copies old rows into the schema `backup`, leave out whose they are
+(`user_id`, `created_by`) and what a user typed for themselves: deleting an account does
+not reach those copies. The two that copied whole rows hold only the owner's own tests.
+
 **Never point `supabase db push`, `db reset` or `migration repair` at the live
 project** (`--linked`, `--remote`, `--db-url`): a reset empties the database. Its
 migration history lists 27
