@@ -67,9 +67,10 @@ const FilterForm = forwardRef<FilterFormRef, FilterFormProps>(
       if (oldMin === minYear && oldMax === maxYear) return;
       boundsRef.current = [minYear, maxYear];
       const [from, to] = form.getValues('yearRange');
+      const inside = (year: number) => Math.min(Math.max(year, minYear), maxYear);
       form.setValue('yearRange', [
-        from <= oldMin ? minYear : Math.max(from, minYear),
-        to >= oldMax ? maxYear : Math.min(to, maxYear),
+        from <= oldMin ? minYear : inside(from),
+        to >= oldMax ? maxYear : inside(to),
       ]);
     }, [form, minYear, maxYear]);
 
