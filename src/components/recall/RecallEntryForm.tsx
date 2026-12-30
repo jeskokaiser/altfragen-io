@@ -1,4 +1,11 @@
-import { useId, useRef, type ChangeEvent, type FormEvent, type RefObject } from 'react';
+import {
+  useId,
+  useRef,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,6 +25,8 @@ interface RecallEntryFormProps {
   field: 'line' | 'text' | 'number';
   autoFocus?: boolean;
   isOpen: boolean;
+  /** Right below the field, where the keyboard of a phone does not cover it. */
+  belowField?: ReactNode;
   /** Gets the focus once the text is stored, instead of the field for the next one. */
   focusAfter?: RefObject<HTMLElement>;
   /** Rejects when it was not stored. The text stays in the field then. */
@@ -36,6 +45,7 @@ export function RecallEntryForm({
   field,
   autoFocus,
   isOpen,
+  belowField,
   focusAfter,
   onSubmit,
   onStored,
@@ -108,6 +118,7 @@ export function RecallEntryForm({
           onChange={type}
         />
       )}
+      {belowField}
       {hint && (
         <p id={`${id}-hint`} className="text-sm text-muted-foreground">
           {hint}

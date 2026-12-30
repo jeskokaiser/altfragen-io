@@ -29,7 +29,8 @@ const fold = (text: string) =>
     .replace(/\p{M}/gu, '')
     .replace(/[cz]/g, 'k');
 
-const split = (text: string) => fold(text).match(/[\p{L}\p{N}]+/gu) ?? [];
+const rawWords = (text: string) => text.normalize('NFC').match(/[\p{L}\p{N}]+/gu) ?? [];
+const split = (text: string) => rawWords(text).map(fold);
 
 /** They say nothing about what a question is about. */
 const IGNORED = new Set(
@@ -57,10 +58,25 @@ const COMMON = new Set(
   `),
 );
 
-const wordsOf = (text: string) => [...new Set(split(text))].filter((word) => !IGNORED.has(word));
+/** What a text is about. In capitals it is an abbreviation: ALS and ALT are not "als", "alt". */
+const wordsOf = (text: string) => [
+  ...new Set(
+    rawWords(text)
+      .filter((word) => !IGNORED.has(fold(word)) || /^\p{Lu}{2,}$/u.test(word))
+      .map(fold),
+  ),
+];
+
+/** The same for two texts that differ in no word. */
+const keyOf = (text: string) => split(text).join(' ');
 
 /** Also a single letter or digit: "Hepatitis B" is not about everything with a B. */
 const isCommon = (word: string) => COMMON.has(word) || word.length === 1;
+
+/** Hypokaliämie is no typing error for Hyperkaliämie. */
+const areOpposites = (a: string, b: string) =>
+  (a.startsWith('hypo') && b.startsWith('hyper')) ||
+  (a.startsWith('hyper') && b.startsWith('hypo'));
 
 /** From 0, another word, to 1, the same. */
 const likeness = (a: string, b: string): number => {
@@ -73,13 +89,15 @@ const likeness = (a: string, b: string): number => {
 
   // What both begin and end with. It is all of the shorter one when that is the last part
   // of a compound (Stenose, Aortenstenose) or the other has a part in between
-  // (Aortenklappenstenose). In a long word two letters may be wrong.
+  // (Aortenklappenstenose).
   let start = 0;
   while (start < short.length && short[start] === long[start]) start += 1;
   let end = 0;
   while (end < short.length - start && short.at(-1 - end) === long.at(-1 - end)) end += 1;
-  const missing = short.length - start - end;
-  return missing === 0 || (missing <= 2 && short.length >= 8) ? 0.8 : 0;
+  if (start + end === short.length) return 0.8;
+  // In a long word up to two letters next to each other may be wrong.
+  const isTypingError = short.length >= 8 && long.length - start - end <= 2;
+  return isTypingError && !areOpposites(a, b) ? 0.8 : 0;
 };
 
 const bestLikeness = (word: string, others: string[]) =>
@@ -105,6 +123,7 @@ export const similarCardFinder = (entries: RecallEntry[]) => {
     const keywords = topics.flat();
     return {
       shown: { id, title, question: question === title ? undefined : question },
+      keys: texts.filter(({ kind }) => kind === 'topic').map(({ body }) => keyOf(body)),
       topics,
       keywords,
       words: [...keywords, ...wordsOf(question ?? '')],
@@ -112,27 +131,34 @@ export const similarCardFinder = (entries: RecallEntry[]) => {
     };
   });
 
+  const weights = new Map<string, number>();
   /** A word that many cards have tells little about which one is meant. */
-  const weigh = (word: string) =>
-    (isCommon(word) ? 0.1 : 1) /
-    Math.max(1, cards.filter(({ words }) => bestLikeness(word, words) > 0).length);
+  const weigh = (word: string) => {
+    const having = () => cards.filter(({ words }) => bestLikeness(word, words) > 0).length;
+    // Kept, because this looks at every card.
+    const weight = weights.get(word) ?? (isCommon(word) ? 0.1 : 1) / Math.max(1, having());
+    weights.set(word, weight);
+    return weight;
+  };
 
   /** How much of what `words` say the others say, too: from 0 to 1. */
   const share = (words: string[], others: string[]) => {
     const rates = words.map((word) => bestLikeness(word, others));
-    // Weighing looks at every card, and most have nothing in common with what is typed.
+    // Most cards have nothing in common with what is typed.
     if (!words.some((word, n) => rates[n] > 0 && !isCommon(word))) return 0;
-    const weights = words.map(weigh);
     const sum = (numbers: number[]) => numbers.reduce((total, number) => total + number, 0);
-    return sum(weights.map((weight, n) => weight * rates[n])) / sum(weights);
+    return sum(words.map((word, n) => weigh(word) * rates[n])) / sum(words.map(weigh));
   };
 
   return (text: string): SimilarRecallCard[] => {
     const typed = wordsOf(text);
+    const key = keyOf(text);
     const found = cards
-      .map(({ shown, topics, keywords, words, since }) => {
-        // Either way around: one of the two can say more than the other.
+      .map(({ shown, keys, topics, keywords, words, since }) => {
+        // Either way around: one of the two can say more than the other. The very same
+        // keyword counts whatever its words are, as in "B-Symptomatik".
         const byKeyword = Math.max(
+          key && keys.includes(key) ? 1 : 0,
           share(typed, keywords),
           ...topics.map((topic) => share(topic, typed)),
         );

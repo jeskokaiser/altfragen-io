@@ -82,7 +82,7 @@ export function RecallCardList({
   const wantsNext = useLocation().state?.next === true;
   const add = useRecallWrite({ roomId: room.id, cardId: 'new' }, addRecallCard);
   const place = `${room.id}/new/topic`;
-  const { draft, change, clear } = useRecallDraft(place);
+  const { draft, change } = useRecallDraft(place);
   const arrive = useArrival();
   const viewRef = useRef<HTMLDivElement>(null);
 
@@ -120,16 +120,15 @@ export function RecallCardList({
               autoFocus={wantsNext}
               isOpen={isOpen}
               onSubmit={addCard}
+              // Not while it is being saved: it would find the very question it creates.
+              belowField={
+                entries &&
+                isOpen &&
+                !draft.isSaving && (
+                  <SimilarRecallCards roomId={room.id} entries={entries} text={draft.text} />
+                )
+              }
             />
-            {/* Not while it is being saved: it would find the very question it creates. */}
-            {entries && isOpen && !draft.isSaving && (
-              <SimilarRecallCards
-                roomId={room.id}
-                entries={entries}
-                text={draft.text}
-                onChoose={clear}
-              />
-            )}
           </CardContent>
         </Card>
       )}

@@ -58,8 +58,6 @@ test('whoever types a question that is there already is led to it', async ({ pag
   await openRoom(page, tables);
   await expect(page.getByText('Meinst du diese?')).toHaveCount(0);
 
-  const create = page.getByRole('button', { name: 'Frage anlegen' });
-  const before = await create.boundingBox();
   await field(page).pressSequentially('Aort');
   await expect(similar(page)).toBeVisible();
   await field(page).fill('Aortenklappenstenose');
@@ -67,16 +65,13 @@ test('whoever types a question that is there already is led to it', async ({ pag
   await expect(similar(page).getByRole('listitem')).toHaveText([
     'Aortenstenose, AuskultationWelches Geräusch hört man?',
   ]);
-  // Whoever goes on to the button does not hit something else instead.
-  expect(await create.boundingBox()).toEqual(before);
   expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBe(320);
+  // Next after the field, on the screen and with the Tab key: the keyboard of a phone
+  // covers what is further down.
+  await field(page).press('Tab');
+  await expect(similar(page).getByRole('link')).toBeFocused();
 
-  const link = similar(page).getByRole('link');
-  // Only a look at it, in another tab.
-  await link.click({ modifiers: ['ControlOrMeta'] });
-  await expect(field(page)).toHaveValue('Aortenklappenstenose');
-
-  await link.click();
+  await similar(page).getByRole('link').click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Aortenstenose, Auskultation' }),
   ).toBeFocused();
@@ -85,6 +80,34 @@ test('whoever types a question that is there already is led to it', async ({ pag
   await page.getByRole('link', { name: 'Nächste Frage eintragen' }).click();
   await expect(field(page)).toBeFocused();
   await expect(field(page)).toHaveValue('');
+});
+
+test('what somebody has typed stays when the suggestion was not the one', async ({ page }) => {
+  const tables = seed();
+  await openRoom(page, tables);
+  await field(page).fill('Aortenklappenstenose');
+
+  // Taken back meanwhile, which this page does not know yet.
+  const texts = tables.recall_entries;
+  tables.recall_entries = texts.filter((row) => row.card_id !== 'c1');
+  await similar(page).getByRole('link').click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Diese Frage gibt es nicht mehr' }),
+  ).toBeVisible();
+  tables.recall_entries = texts;
+  await page.getByRole('link', { name: 'Alle Fragen' }).click();
+  await expect(field(page)).toHaveValue('Aortenklappenstenose');
+
+  // Another question than they thought.
+  await similar(page).getByRole('link').click();
+  await expect(page.getByLabel('Antwort ergänzen')).toBeVisible();
+  await page.getByRole('link', { name: 'Alle Fragen' }).click();
+  await expect(field(page)).toHaveValue('Aortenklappenstenose');
+
+  // And when somebody only looks at another question in between.
+  await page.getByRole('link', { name: /Pankreatitis/ }).click();
+  await page.getByRole('link', { name: 'Nächste Frage eintragen' }).click();
+  await expect(field(page)).toHaveValue('Aortenklappenstenose');
 });
 
 test('whoever means another one creates it all the same', async ({ page }) => {

@@ -37,6 +37,11 @@ describe('similarCardFinder', () => {
     'EKG bei Hyperkaliämie',
     'Masern',
     'Abszess',
+    'ALS',
+    'Hyperkalzämie',
+    'Polyneuropathie',
+    'Thrombozytopenie',
+    'B-Symptomatik',
   );
 
   it.each([
@@ -48,6 +53,13 @@ describe('similarCardFinder', () => {
     ['two letters the wrong way round', 'Penumonie', ['Pneumonie, Erreger']],
     ['a letter missing', 'pankratitis', ['Pankreatitis, Lipase']],
     ['the Latin spelling', 'Coloncarcinom', ['Kolonkarzinom']],
+    ['an abbreviation that is written like "als"', 'ALS', ['ALS']],
+    ['the same in small letters', 'als', ['ALS']],
+    [
+      'the very same keyword, though it could stand on any card',
+      'B-Symptomatik',
+      ['B-Symptomatik'],
+    ],
     ['an umlaut in two letters', 'Oesophagus', ['Ösophagusvarizen']],
     ['an umlaut in two characters', 'O\u0308sophagus', ['Ösophagusvarizen']],
     [
@@ -70,6 +82,10 @@ describe('similarCardFinder', () => {
     ['a short word that is only similar', 'EEG'],
     ['a letter that is the same', 'Vitamin B'],
     ['a word with two letters changed', 'Magen'],
+    ['the opposite', 'Hypokalzämie'],
+    ['a long word that begins and ends the same', 'Polyurie'],
+    ['another one of these', 'Thrombose'],
+    ['a sentence with "als" in it', 'Was kommt als Nächstes'],
     ['a short word whose letters are at both ends of another', 'ASS'],
   ])('suggests nothing: %s', (_, typed) => {
     expect(suggested(room, typed)).toEqual([]);
@@ -111,6 +127,19 @@ describe('similarCardFinder', () => {
   it('shows three at most, and a new one does not push the others down', () => {
     const entries = roomOf('Gicht 1', 'Gicht 2', 'Gicht 3', 'Gicht 4');
     expect(suggested(entries, 'Gicht')).toEqual(['Gicht 1', 'Gicht 2', 'Gicht 3']);
+  });
+
+  it('keeps up with typing in a full room', () => {
+    // As the search looks again at every letter. Once every card weighed anew, 100 times this.
+    const wording = Array.from({ length: 60 }, (_, n) => `Wort${n}lang`).join(' ');
+    const entries = Array.from({ length: 120 }, (_, n) => [
+      text(`c${n}`, 'topic', `Gicht${n} Anfall${n}`),
+      text(`c${n}`, 'question', wording),
+    ]).flat();
+    const find = similarCardFinder(entries);
+    const began = performance.now();
+    find(wording.slice(0, 200));
+    expect(performance.now() - began).toBeLessThan(500);
   });
 
   it('counts a word that many cards have less than one that few have', () => {

@@ -736,9 +736,10 @@ in `src/utils/recallCards.ts`.
   be changed.
 - Whoever types a keyword for a new question is shown up to three that are there already and
   could be the same ("Meinst du diese?", `SimilarRecallCards.tsx`, tested in
-  `e2e/recall-similar.spec.ts`). It is an offer and holds nobody up. The page has all texts of
-  the room, so it looks itself (`src/utils/similarRecallCards.ts`) and asks the database
-  nothing. It knows compounds, typing errors and Latin spellings, but no synonyms:
+  `e2e/recall-similar.spec.ts`). It is an offer and holds nobody up. What is typed stays
+  when they go there, until they go on to the next question from there. The page has all
+  texts of the room, so it looks itself (`src/utils/similarRecallCards.ts`) and asks the
+  database nothing. It knows compounds, typing errors and Latin spellings, but no synonyms:
   "Myokardinfarkt" does not find "Herzinfarkt".
 - An exam on the dashboard leads to its room from the day the room opens
   (`RecallRoomLink.tsx`). They belong together when the exam is linked to the question set
