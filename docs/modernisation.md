@@ -906,6 +906,29 @@ or, better, ask for less: the subject picker needs 121 names, not 24,333
 rows, and gets them from `list_question_subjects()`, a `SECURITY INVOKER`
 function that returns one array, which no row cap applies to.
 
+**Question sets: the clear cases of a module under another name are merged.** Some uploads had put
+the semester or the kind of exam into the name of the set ("WS25 D2 Klausur"). Whoever
+trained D2 did not see those questions unless the exam named every such set. The migration
+`merge_question_set_names` gave the clear cases the name of their module; semester and year
+were in `exam_semester` and `exam_year` already.
+
+- Exams link sets by name, so whoever renames one changes `upcoming_exams.exam_name` in the
+  same transaction, or the exams lose their questions. The same goes for
+  `recall_rooms.exam_name`, or the exam no longer leads to its room; there were no rooms yet.
+  One university has a set and semester only once there, whatever the capitals.
+- `subject_jobs.exam_name` is a record once a job is done. One that still waits looks for its
+  questions by that name, so none may be open.
+- An exam that names the module now has more questions, so its share of answered ones drops.
+- Renaming costs no AI commentary as long as no question is `pending`:
+  `ai_commentary_claim_next_batch` takes only those, and neither the trigger on `questions`
+  nor the function itself makes one `pending` because of its name or its `updated_at`.
+- Going back works from `backup.question_set_names_20261230`, and only in reverse order: a
+  later migration that changes the same exams has to be undone first.
+- Names are still free text, so an upload can bring such a name again until sets are chosen
+  from a list.
+- Still to come: the sets that hold the same questions a second time, first the duplicates,
+  then the name; and the questions shared without any set.
+
 **There are tests.** vitest runs from `npm run test`, inside `npm run verify`
 and in CI. 228 specs cover the places where a mistake is both plausible and
 invisible: the Stripe entitlement decisions, the user progress merge and
