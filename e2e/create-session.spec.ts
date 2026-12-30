@@ -293,6 +293,8 @@ test('question set and subject narrow the session, and a late count changes noth
   const arrived = page.waitForResponse('**/rpc/pick_session_questions');
   release();
   await arrived;
+  // Time for the wrong number to show.
+  await page.waitForTimeout(500);
   await expect(count(2)).toBeVisible();
 
   await submit.click();
@@ -387,4 +389,75 @@ test('when the question sets do not load, the dialog says so and tries again', a
   await dialog.getByRole('button', { name: 'Erneut versuchen' }).click();
   await expect(dialog.getByText('12 Fragen werden in dieser Session sein')).toBeVisible();
   await expect(submit).toBeEnabled();
+});
+
+test('without a connection an exam says so, and opens nothing later', async ({ page, context }) => {
+  const tables = seed();
+  tables.upcoming_exams = [
+    {
+      id: 'e1',
+      title: 'Meine Prüfung',
+      due_date: '2099-01-01',
+      created_by: USER.id,
+      exam_name: 'Testklausur',
+      created_at: now,
+    },
+  ];
+  await login(page, tables);
+  const start = page.getByRole('button', { name: 'Neue Session erstellen' });
+  await expect(start).toBeVisible();
+
+  let connected = false;
+  await page.route('**/rpc/load_session_choices', (route) =>
+    connected ? route.fallback() : route.abort(),
+  );
+  await context.setOffline(true);
+  await start.click();
+  await expect(page.getByText('Fehler beim Laden der Fragen für die Prüfung')).toBeVisible({
+    timeout: 10_000,
+  });
+  connected = true;
+  await context.setOffline(false);
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('dialog')).toBeHidden();
+});
+
+test('order and switches of the form reach the database', async ({ page }) => {
+  const { dialog, submit } = await openDialog(page, seed());
+  const picked = picks(page);
+
+  await dialog.getByLabel('Nur falsche Fragen').click();
+  await dialog.getByLabel('Nach Versuchen sortieren').click();
+  await submit.click();
+  await expect(page.getByRole('heading', { name: 'Frage 1 von 12' })).toBeVisible();
+  expect(picked).toEqual([
+    expect.objectContaining({ p_only_wrong: true, p_order: 'most_attempts', p_count: 20 }),
+  ]);
+});
+
+test('a year that arrives later keeps the filters and is part of the session', async ({ page }) => {
+  await page.clock.install();
+  const tables = seed();
+  const { dialog } = await openDialog(page, tables);
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(dialog).toBeHidden();
+
+  tables.questions.push({ ...tables.questions[0], id: 'q13', exam_year: '2026' });
+  await page.clock.fastForward(11_000);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/rpc/load_session_choices', async (route) => {
+    await held;
+    return route.fallback();
+  });
+  await page.getByRole('button', { name: 'Neue Session' }).first().click();
+  await dialog.getByRole('button', { name: 'Alle Fächer' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Anatomie' }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog.getByText('2025 - 2025')).toBeVisible();
+
+  release();
+  await expect(dialog.getByText('2025 - 2026')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Anatomie' })).toBeVisible();
+  await expect(dialog.getByText('13 Fragen werden in dieser Session sein')).toBeVisible();
 });

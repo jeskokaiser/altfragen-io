@@ -615,12 +615,15 @@ revert.
 sessions page loads the questions any more; the dashboard used to stay a skeleton until
 all of them had arrived. Going back is a revert.
 
-- The dialog loads the choice when it opens and keeps it for five minutes, as every query.
-  An upload throws the cache away. For an exam the dashboard loads it first, to say
-  so if there is no question, and the dialog finds it in the cache.
+- The dialog loads the choice whenever it opens. What an earlier visit has loaded is
+  shown meanwhile, and the form keeps what the user has set when more years arrive. For an
+  exam the dashboard loads it first, to say so if there is no question, and the dialog
+  takes it over from the cache.
 - The number at the bottom is a query of its own per set of filters. A reply that comes
   late belongs to other filters, so it no longer replaces the newer number.
-- Choosing goes to the network now. One click tries three times before it creates the session.
+- Choosing goes to the network now. One click tries three times before it creates the
+  session. Without a connection each of these calls fails after its tries instead of
+  waiting for one.
 - What users notice: "Neue Session" filters by their own difficulty, as an exam did
   already, and questions without a year are in it as long as nobody filters by year.
 - `filterQuestions` and `prioritizeQuestions` (`questionFilters.ts`) are left for the

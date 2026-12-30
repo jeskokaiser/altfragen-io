@@ -21,7 +21,8 @@ interface FilterFormProps {
   subjects: string[];
   years: string[];
   onSubmit: (values: FormValues) => void;
-  onChange?: (values: FormValues) => void;
+  /** The values once the user pauses, and null as soon as those are out of date. */
+  onChange?: (values: FormValues | null) => void;
 }
 
 export interface FilterFormRef {
@@ -58,6 +59,20 @@ const FilterForm = forwardRef<FilterFormRef, FilterFormProps>(
     const wrongQuestionsOnly = form.watch('wrongQuestionsOnly');
     const newQuestionsOnly = form.watch('newQuestionsOnly');
 
+    // An end of the slider stays the end when the years are loaded again and there are
+    // more of them. Otherwise an untouched slider would leave the new ones out.
+    const boundsRef = React.useRef([minYear, maxYear]);
+    useEffect(() => {
+      const [oldMin, oldMax] = boundsRef.current;
+      if (oldMin === minYear && oldMax === maxYear) return;
+      boundsRef.current = [minYear, maxYear];
+      const [from, to] = form.getValues('yearRange');
+      form.setValue('yearRange', [
+        from <= oldMin ? minYear : Math.max(from, minYear),
+        to >= oldMax ? maxYear : Math.min(to, maxYear),
+      ]);
+    }, [form, minYear, maxYear]);
+
     // Tell the parent about every change, and about the defaults.
     const onChangeRef = React.useRef(onChange);
     useEffect(() => {
@@ -68,6 +83,7 @@ const FilterForm = forwardRef<FilterFormRef, FilterFormProps>(
       let timer: ReturnType<typeof setTimeout>;
       const notify = () => {
         clearTimeout(timer);
+        onChangeRef.current?.(null);
         timer = setTimeout(() => onChangeRef.current?.(form.getValues()), CHANGE_DELAY_MS);
       };
       notify();
@@ -75,6 +91,7 @@ const FilterForm = forwardRef<FilterFormRef, FilterFormProps>(
       return () => {
         subscription.unsubscribe();
         clearTimeout(timer);
+        onChangeRef.current?.(null);
       };
     }, [form]);
 

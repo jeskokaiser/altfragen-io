@@ -18,7 +18,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useAuth } from '@/contexts/AuthContext';
-import { useTrainingSessions } from '@/hooks/useTrainingSessions';
+import { retryUnlessRefused, useTrainingSessions } from '@/hooks/useTrainingSessions';
 import { sessionChoicesQuery } from '@/hooks/sessionChoicesQuery';
 import { ErrorState, LoadingState } from '@/components/ds/States';
 import {
@@ -56,7 +56,7 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
   const formRef = useRef<FilterFormRef>(null);
   // 'all' or one exam_name ("B1", "C2" ...): the question set a user picks before the filters
   const [examName, setExamName] = useState('all');
-  // The form as the count below uses it, null until the form has reported it.
+  // The form as the count below uses it, null while the user is changing it.
   const [values, setValues] = useState<FormValues | null>(null);
 
   const choicesQuery = useQuery({
@@ -93,22 +93,23 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
     enabled: open && !!user?.id && !!countFilters,
     // Every answer can change it.
     staleTime: 0,
+    networkMode: 'always',
   });
   const questionCount =
-    values && countQuery.data !== undefined
+    values && countQuery.data !== undefined && !countQuery.isError
       ? Math.min(countQuery.data, values.questionCount)
       : null;
 
   const pickQuestions = useMutation({
     mutationFn: pickSessionQuestions,
     // It only reads. Without a connection it fails after these tries instead of waiting.
-    retry: 2,
+    retry: retryUnlessRefused,
     networkMode: 'always',
   });
 
   const chooseExamName = (name: string) => {
     setExamName(name);
-    // The form starts anew and reports its values again.
+    // They belong to the form that goes now.
     setValues(null);
   };
 
@@ -127,10 +128,7 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
   const visitRef = useRef(0);
 
   useEffect(() => {
-    if (open) {
-      setExamName('all');
-      setValues(null);
-    }
+    if (open) setExamName('all');
     return () => {
       visitRef.current += 1;
       // The user may delete it now, and sending it again would bring it back.
@@ -143,6 +141,7 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
     if (!formRef.current) return;
     const visit = visitRef.current;
     setIsSubmitting(true);
+    let session = unconfirmedRef.current;
     try {
       const formValues = formRef.current.getValues();
       const filterSettings = {
@@ -151,7 +150,6 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
         ...(context || {}),
       };
 
-      let session = unconfirmedRef.current;
       if (
         !session ||
         JSON.stringify([session.title, session.filter_settings]) !==
@@ -184,6 +182,8 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
       onCreated?.(session.id);
     } catch (e) {
       console.error(e);
+      // Closed before there was a session to create: nobody waits for it any more.
+      if (!session && visitRef.current !== visit) return;
       toast.error('Fehler beim Erstellen der Session');
     } finally {
       setIsSubmitting(false);
@@ -244,7 +244,7 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
 
               <FilterForm
                 // remount per question set so the year range starts at that set's years
-                key={JSON.stringify([examName, years])}
+                key={examName}
                 ref={formRef}
                 subjects={subjects}
                 years={years}
