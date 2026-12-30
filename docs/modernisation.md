@@ -682,7 +682,8 @@ card: what the question was about, its wording, an answer, or its number.
 - Still to come: the way into a room (below), the live view (publish `recall_rooms`,
   `recall_cards` and `recall_entries`), putting two cards together, hiding what does not belong there, and
   taking confirmed cards over into `questions`. Each needs at most new columns. The privacy
-  policy has to name what a room stores before the first one opens.
+  policy names what a room stores and what stays (sections 3, 4 and 9). Whoever changes
+  that changes the policy with it.
 - Checked by hand only: the limit of 2,000 texts, and deleting an account that has
   written in a room.
 
