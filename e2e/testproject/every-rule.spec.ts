@@ -70,7 +70,8 @@ const TABLES = {
   user_preferences: 'own',
   user_private_ai_quota: 'own',
   user_progress: 'own',
-  // Rules of their own, each with a test below, in access.spec.ts or recall-rooms.spec.ts.
+  // Rules of their own, each with a test below, in access.spec.ts, recall-rooms.spec.ts or
+  // uploads.spec.ts.
   campaigns: 'own test',
   profiles: 'own test',
   question_comments: 'own test',
@@ -83,6 +84,7 @@ const TABLES = {
   recall_votes: 'own test',
   university_moderators: 'own test',
   upcoming_exam_questions: 'own test',
+  uploads: 'own test',
 } satisfies Record<
   keyof Public['Tables'] | keyof Public['Views'],
   'closed' | 'closed view' | 'hidden' | 'read-only' | 'own' | 'own test'
@@ -573,6 +575,12 @@ const FUNCTIONS: {
     },
   ],
   update_question_answer_stats: ['server', {}],
+  // The services that read uploads.
+  claim_upload: ['server', { p_reader: MARK }],
+  report_upload: ['server', { p_id: NOBODY, p_attempt: 1 }],
+  finish_upload: ['server', { p_id: NOBODY, p_attempt: 1, p_questions: [] }],
+  fail_upload: ['server', { p_id: NOBODY, p_attempt: 1, p_error: MARK }],
+  list_upload_leftovers: ['server', {}],
   exam_recon_assign_tasks: ['server', { p_workspace_id: NOBODY }],
   exam_recon_create_split_canonical: ['server', { p_from: NOBODY }],
   exam_recon_is_member: ['server', { p_workspace_id: NOBODY }],

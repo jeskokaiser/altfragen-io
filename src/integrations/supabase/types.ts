@@ -41,6 +41,21 @@ export type Database = {
         }
         Returns: undefined
       }
+      create_upload: {
+        Args: {
+          p_again?: boolean
+          p_exam_name?: string
+          p_exam_semester?: string
+          p_exam_year?: string
+          p_file_sha256: string
+          p_filename: string
+          p_id: string
+          p_reader: string
+          p_subject?: string
+          p_visibility: string
+        }
+        Returns: string
+      }
       hide_recall_entry: {
         Args: { p_entry_id: string; p_hide: boolean }
         Returns: undefined
@@ -1795,6 +1810,97 @@ export type Database = {
           },
         ]
       }
+      uploads: {
+        Row: {
+          attempts: number
+          created_at: string
+          error: string | null
+          exam_name: string | null
+          exam_semester: string | null
+          exam_year: string | null
+          file_sha256: string
+          filename: string
+          finished_at: string | null
+          id: string
+          lease_until: string | null
+          pages: number | null
+          pages_done: number | null
+          question_ids: string[]
+          reader: string
+          skipped: NonNullable<Json>
+          started_at: string | null
+          status: string
+          subject: string | null
+          university_id: string | null
+          user_id: string
+          visibility: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          error?: string | null
+          exam_name?: string | null
+          exam_semester?: string | null
+          exam_year?: string | null
+          file_sha256: string
+          filename: string
+          finished_at?: string | null
+          id: string
+          lease_until?: string | null
+          pages?: number | null
+          pages_done?: number | null
+          question_ids?: string[]
+          reader: string
+          skipped?: NonNullable<Json>
+          started_at?: string | null
+          status?: string
+          subject?: string | null
+          university_id?: string | null
+          user_id: string
+          visibility: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          error?: string | null
+          exam_name?: string | null
+          exam_semester?: string | null
+          exam_year?: string | null
+          file_sha256?: string
+          filename?: string
+          finished_at?: string | null
+          id?: string
+          lease_until?: string | null
+          pages?: number | null
+          pages_done?: number | null
+          question_ids?: string[]
+          reader?: string
+          skipped?: NonNullable<Json>
+          started_at?: string | null
+          status?: string
+          subject?: string | null
+          university_id?: string | null
+          user_id?: string
+          visibility?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "uploads_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "uploads_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_ai_comment_usage: {
         Row: {
           created_at: string
@@ -2044,6 +2150,39 @@ export type Database = {
         Args: { university_uuid: string; user_uuid: string }
         Returns: boolean
       }
+      claim_upload: {
+        Args: { p_lease_seconds?: number; p_reader: string }
+        Returns: {
+          attempts: number
+          created_at: string
+          error: string | null
+          exam_name: string | null
+          exam_semester: string | null
+          exam_year: string | null
+          file_sha256: string
+          filename: string
+          finished_at: string | null
+          id: string
+          lease_until: string | null
+          pages: number | null
+          pages_done: number | null
+          question_ids: string[]
+          reader: string
+          skipped: NonNullable<Json>
+          started_at: string | null
+          status: string
+          subject: string | null
+          university_id: string | null
+          user_id: string
+          visibility: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "uploads"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       delete_user_account: {
         Args: { p_user_id: string }
         Returns: {
@@ -2108,6 +2247,19 @@ export type Database = {
         }
         Returns: undefined
       }
+      fail_upload: {
+        Args: { p_attempt: number; p_error: string; p_id: string }
+        Returns: boolean
+      }
+      finish_upload: {
+        Args: {
+          p_attempt: number
+          p_id: string
+          p_questions: Json
+          p_skipped?: Json
+        }
+        Returns: boolean
+      }
       get_exam_cohort_stats: {
         Args: { p_exam_id: string; p_user_id: string }
         Returns: Database["public"]["CompositeTypes"]["exam_cohort_stats"]
@@ -2144,8 +2296,22 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string[]
       }
+      list_upload_leftovers: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       public_landing_stats: { Args: Record<PropertyKey, never>; Returns: Json }
       public_offer_settings: { Args: Record<PropertyKey, never>; Returns: Json }
+      report_upload: {
+        Args: {
+          p_attempt: number
+          p_id: string
+          p_lease_seconds?: number
+          p_pages?: number
+          p_pages_done?: number
+        }
+        Returns: boolean
+      }
       store_legacy_answer: {
         Args: {
           p_attempts_count: number

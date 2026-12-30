@@ -53,7 +53,8 @@ are questions but not the ones it is about: leave it out there.
 
 `e2e/testproject/` runs the real app and direct API calls as the accounts
 of `seed.sql`. `access.spec.ts` checks who can read and write what, `app.spec.ts`
-the way from login to a finished session and a CSV upload, `mirror.spec.ts` that
+the way from login to a finished session and a CSV upload, `uploads.spec.ts` what
+users may do with uploads as jobs, `mirror.spec.ts` that
 answers also reach the new answer tables, `save-answer.spec.ts` the function that
 will save them, `load-session-questions.spec.ts` the one that loads the questions
 of a session, `create-and-end-session.spec.ts` those that create one and end it,
@@ -82,12 +83,13 @@ of a session, `create-and-end-session.spec.ts` those that create one and end it,
    where user_id in (select id from auth.users where email like '%.test');
    ```
 
-   and, in the test project only, the questions the tests have shared, and their
-   rooms. A shared question stays shared, so its owner cannot delete it, and
-   nobody can delete a room:
+   and, in the test project only, the questions the tests have shared, their
+   uploads and their rooms. A shared question stays shared, so its owner cannot
+   delete it, and nobody can delete an upload or a room:
 
    ```sql
    delete from public.questions where filename like 'e2e-%';
+   delete from public.uploads where filename like 'e2e-%';
    delete from public.recall_rooms where exam_name like 'e2e-%';
    delete from private.recall_pace;
    ```
@@ -97,7 +99,8 @@ of a session, `create-and-end-session.spec.ts` those that create one and end it,
 
 The tests refuse the live project's address, and a build that contains it does
 not start. They remove what they add, except for the questions they have shared and their rooms
-(step 3) and what no account may delete: rows in `user_preferences`, rows in
+(step 3) and what no account may delete: the uploads of `uploads.spec.ts` (step 3) and
+the one file they have, rows in `user_preferences`, rows in
 `user_ai_comment_usage` and `user_private_ai_quota` dated 2000-01-01, and the
 image `e2e-rules.png`. A few `updated_at` times of the seed move as well.
 Behind an HTTPS proxy Node also needs `NODE_USE_ENV_PROXY=1`, for Realtime as well.
