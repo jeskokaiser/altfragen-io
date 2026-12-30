@@ -722,9 +722,9 @@ in `src/utils/recallCards.ts`.
   the same, also when somebody presses the button again.
 - A room changes while somebody types in it: another one is faster, the room closes, the
   only keyword is taken back. So what is typed is kept outside the components
-  (`src/hooks/useRecallDraft.ts`), and a field somebody has typed in stays until the text
-  is stored. Loading the page anew ends it. Storing drafts in the browser would have to be
-  in the privacy policy first.
+  (`src/lib/recallDrafts.ts`), and a field somebody has typed in stays until the text
+  is stored. It survives loading the page anew and ends with logging out or closing the
+  tab: it is in `sessionStorage`, as the privacy policy says in section 8.
 - Answers keep the order in which they were written, whatever people click: nobody shall
   hit another one than they have read.
 - An admin finds "Ausblenden" at every text but an own one that can simply be deleted, and

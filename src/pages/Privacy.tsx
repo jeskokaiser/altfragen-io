@@ -63,6 +63,17 @@ const Privacy = () => {
                   E-Mail-Adresse werden ihnen dabei nicht angezeigt.
                 </li>
                 <li>
+                  <strong>Gemeinsame Gedächtnisprotokolle:</strong> Texte, die Sie nach einer
+                  Klausur in ein Gedächtnisprotokoll Ihrer Universität eintragen, Ihre Bestätigungen
+                  und Ihre Stimmen zur richtigen Lösung, jeweils mit Zeitpunkt. Andere Nutzer Ihrer
+                  Universität mit bestätigter E-Mail-Adresse sehen die Texte und wie viele Personen
+                  sie bestätigt oder für eine Lösung gestimmt haben. Wer das war und von wem ein
+                  Text stammt, wird ihnen nicht angezeigt. Wir speichern diese Zuordnung, damit jede
+                  Person nur einmal zählt, damit Sie Ihre Einträge zurücknehmen können und um
+                  Missbrauch zu begrenzen. Aus bestätigten Texten können Fragen im gemeinsamen
+                  Fragenbestand Ihrer Universität werden.
+                </li>
+                <li>
                   <strong>Nutzungsdaten:</strong> Trainings-Sessions, Ihre Antworten, Ihre
                   Lernstatistik und Einstellungen.
                 </li>
@@ -105,9 +116,9 @@ const Privacy = () => {
               </h2>
               <ul className="list-disc pl-6 space-y-1">
                 <li>
-                  Bereitstellung der Plattform: Konto, Training, Statistik, KI-Kommentare, Zuordnung
-                  von Fragen zu Fächern und Texterkennung in PDF-Dateien (Art. 6 Abs. 1 lit. b
-                  DSGVO, Vertragserfüllung)
+                  Bereitstellung der Plattform: Konto, Training, Statistik, gemeinsame
+                  Gedächtnisprotokolle, KI-Kommentare, Zuordnung von Fragen zu Fächern und
+                  Texterkennung in PDF-Dateien (Art. 6 Abs. 1 lit. b DSGVO, Vertragserfüllung)
                 </li>
                 <li>
                   Abwicklung von Zahlungen, Abonnements und Kündigungen (Art. 6 Abs. 1 lit. b DSGVO)
@@ -247,9 +258,11 @@ const Privacy = () => {
               <h2 className="text-xl font-semibold">8. Cookies und Speicherung im Browser</h2>
               <p>
                 Wir speichern Ihren Anmeldestatus, Ihre Einstellungen und Antworten, die noch nicht
-                an uns übertragen werden konnten, im lokalen Speicher Ihres Browsers. Das ist für
-                den von Ihnen gewünschten Dienst unbedingt erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG)
-                und braucht daher keine Einwilligung.
+                an uns übertragen werden konnten, im lokalen Speicher Ihres Browsers. Was Sie in ein
+                gemeinsames Gedächtnisprotokoll eintippen, merkt sich Ihr Browser im jeweiligen Tab,
+                bis wir die Speicherung bestätigt haben, Sie sich dort abmelden oder den Tab
+                schließen. Beides ist für den von Ihnen gewünschten Dienst unbedingt erforderlich (§
+                25 Abs. 2 Nr. 2 TDDDG) und braucht daher keine Einwilligung.
               </p>
               <p>
                 Wir verwenden keine Analyse-, Werbe- oder Tracking-Cookies und binden keine
@@ -274,6 +287,17 @@ const Privacy = () => {
                   Fragen, die Sie mit Ihrer Universität oder öffentlich geteilt haben, bleiben ohne
                   Zuordnung zu Ihnen erhalten, weil sie Teil des gemeinsamen Fragenbestands sind
                   (Nutzungsbedingungen, Abschnitt 6.3).
+                </li>
+                <li>
+                  Dasselbe gilt für Ihre Texte, Bestätigungen und Stimmen in gemeinsamen
+                  Gedächtnisprotokollen: Nach der Kontolöschung bleiben sie ohne Zuordnung zu Ihnen
+                  erhalten.
+                </li>
+                <li>
+                  Nehmen Sie in einem Gedächtnisprotokoll einen Text zurück, löschen wir ihn, sobald
+                  ihn niemand mehr bestätigt und niemand mehr für ihn stimmt. Dass Sie dort einen
+                  Text eingetragen oder bestätigt hatten, speichern wir bis zur Löschung Ihres
+                  Kontos, um Missbrauch zu begrenzen. Zurückgenommene Stimmen löschen wir sofort.
                 </li>
                 <li>
                   Laufende Abonnements werden mit der Kontolöschung beendet (AGB § 5). Ihr
@@ -360,7 +384,7 @@ const Privacy = () => {
                 Wir passen diese Datenschutzerklärung an, wenn sich unsere Verarbeitung oder die
                 Rechtslage ändert. Die aktuelle Version finden Sie stets auf dieser Seite.
               </p>
-              <p>Stand: Dezember 2026</p>
+              <p>Stand: Januar 2027</p>
             </section>
           </CardContent>
         </Card>
