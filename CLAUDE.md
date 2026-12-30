@@ -194,7 +194,9 @@ and put people into universities they did not belong to.
 **Questions** are `src/types/Question.ts`. Note the DB uses snake_case
 (`option_a`, `exam_year`) while the domain type is camelCase (`optionA`) --
 services do the mapping. `question_case` is an **integer** case-group number,
-not a string.
+not a string. A shared question can have no owner (`user_id` null): its account was
+deleted, or people wrote it down together after an exam. `.neq('user_id', ...)` leaves
+such a question out.
 
 **Question sets** ("Fragensatz") and subjects are free text on the question so far:
 `exam_name` and `subject`. `question_sets` and `question_set_subjects` will hold them per

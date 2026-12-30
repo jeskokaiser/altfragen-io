@@ -1314,20 +1314,26 @@ export type Database = {
           created_at: string
           id: string
           merged_into: string | null
+          question_id: string | null
           room_id: string
+          taken_over_at: string | null
         }
         ComputedFields: never
         Insert: {
           created_at?: string
           id: string
           merged_into?: string | null
+          question_id?: string | null
           room_id: string
+          taken_over_at?: string | null
         }
         Update: {
           created_at?: string
           id?: string
           merged_into?: string | null
+          question_id?: string | null
           room_id?: string
+          taken_over_at?: string | null
         }
         Relationships: [
           {
@@ -1336,6 +1342,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "recall_cards"
             referencedColumns: ["id", "room_id"]
+          },
+          {
+            foreignKeyName: "recall_cards_question_id_fkey"
+            columns: ["question_id"]
+            isOneToOne: false
+            referencedRelation: "questions"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "recall_cards_room_id_fkey"

@@ -7,6 +7,7 @@
 | `cron.sql`               | The live pg_cron jobs. Not a migration: they call the live system. Never run it elsewhere. |
 | `schema-fingerprint.sql` | Read-only query that shows whether two databases have the same schema.                     |
 | `compare-answers.sql`    | Read-only query that shows whether the old and the new answer tables agree.                |
+| `check-recall-cards.sql` | Checks how a card written down after an exam becomes a question. Rolls back.               |
 | `functions/`             | Edge Functions (Deno). They deploy one by one, see `docs/architecture.md`.                 |
 | `config.toml`            | `verify_jwt` per function, and the Postgres version for a local database.                  |
 
@@ -20,8 +21,8 @@ npx supabase@3 db start
 npx supabase@3 db reset   # again from scratch
 ```
 
-It has no cron jobs and no secrets, and it calls nothing. Its only rows are the
-artificial ones from `seed.sql`.
+It has no secrets and calls nothing: its one cron job stays inside the database
+(`Take over recall cards`). Its only rows are the artificial ones from `seed.sql`.
 
 ## Artificial data
 
@@ -89,7 +90,7 @@ of a session, `create-and-end-session.spec.ts` those that create one and end it,
    delete it, and nobody can delete an upload or a room:
 
    ```sql
-   delete from public.questions where filename like 'e2e-%';
+   delete from public.questions where filename like 'e2e-%' or exam_name like 'e2e-%';
    delete from public.uploads where filename like 'e2e-%';
    delete from public.recall_rooms where exam_name like 'e2e-%';
    delete from private.recall_pace;
@@ -145,7 +146,8 @@ Cron jobs are the exception. Apply them the same way, but record them in
 `cron.sql` only: a file in `migrations/` that calls `cron.schedule()` would make
 every other database built from here call the live system. `copy_old_answers` may
 do it: its job stays inside the database, removes itself when it is done, and is
-not scheduled where there is nothing to copy.
+not scheduled where there is nothing to copy. So may `take_over_recall_cards`, whose
+job stays inside the database as well.
 
 ## Check for drift
 
