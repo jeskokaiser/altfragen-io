@@ -1,4 +1,4 @@
-import { useId, useRef, type FormEvent, type RefObject } from 'react';
+import { useId, useRef, type ChangeEvent, type FormEvent, type RefObject } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,6 +22,8 @@ interface RecallEntryFormProps {
   focusAfter?: RefObject<HTMLElement>;
   /** Rejects when it was not stored. The text stays in the field then. */
   onSubmit: (text: string) => Promise<void>;
+  /** Once it is stored and the field is empty again. */
+  onStored?: () => void;
 }
 
 /** One field and its button. What is typed stays until it is stored. */
@@ -36,6 +38,7 @@ export function RecallEntryForm({
   isOpen,
   focusAfter,
   onSubmit,
+  onStored,
 }: RecallEntryFormProps) {
   const id = useId();
   const { draft, change, clear } = useRecallDraft(place);
@@ -61,6 +64,7 @@ export function RecallEntryForm({
         (focusAfter ?? inputRef).current?.focus();
       }
       clear();
+      onStored?.();
     } catch (failure) {
       const error = recallErrorText(failure, 'Dieser Text lässt sich so nicht speichern.');
       change({ isSaving: false, error });
@@ -70,6 +74,9 @@ export function RecallEntryForm({
       }
     }
   };
+
+  const type = (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    change({ text: event.target.value, error: undefined });
 
   const shared = {
     id,
@@ -86,12 +93,7 @@ export function RecallEntryForm({
       <Label htmlFor={id}>{label}</Label>
       {field === 'text' ? (
         // Below 16 px an iPhone zooms into the page.
-        <Textarea
-          {...shared}
-          rows={3}
-          className="text-base md:text-sm"
-          onChange={(event) => change({ text: event.target.value })}
-        />
+        <Textarea {...shared} rows={3} className="text-base md:text-sm" onChange={type} />
       ) : (
         <Input
           {...shared}
@@ -103,7 +105,7 @@ export function RecallEntryForm({
             pattern: '[1-9][0-9]{0,2}',
             title: 'Eine Zahl von 1 bis 999',
           })}
-          onChange={(event) => change({ text: event.target.value })}
+          onChange={type}
         />
       )}
       {hint && (
@@ -118,7 +120,7 @@ export function RecallEntryForm({
       )}
       {!isOpen && (
         <p role="status" className="text-sm text-muted-foreground">
-          Der Raum ist geschlossen. Dein Text bleibt hier stehen, solange dieser Tab offen ist.
+          Der Raum ist geschlossen. Dein Text bleibt hier stehen, bis du die Seite neu lädst.
         </p>
       )}
       {/* Not disabled while it saves, or the focus would be lost. */}

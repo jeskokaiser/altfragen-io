@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -72,6 +72,7 @@ export function RecallSection({
   const headingId = useId();
   const copy = COPY[kind];
   const [wantsAnother, setWantsAnother] = useState(false);
+  const [takenBack, setTakenBack] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const add = useRecallWrite({ roomId, cardId }, addRecallEntry);
@@ -84,7 +85,9 @@ export function RecallSection({
       ? entries.filter((entry) => entry.kind === kind)
       : mostConfirmed(entries, kind);
   const votesOnCard = entries.reduce((sum, entry) => sum + entry.votes, 0);
-  // What somebody is typing stays, also when another one was faster or the room closes.
+  // A field somebody has typed in stays until the text is stored, whoever was faster,
+  // also when it is emptied to begin again.
+  if (hasDraft && !wantsAnother) setWantsAnother(true);
   const showsForm = hasDraft || (isOpen && (!copy.another || texts.length === 0 || wantsAnother));
 
   const submit = async (body: string) => {
@@ -92,13 +95,20 @@ export function RecallSection({
     const known = texts.map((entry) => entry.id);
     const id = await add.mutateAsync({ cardId, kind, body });
     setMessage(known.includes(id) ? 'Stand schon da, du hast es bestätigt.' : 'Eingetragen.');
-    setWantsAnother(false);
   };
 
-  const announceDeleted = (hadFocus: boolean) => {
+  // Only what the database says counts: somebody else may have confirmed the text
+  // meanwhile, and then it stays.
+  useEffect(() => {
+    if (!takenBack) return;
+    const entry = entries.find(({ id }) => id === takenBack);
+    if (entry?.isConfirmed) return; // not read again yet
+    setTakenBack(null);
+    if (entry) return;
     setMessage('Gelöscht.');
-    if (hadFocus) headingRef.current?.focus();
-  };
+    // The button is gone, and the focus with it.
+    if (document.activeElement === document.body) headingRef.current?.focus();
+  }, [takenBack, entries]);
 
   // Nothing there and nothing to do: a closed room.
   if (texts.length === 0 && !isOpen && !showsForm) return null;
@@ -137,7 +147,7 @@ export function RecallSection({
                 confirmLabel={copy.confirm}
                 votesOnCard={votesOnCard}
                 isOpen={isOpen}
-                onDeleted={announceDeleted}
+                onTakenBack={() => setTakenBack(entry.id)}
               />
             ))}
           </ul>
@@ -156,6 +166,7 @@ export function RecallSection({
           // This form goes away then. Only answers follow one another.
           focusAfter={copy.another ? headingRef : undefined}
           onSubmit={submit}
+          onStored={() => setWantsAnother(false)}
         />
       )}
       {isOpen && !showsForm && (

@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Check, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -48,17 +48,16 @@ export function RecallEntryItem({
   confirmLabel,
   votesOnCard,
   isOpen,
-  onDeleted,
+  onTakenBack,
 }: {
   roomId: string;
   entry: OwnRecallEntry;
   confirmLabel: string;
   votesOnCard: number;
   isOpen: boolean;
-  /** `hadFocus`: it was here and would be nowhere now. */
-  onDeleted: (hadFocus: boolean) => void;
+  /** The user was the last one behind this text, as far as this page knew. */
+  onTakenBack: () => void;
 }) {
-  const itemRef = useRef<HTMLLIElement>(null);
   const write = useRecallWrite(
     { roomId, cardId: entry.cardId, untilShown: true },
     (change: () => Promise<void>) => change(),
@@ -76,10 +75,7 @@ export function RecallEntryItem({
     }
   };
   const remove = async () => {
-    if (!(await run(() => confirmRecallEntry(entry.id, false)))) return;
-    // The text may still be on the screen for a moment, or already gone.
-    const { activeElement, body } = document;
-    onDeleted(activeElement === body || !!itemRef.current?.contains(activeElement));
+    if (await run(() => confirmRecallEntry(entry.id, false))) onTakenBack();
   };
 
   // Taking it back empties a text that nobody else stands behind, whoever wrote it.
@@ -87,10 +83,7 @@ export function RecallEntryItem({
     entry.isConfirmed && entry.confirmedBy === 1 && entry.votes === Number(entry.isVotedFor);
 
   return (
-    <li
-      ref={itemRef}
-      className={cn('space-y-3 p-4 transition-opacity', write.isPending && 'opacity-60')}
-    >
+    <li className={cn('space-y-3 p-4 transition-opacity', write.isPending && 'opacity-60')}>
       <p className="whitespace-pre-wrap break-words text-base leading-relaxed">{entry.body}</p>
       <div className="flex flex-wrap items-center gap-2">
         {isLastBehindIt ? (

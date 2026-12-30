@@ -142,7 +142,8 @@ test('confirm, vote, change the vote, take both back', async ({ page }) => {
 });
 
 test('the same text again confirms it, and only an own text can be deleted', async ({ page }) => {
-  await openRoom(page, seed(), '/recall/r1/c1');
+  const tables = seed();
+  await openRoom(page, tables, '/recall/r1/c1');
   const answer = page.getByLabel('Antwort ergänzen');
   await answer.fill('diastolikum');
   await answer.press('Enter');
@@ -157,6 +158,17 @@ test('the same text again confirms it, and only an own text can be deleted', asy
   await own.getByRole('button', { name: 'Halte ich für richtig' }).click();
   await expect(own).toContainText('1 von 4 halten das für richtig');
   await expect(page.getByText('Gelöscht.')).toHaveCount(0);
+
+  // Somebody has confirmed it, and this page does not know yet: the text stays.
+  Object.assign(entry(tables, 'Kontinuierlich')!, { confirmed_by: 2 });
+  await own.getByRole('button', { name: 'Löschen' }).click();
+  await expect(own.getByRole('button', { name: 'Stand so da' })).toBeVisible();
+  await expect(page.getByText('Gelöscht.')).toHaveCount(0);
+
+  await own.getByRole('button', { name: 'Stand so da' }).click();
+  await expect(own).toContainText('2 Personen erinnern sich so');
+  Object.assign(entry(tables, 'Kontinuierlich')!, { confirmed_by: 1 });
+  await comeBackToTab(page);
   await own.getByRole('button', { name: 'Löschen' }).click();
   await expect(own).toHaveCount(0);
   await expect(page.getByText('Gelöscht.')).toBeVisible();
@@ -243,6 +255,10 @@ test('somebody else is faster: what one is typing stays and becomes a second ver
   await expect(item(page, 'Was macht man zuerst?')).toBeVisible();
   await expect(question).toHaveValue('Was tut man bei Verdacht?');
 
+  // Emptied to begin again, the field stays as well.
+  await question.fill('');
+  await expect(question).toBeFocused();
+  await question.fill('Was tut man bei Verdacht?');
   await page.getByRole('button', { name: 'Fragetext eintragen' }).click();
   await expect(item(page, 'Was tut man bei Verdacht?')).toBeVisible();
   await expect(question).toHaveCount(0);
@@ -262,8 +278,35 @@ test('the only keyword is taken back while somebody else is typing', async ({ pa
   await comeBackToTab(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Ohne Stichwort' })).toBeVisible();
   await expect(question).toHaveValue('Was tut man bei Verdacht?');
-  await question.fill('');
-  await expect(page.getByText('Hier steht nichts mehr')).toBeVisible();
+
+  // Stored, but the page cannot read it again: it must not say that the question is gone.
+  const reads = (url: URL) => url.pathname === '/rest/v1/recall_entries';
+  await page.route(reads, (route) => route.abort());
+  await page.getByRole('button', { name: 'Fragetext eintragen' }).click();
+  await expect(page.getByText('Eingetragen.')).toBeVisible();
+  await expect(page.getByText('Hier steht nichts mehr')).toHaveCount(0);
+  await page.unroute(reads);
+  await comeBackToTab(page);
+  await expect(item(page, 'Was tut man bei Verdacht?')).toBeVisible();
+});
+
+test('a question nobody stands behind any more is gone', async ({ page }) => {
+  const tables = seed();
+  tables.recall_cards.push({ id: 'c3', room_id: 'r1' });
+  tables.recall_entries.push(
+    text('t3', 'c3', 'topic', 'Lungenembolie', {
+      recall_confirmations: [{ is_author: true, confirmed: true }],
+    }),
+  );
+  await openRoom(page, tables);
+  await page.getByRole('link', { name: /Lungenembolie/ }).click();
+  await page.getByRole('button', { name: 'Löschen' }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Diese Frage gibt es nicht mehr' }),
+  ).toBeFocused();
+  await page.getByRole('link', { name: 'Alle Fragen' }).click();
+  await expect(page.getByRole('link', { name: /Pankreatitis/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Lungenembolie/ })).toHaveCount(0);
 });
 
 test('the room closes while somebody is typing, and opens again', async ({ page }) => {

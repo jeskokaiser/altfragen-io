@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ds/States';
@@ -24,8 +25,11 @@ export function RecallCardView({
   const { data: entries, isError, refetch } = useRecallCard(room.id, cardId);
   const arrive = useArrival();
   const isWriting = useHasRecallDraft(`${room.id}/${cardId}/`);
-  // Somebody can take the last text back while another one is still typing.
-  const isGone = entries?.length === 0 && !isWriting;
+  // Somebody can take the last text back while another one is typing here. Then the
+  // fields stay, also once the text is stored and not read again yet.
+  const [hasWritten, setHasWritten] = useState(false);
+  if (isWriting && !hasWritten) setHasWritten(true);
+  const isGone = entries?.length === 0 && !hasWritten;
 
   const back = (
     <Button asChild variant="ghost" size="sm" className="-ml-3">
@@ -54,6 +58,8 @@ export function RecallCardView({
           {room.examName}, {semesterLabel(room)}
         </p>
         <h1
+          // Another title, which gets the focus: whatever had it is gone as well.
+          key={String(isGone)}
           ref={arrive}
           tabIndex={-1}
           className="line-clamp-3 break-words text-2xl font-semibold leading-tight focus-visible:ring-0 focus-visible:ring-offset-0 md:text-3xl"

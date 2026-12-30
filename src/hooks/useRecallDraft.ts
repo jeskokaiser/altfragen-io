@@ -13,7 +13,8 @@ export interface RecallDraft {
 /**
  * Kept outside the components, because a room changes under the hands of whoever is
  * typing: somebody else is faster, the room closes, another question is opened. In
- * memory only, so it ends with the tab.
+ * memory only, so it ends when the page is loaded anew. Storing it in the browser would
+ * have to be in the privacy policy first.
  */
 const drafts = new Map<string, RecallDraft>();
 const listeners = new Set<() => void>();
