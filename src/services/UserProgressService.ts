@@ -354,46 +354,6 @@ export const fetchUserQuestionProgress = async (
 };
 
 /**
- * The user's personal difficulties for a set of questions.
- *
- * Questions the user never rated are absent from the record, so that the
- * question's own difficulty stays in effect.
- */
-export const fetchUserDifficultiesForQuestions = async (
-  userId: string,
-  questionIds: string[],
-): Promise<Record<string, number>> => {
-  if (!userId || questionIds.length === 0) return {};
-
-  const userDifficulties: Record<string, number> = {};
-
-  const batchPromises = batchQuestionIds(questionIds).map((batch) =>
-    supabase
-      .from('user_progress')
-      .select('question_id, user_difficulty')
-      .eq('user_id', userId)
-      .in('question_id', batch)
-      .not('user_difficulty', 'is', null),
-  );
-
-  try {
-    const results = await Promise.all(batchPromises);
-
-    results
-      .flatMap((result) => result.data || [])
-      .forEach((row) => {
-        if (row.question_id && row.user_difficulty !== null) {
-          userDifficulties[row.question_id] = row.user_difficulty;
-        }
-      });
-  } catch (error) {
-    console.error('Error fetching user difficulties:', error);
-  }
-
-  return userDifficulties;
-};
-
-/**
  * Sets the user's personal difficulty for a question, creating the progress row
  * if the question has not been answered yet.
  */

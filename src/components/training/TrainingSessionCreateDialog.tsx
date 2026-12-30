@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState, useEffect, useCallback } from 'react';
+import React, { useMemo, useRef, useState, useEffect } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Dialog,
   DialogContent,
@@ -17,19 +18,24 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useAuth } from '@/contexts/AuthContext';
-import { useTrainingSessions } from '@/hooks/useTrainingSessions';
-import { Question } from '@/types/Question';
+import { retryUnlessRefused, useTrainingSessions } from '@/hooks/useTrainingSessions';
+import { sessionChoicesQuery } from '@/hooks/sessionChoicesQuery';
+import { ErrorState, LoadingState } from '@/components/ds/States';
+import {
+  countSessionQuestions,
+  pickSessionQuestions,
+  type SessionFilters,
+} from '@/services/sessionSelection';
+import { toSessionFilters, toSessionOrder } from '@/utils/sessionFilters';
 import FilterForm, { FilterFormRef } from './FilterForm';
-import { filterQuestions, prioritizeQuestions } from '@/utils/questionFilters';
 import { FormValues } from './types/FormValues';
 import { MAX_SESSION_TITLE_LENGTH, type CreateTrainingSessionInput } from '@/types/TrainingSession';
 import { toast } from 'sonner';
-import { fetchTrainingProgressMaps } from '@/services/UserProgressService';
 
 interface TrainingSessionCreateDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  questions: Question[]; // source list to filter from
+  examNames?: string[]; // the question sets to choose from, all of them if left out
   defaultTitle?: string;
   onCreated?: (sessionId: string) => void;
   context?: Record<string, unknown>; // extra metadata to embed in filter_settings (e.g., { source: 'exam', examId })
@@ -38,7 +44,7 @@ interface TrainingSessionCreateDialogProps {
 const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = ({
   open,
   onOpenChange,
-  questions: sourceQuestions,
+  examNames: offeredNames,
   defaultTitle,
   onCreated,
   context,
@@ -47,31 +53,65 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
   const { createSession } = useTrainingSessions(user?.id);
   const [title, setTitle] = useState(defaultTitle || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [questionCount, setQuestionCount] = useState<number | null>(null);
-  const [isCalculatingCount, setIsCalculatingCount] = useState(false);
-  const [progressDataLoaded, setProgressDataLoaded] = useState(false);
   const formRef = useRef<FilterFormRef>(null);
-  const calculationTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   // 'all' or one exam_name ("B1", "C2" ...): the question set a user picks before the filters
   const [examName, setExamName] = useState('all');
+  // The form as the count below uses it, null while the user is changing it.
+  const [values, setValues] = useState<FormValues | null>(null);
+
+  const choicesQuery = useQuery({
+    ...sessionChoicesQuery(user?.id ?? '', offeredNames),
+    enabled: open && !!user?.id,
+  });
+  const choices = useMemo(() => choicesQuery.data ?? [], [choicesQuery.data]);
+  const choicesFailed = !choicesQuery.data && choicesQuery.isError && !choicesQuery.isFetching;
+  const totalQuestions = choices.reduce((sum, choice) => sum + choice.questions, 0);
 
   const examNames = useMemo(
     () =>
-      Array.from(
-        new Set(sourceQuestions.map((q) => q.exam_name).filter((n): n is string => !!n)),
-      ).sort((a, b) => a.localeCompare(b, 'de', { numeric: true })),
-    [sourceQuestions],
+      choices
+        .map((choice) => choice.examName)
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b, 'de', { numeric: true })),
+    [choices],
   );
+  const { subjects, years } = useMemo(() => {
+    const chosen = choices.filter((choice) => examName === 'all' || choice.examName === examName);
+    return {
+      subjects: [...new Set(chosen.flatMap((choice) => choice.subjects))],
+      years: [...new Set(chosen.flatMap((choice) => choice.years))],
+    };
+  }, [choices, examName]);
 
-  const questions = useMemo(
-    () =>
-      examName === 'all'
-        ? sourceQuestions
-        : sourceQuestions.filter((q) => q.exam_name === examName),
-    [sourceQuestions, examName],
-  );
-  const questionResultsRef = useRef<Map<string, boolean>>(new Map());
-  const attemptsCountRef = useRef<Map<string, number>>(new Map());
+  const filtersFor = (formValues: FormValues): SessionFilters =>
+    toSessionFilters(formValues, years, examName === 'all' ? offeredNames : [examName]);
+
+  const countFilters = values && filtersFor(values);
+  const countQuery = useQuery({
+    queryKey: ['session-question-count', user?.id, countFilters],
+    queryFn: () => countSessionQuestions(countFilters ?? {}),
+    enabled: open && !!user?.id && !!countFilters,
+    // Every answer can change it.
+    staleTime: 0,
+    networkMode: 'always',
+  });
+  const questionCount =
+    values && countQuery.data !== undefined && !countQuery.isError
+      ? Math.min(countQuery.data, values.questionCount)
+      : null;
+
+  const pickQuestions = useMutation({
+    mutationFn: pickSessionQuestions,
+    // It only reads. Without a connection it fails after these tries instead of waiting.
+    retry: retryUnlessRefused,
+    networkMode: 'always',
+  });
+
+  const chooseExamName = (name: string) => {
+    setExamName(name);
+    // They belong to the form that goes now.
+    setValues(null);
+  };
 
   // Update title when defaultTitle changes or dialog opens
   useEffect(() => {
@@ -96,173 +136,35 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
     };
   }, [open]);
 
-  const loadUserProgress = useCallback(async () => {
-    if (!user?.id) return;
-
-    try {
-      const { results, attempts } = await fetchTrainingProgressMaps(
-        user.id,
-        sourceQuestions.map((q) => q.id),
-      );
-
-      questionResultsRef.current = results;
-      attemptsCountRef.current = attempts;
-    } catch (error) {
-      console.error('Error loading user progress:', error);
-    } finally {
-      // Set even on error, so the count calculation is not blocked forever.
-      setProgressDataLoaded(true);
-    }
-  }, [user?.id, sourceQuestions]);
-
-  const subjects = useMemo(
-    () => Array.from(new Set(questions.map((q) => q.subject).filter(Boolean))),
-    [questions],
-  );
-  const years = useMemo(
-    () => Array.from(new Set(questions.map((q) => q.year).filter(Boolean))) as string[],
-    [questions],
-  );
-
-  // Calculate question count based on current filter settings
-  const calculateQuestionCount = useCallback(
-    async (values: FormValues) => {
-      if (!user?.id || !formRef.current) return;
-
-      setIsCalculatingCount(true);
-      try {
-        const filtered = await filterQuestions(
-          questions,
-          values,
-          questionResultsRef.current,
-          user.id,
-        );
-        if (filtered.length === 0) {
-          setQuestionCount(0);
-          return;
-        }
-
-        const prioritized = prioritizeQuestions(
-          filtered,
-          questionResultsRef.current,
-          values.questionCount,
-          values.isRandomSelection,
-          values.sortByAttempts,
-          attemptsCountRef.current,
-          values.sortDirection,
-        );
-
-        setQuestionCount(prioritized.length);
-      } catch (error) {
-        console.error('Error calculating question count:', error);
-        setQuestionCount(null);
-      } finally {
-        setIsCalculatingCount(false);
-      }
-    },
-    [questions, user?.id],
-  );
-
-  // Load user progress data when dialog opens
-  useEffect(() => {
-    if (open && user?.id) {
-      setProgressDataLoaded(false);
-      loadUserProgress();
-    } else {
-      // Reset when dialog closes
-      questionResultsRef.current = new Map();
-      attemptsCountRef.current = new Map();
-      setQuestionCount(null);
-      setProgressDataLoaded(false);
-    }
-  }, [open, user?.id, loadUserProgress]);
-
-  // Trigger initial calculation once when dialog opens and form is ready
-  useEffect(() => {
-    if (open && formRef.current && user?.id && progressDataLoaded) {
-      // Small delay to ensure form is fully initialized
-      const timer = setTimeout(() => {
-        const values = formRef.current?.getValues();
-        if (values) {
-          calculateQuestionCount(values);
-        }
-      }, 100);
-      return () => clearTimeout(timer);
-    }
-  }, [open, progressDataLoaded, user?.id, calculateQuestionCount]);
-
-  // Handle form changes with debouncing
-  const handleFormChange = useCallback(
-    (values: FormValues) => {
-      // Clear existing timeout
-      if (calculationTimeoutRef.current) {
-        clearTimeout(calculationTimeoutRef.current);
-      }
-
-      // Debounce calculation to avoid excessive API calls
-      calculationTimeoutRef.current = setTimeout(() => {
-        calculateQuestionCount(values);
-      }, 300);
-    },
-    [calculateQuestionCount],
-  );
-
-  // Cleanup timeout on unmount
-  useEffect(() => {
-    return () => {
-      if (calculationTimeoutRef.current) {
-        clearTimeout(calculationTimeoutRef.current);
-      }
-    };
-  }, []);
-
-  /** The questions for a new session, or null with a message when there are none. */
-  const selectQuestions = async (userId: string, values: FormValues) => {
-    const filtered = await filterQuestions(questions, values, questionResultsRef.current, userId);
-    if (filtered.length === 0) {
-      toast.error('Keine Fragen gefunden, die den Filterkriterien entsprechen.');
-      return null;
-    }
-    const prioritized = prioritizeQuestions(
-      filtered,
-      questionResultsRef.current,
-      values.questionCount,
-      values.isRandomSelection,
-      values.sortByAttempts,
-      attemptsCountRef.current,
-      values.sortDirection,
-    );
-
-    if (prioritized.length === 0) {
-      toast.error('Keine Fragen verfügbar für die Session.');
-      return null;
-    }
-    // A long list loads in pages, and a question added meanwhile can bring one twice,
-    // which the database refuses.
-    return [...new Set(prioritized.map((q) => q.id))];
-  };
-
   const handleCreate = async () => {
     if (!user?.id) return;
     if (!formRef.current) return;
     const visit = visitRef.current;
     setIsSubmitting(true);
+    let session = unconfirmedRef.current;
     try {
-      const values: FormValues = formRef.current.getValues();
+      const formValues = formRef.current.getValues();
       const filterSettings = {
-        ...values,
+        ...formValues,
         ...(examName !== 'all' ? { examName } : {}),
         ...(context || {}),
       };
 
-      let session = unconfirmedRef.current;
       if (
         !session ||
         JSON.stringify([session.title, session.filter_settings]) !==
           JSON.stringify([title, filterSettings])
       ) {
-        const questionIds = await selectQuestions(user.id, values);
-        if (!questionIds || visitRef.current !== visit) return;
+        const questionIds = await pickQuestions.mutateAsync({
+          filters: filtersFor(formValues),
+          order: toSessionOrder(formValues),
+          count: formValues.questionCount,
+        });
+        if (visitRef.current !== visit) return;
+        if (questionIds.length === 0) {
+          toast.error('Keine Fragen gefunden, die den Filterkriterien entsprechen.');
+          return;
+        }
         session = {
           id: crypto.randomUUID(),
           title,
@@ -280,6 +182,8 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
       onCreated?.(session.id);
     } catch (e) {
       console.error(e);
+      // Closed before there was a session to create: nobody waits for it any more.
+      if (!session && visitRef.current !== visit) return;
       toast.error('Fehler beim Erstellen der Session');
     } finally {
       setIsSubmitting(false);
@@ -308,41 +212,52 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
             />
           </div>
 
-          {examNames.length > 1 && (
-            <div className="space-y-2">
-              <Label htmlFor="exam-name">Fragensatz</Label>
-              <Select value={examName} onValueChange={setExamName}>
-                <SelectTrigger id="exam-name">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">
-                    Alle Fragensätze ({sourceQuestions.length.toLocaleString('de-DE')} Fragen)
-                  </SelectItem>
-                  {examNames.map((name) => (
-                    <SelectItem key={name} value={name}>
-                      {name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
+          {choicesFailed ? (
+            <ErrorState
+              title="Die Fragensätze konnten nicht geladen werden."
+              onRetry={() => void choicesQuery.refetch()}
+            />
+          ) : !choicesQuery.data ? (
+            <LoadingState variant="skeleton" label="Fragensätze werden geladen …" />
+          ) : (
+            <>
+              {examNames.length > 1 && (
+                <div className="space-y-2">
+                  <Label htmlFor="exam-name">Fragensatz</Label>
+                  <Select value={examName} onValueChange={chooseExamName}>
+                    <SelectTrigger id="exam-name">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">
+                        Alle Fragensätze ({totalQuestions.toLocaleString('de-DE')} Fragen)
+                      </SelectItem>
+                      {examNames.map((name) => (
+                        <SelectItem key={name} value={name}>
+                          {name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
 
-          <FilterForm
-            // remount per question set so the year range starts at that set's years
-            key={examName}
-            ref={formRef}
-            subjects={subjects}
-            years={years}
-            onSubmit={() => {}}
-            onChange={handleFormChange}
-          />
+              <FilterForm
+                // remount per question set so the year range starts at that set's years
+                key={examName}
+                ref={formRef}
+                subjects={subjects}
+                years={years}
+                onSubmit={() => {}}
+                onChange={setValues}
+              />
+            </>
+          )}
         </div>
 
         <div className="flex justify-between items-center pt-4 border-t mt-4">
           <div className="text-sm text-muted-foreground">
-            {isCalculatingCount ? (
+            {choicesFailed ? null : !values || countQuery.isFetching ? (
               <span>Berechne...</span>
             ) : questionCount !== null ? (
               <span>
@@ -357,7 +272,7 @@ const TrainingSessionCreateDialog: React.FC<TrainingSessionCreateDialogProps> = 
             <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
               Abbrechen
             </Button>
-            <Button onClick={handleCreate} disabled={isSubmitting}>
+            <Button onClick={handleCreate} disabled={isSubmitting || !choicesQuery.data}>
               Session erstellen
             </Button>
           </div>

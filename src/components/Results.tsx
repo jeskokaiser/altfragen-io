@@ -108,7 +108,6 @@ const Results: React.FC<ResultsProps> = ({ questions, userAnswers, onRestart }) 
       queryClient.invalidateQueries({ queryKey: ['total-answers', user.id] });
       queryClient.invalidateQueries({ queryKey: ['total-attempts', user.id] });
       queryClient.invalidateQueries({ queryKey: ['user-progress', user.id] });
-      queryClient.invalidateQueries({ queryKey: ['all-questions', user.id] });
     }
     navigate('/dashboard');
   };

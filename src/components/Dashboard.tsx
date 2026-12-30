@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Question } from '@/types/Question';
 import { Link, useNavigate } from 'react-router-dom';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useAuth } from '@/contexts/AuthContext';
@@ -17,6 +16,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { sessionChoicesQuery } from '@/hooks/sessionChoicesQuery';
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useUpcomingExams } from '@/hooks/useUpcomingExams';
 import { useQueryClient } from '@tanstack/react-query';
@@ -26,11 +26,9 @@ import UpcomingExamsList from './exams/UpcomingExamsList';
 import ExamQuestionSelectorDialog from './exams/ExamQuestionSelectorDialog';
 import {
   deleteUpcomingExam,
-  fetchQuestionsForExamNames,
   splitExamNames,
   updateUpcomingExam,
 } from '@/services/UpcomingExamService';
-import { fetchUserDifficultiesForQuestions } from '@/services/UserProgressService';
 import { fetchIsPremium } from '@/services/ProfileService';
 import {
   fetchPrivateAiCreditsRemaining,
@@ -64,7 +62,8 @@ const Dashboard = () => {
   const [isQuestionSelectorOpen, setIsQuestionSelectorOpen] = useState(false);
   const [examIdForLinking, setExamIdForLinking] = useState<string | null>(null);
   const [isCreateTrainingSessionOpen, setIsCreateTrainingSessionOpen] = useState(false);
-  const [createSessionQuestions, setCreateSessionQuestions] = useState<Question[]>([]);
+  // The question sets of the exam a session is for, or all of them.
+  const [createSessionExamNames, setCreateSessionExamNames] = useState<string[]>();
   const [createSessionDefaultTitle, setCreateSessionDefaultTitle] = useState<string>(
     `${new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })} – Training Session`,
   );
@@ -90,15 +89,12 @@ const Dashboard = () => {
 
   // Fetch all dashboard data
   const {
-    questions,
-    isQuestionsLoading,
-    questionsError,
     todayNewCount,
     todayPracticeCount,
     todayRepeatedCount,
     totalAnsweredCount,
     totalAttemptsCount,
-  } = useDashboardData(user?.id, universityId, preferences?.statisticsDateRange);
+  } = useDashboardData(user?.id, preferences?.statisticsDateRange);
 
   // Fetch private AI commentary quota / credit status
   useEffect(() => {
@@ -228,13 +224,13 @@ const Dashboard = () => {
 
   // A session over all questions the user can see (own and the university's), without an exam
   const handleOpenNewSession = useCallback(() => {
-    setCreateSessionQuestions(questions || []);
+    setCreateSessionExamNames(undefined);
     setCreateSessionExamId(null);
     setCreateSessionDefaultTitle(
       `${new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })} – Training`,
     );
     setIsCreateTrainingSessionOpen(true);
-  }, [questions]);
+  }, []);
 
   const handleOpenCreateExam = useCallback(() => {
     setIsCreateExamOpen(true);
@@ -291,40 +287,23 @@ const Dashboard = () => {
 
   const handleStartTrainingFromExam = useCallback(
     async (examId: string) => {
-      try {
-        // Get the exam to find its exam_name(s)
-        const exam = (exams || []).find((e) => e.id === examId);
-        if (!exam?.exam_name) {
-          toast.error('Mit dieser Prüfung ist noch kein Fragensatz verknüpft.');
-          return;
-        }
+      if (!user?.id) return;
 
-        const examNames = splitExamNames(exam.exam_name);
+      try {
+        const exam = (exams || []).find((e) => e.id === examId);
+        const examNames = splitExamNames(exam?.exam_name ?? null);
         if (examNames.length === 0) {
           toast.error('Mit dieser Prüfung ist noch kein Fragensatz verknüpft.');
           return;
         }
 
-        const sourceQuestions = await fetchQuestionsForExamNames(examNames);
-        if (sourceQuestions.length === 0) {
+        // The dialog takes them over from the cache.
+        const choices = await queryClient.fetchQuery(sessionChoicesQuery(user.id, examNames));
+        if (choices.length === 0) {
           toast.info('Keine Fragen für diese Prüfung gefunden.');
           return;
         }
-
-        const ids = sourceQuestions.map((q) => q.id);
-
-        // Load user-specific difficulties for these questions
-        if (user?.id) {
-          const userDifficulties = await fetchUserDifficultiesForQuestions(user.id, ids);
-          // Merge user difficulties into questions
-          const questionsWithUserDifficulty = sourceQuestions.map((q) => ({
-            ...q,
-            difficulty: userDifficulties[q.id] ?? q.difficulty,
-          }));
-          setCreateSessionQuestions(questionsWithUserDifficulty);
-        } else {
-          setCreateSessionQuestions(sourceQuestions);
-        }
+        setCreateSessionExamNames(examNames);
 
         const today = new Date().toLocaleDateString('de-DE', {
           day: '2-digit',
@@ -341,7 +320,7 @@ const Dashboard = () => {
         toast.error('Fehler beim Laden der Fragen für die Prüfung');
       }
     },
-    [exams, user?.id],
+    [exams, user?.id, queryClient],
   );
 
   const handleDeleteExam = useCallback(
@@ -392,20 +371,8 @@ const Dashboard = () => {
     return <LoadingState variant="skeleton" className="mx-auto max-w-page px-4 py-8 md:px-6" />;
   }
 
-  if (isQuestionsLoading || isExamsLoading) {
+  if (isExamsLoading) {
     return <LoadingState variant="skeleton" className="mx-auto max-w-page px-4 py-8 md:px-6" />;
-  }
-
-  if (questionsError) {
-    return (
-      <Page>
-        <ErrorState
-          title="Fehler beim Laden der Daten"
-          description="Es ist ein Fehler aufgetreten. Bitte versuche es später erneut."
-          onRetry={() => window.location.reload()}
-        />
-      </Page>
-    );
   }
 
   return (
@@ -414,7 +381,7 @@ const Dashboard = () => {
         title="Dashboard"
         className="mb-0 md:mb-0"
         actions={
-          <Button onClick={handleOpenNewSession} disabled={isQuestionsLoading}>
+          <Button onClick={handleOpenNewSession}>
             <Plus aria-hidden="true" className="h-4 w-4" />
             Neue Session
           </Button>
@@ -685,7 +652,7 @@ const Dashboard = () => {
       <TrainingSessionCreateDialog
         open={isCreateTrainingSessionOpen}
         onOpenChange={setIsCreateTrainingSessionOpen}
-        questions={createSessionQuestions}
+        examNames={createSessionExamNames}
         defaultTitle={createSessionDefaultTitle}
         context={createSessionExamId ? { source: 'exam', examId: createSessionExamId } : undefined}
         onCreated={(sessionId) => navigate(`/training/session/${sessionId}`)}

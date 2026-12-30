@@ -7,6 +7,10 @@ import type { CreateTrainingSessionInput, TrainingSession } from '@/types/Traini
 const isRefusal = (error: unknown) =>
   /^(22|23|42)...$/.test((error as { code?: string } | null)?.code ?? '');
 
+/** Three tries in all, for a call that can go out again without harm. */
+export const retryUnlessRefused = (failures: number, error: unknown) =>
+  failures < 2 && !isRefusal(error);
+
 export const useTrainingSessions = (userId: string | undefined) => {
   const queryClient = useQueryClient();
 
@@ -23,7 +27,7 @@ export const useTrainingSessions = (userId: string | undefined) => {
       return TrainingSessionService.create(userId, input);
     },
     // The input has its own id, so a call whose reply got lost can go out again.
-    retry: (failures, error) => failures < 2 && !isRefusal(error),
+    retry: retryUnlessRefused,
     // Without a connection it fails after these tries. By default it would wait,
     // and open the session whenever the connection is back.
     networkMode: 'always',

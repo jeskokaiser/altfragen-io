@@ -2,7 +2,6 @@ import { supabase } from '@/integrations/supabase/client';
 import { Question } from '@/types/Question';
 import type { TablesUpdate } from '@/integrations/supabase/types';
 import { mapQuestionRow, mapQuestionRowWithStats } from './questionRowMapper';
-import { fetchAllRows } from './fetchAllRows';
 
 export const saveQuestions = async (
   questions: Question[],
@@ -113,78 +112,6 @@ export const updateQuestionVisibility = async (
 
   if (error) throw error;
   return true;
-};
-
-export const fetchAllQuestions = async (userId: string, universityId?: string | null) => {
-  // Select only the columns needed for dashboard display
-  const questionColumns = `
-    id,
-    question,
-    subject,
-    filename,
-    created_at,
-    difficulty,
-    is_unclear,
-    marked_unclear_at,
-    university_id,
-    visibility,
-    user_id,
-    exam_semester,
-    exam_year,
-    exam_name,
-    image_key,
-    show_image_after_answer
-  `;
-
-  // Each of the three reads can pass the API's row cap -- one university shares
-  // 23,600 questions, one user has 20,981 -- so each is paged, newest first,
-  // with the id breaking ties so that pages neither overlap nor skip.
-  const personalQuestions = await fetchAllRows((from, to) =>
-    supabase
-      .from('questions')
-      .select(questionColumns, { count: 'exact' })
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .order('id')
-      .range(from, to),
-  );
-
-  const universityQuestions = universityId
-    ? await fetchAllRows((from, to) =>
-        supabase
-          .from('questions')
-          .select(questionColumns, { count: 'exact' })
-          .eq('university_id', universityId)
-          .eq('visibility', 'university')
-          .neq('user_id', userId) // Exclude questions created by the current user to avoid duplicates
-          .order('created_at', { ascending: false })
-          .order('id')
-          .range(from, to),
-      )
-    : [];
-
-  // Fetch public questions (only if user has a university_id)
-  const publicQuestions = universityId
-    ? await fetchAllRows((from, to) =>
-        supabase
-          .from('questions')
-          .select(questionColumns, { count: 'exact' })
-          .eq('visibility', 'public')
-          .is('university_id', null) // Public questions have university_id = NULL
-          .neq('user_id', userId) // Exclude questions created by the current user to avoid duplicates
-          .order('created_at', { ascending: false })
-          .order('id')
-          .range(from, to),
-      )
-    : [];
-
-  // For now, skip fetching user difficulties in the dashboard to improve performance
-  // User difficulties will be fetched on-demand when questions are actually displayed
-  const allQuestions = [...personalQuestions, ...universityQuestions, ...publicQuestions].map(
-    mapQuestionRow,
-  );
-
-  return allQuestions;
 };
 
 export const fetchAllQuestionsPaginated = async (

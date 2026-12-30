@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { fetchAllQuestions } from '@/services/DatabaseService';
 import {
   fetchProgressActivity,
   fetchQuestionIdsWithProgressBefore,
@@ -52,20 +51,7 @@ const startOfToday = (): string => {
 const distinctQuestionIds = (rows: { questionId: string }[]): Set<string> =>
   new Set(rows.map((row) => row.questionId));
 
-export const useDashboardData = (
-  userId: string | undefined,
-  universityId?: string | null,
-  dateRange?: StatisticsDateRange,
-) => {
-  const questionsQuery = useQuery({
-    queryKey: ['all-questions', userId, universityId],
-    queryFn: async () => {
-      if (!userId) return [];
-      return fetchAllQuestions(userId, universityId);
-    },
-    enabled: !!userId,
-  });
-
+export const useDashboardData = (userId: string | undefined, dateRange?: StatisticsDateRange) => {
   // "New" means answered today and never before.
   const todayNewCountQuery = useQuery({
     queryKey: ['today-new', userId],
@@ -169,9 +155,6 @@ export const useDashboardData = (
   });
 
   return {
-    questions: questionsQuery.data,
-    isQuestionsLoading: questionsQuery.isLoading,
-    questionsError: questionsQuery.error,
     todayNewCount: todayNewCountQuery.data,
     todayPracticeCount: todayPracticeCountQuery.data,
     todayRepeatedCount: todayRepeatedCountQuery.data,

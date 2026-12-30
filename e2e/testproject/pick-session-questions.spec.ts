@@ -4,8 +4,8 @@ import { ACCOUNTS, as, anonymous, cleanUp, questionId, type Account } from './pr
 import type { Database } from '../../src/integrations/supabase/types';
 
 // `api.load_session_choices` and `api.pick_session_questions`, over the same HTTP
-// interface the app will use. They have to say the same as the dialog, which
-// loads everything and filters in the browser.
+// interface the app uses for the dialog of a new session. They have to say the same
+// as loading everything and filtering it here.
 
 // Marks what these tests add: a file name, a title.
 const MARK = 'e2e-pick-questions';
@@ -59,7 +59,7 @@ const newQuestion = async (
   return id;
 };
 
-/** What the dialog works out today, from the same tables, written without the function. */
+/** What the dialog once worked out itself, from the same tables, without the function. */
 const readTables = async (account: Account) => {
   const db = await as(account);
   const [questions, inSessions, outside, ignored] = await Promise.all([

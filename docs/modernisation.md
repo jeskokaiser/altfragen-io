@@ -442,13 +442,13 @@ that `TrainingSessionService` leaves today.
   does not help.
 
 Choosing, `api.load_session_choices` and `api.pick_session_questions` (migration
-`pick_session_questions`), so that the dialog no longer loads every question. Nobody
-calls them yet.
+`pick_session_questions`), so that the dialog no longer loads every question. The app
+calls them through `src/services/sessionSelection.ts`.
 
 - `load_session_choices` says per question set how many questions, which subjects and
   which years there are. One call when the dialog opens is enough: "all sets" is the sum
   and the union. An empty name stands for questions without a set. Do not offer it as a
-  choice, as the dialog does not today: `pick_session_questions` would not find them.
+  choice: `pick_session_questions` would not find them.
 - `pick_session_questions` returns how many questions fit (`total`) and up to `p_count`
   of them in order. With the default 0 it only counts, so the number in the dialog and the
   session come from the same condition.
@@ -459,22 +459,21 @@ calls them yet.
   make them `SECURITY DEFINER`: with names they check nothing else.
 - Null means no filter, an empty list fits nothing. The form's empty list of subjects
   means all, so the client has to send null.
-- What is the form's business stays in the client. Random selection ignores subject, year,
-  semester and "only wrong"; `p_not_answered_since` is midnight UTC. The two filters for
-  the year become one list, always sent: those `years` of the choice whose `parseInt` lies
-  in the range ("2023/24" counts as 2023), only the single year if one is chosen, and an
-  empty string for questions without a year where those belong.
+- What is the form's business stays in the client (`src/utils/sessionFilters.ts`). Random
+  selection ignores subject, year, semester and "only wrong"; `p_not_answered_since` is
+  midnight UTC. The two filters for the year become one list: those `years` of the choice
+  whose `parseInt` lies in the range ("2023/24" counts as 2023), or only the single year if
+  one is chosen. With neither in use there is no list, which lets in the questions without
+  a year.
 - Progress is merged as in `fetchMergedQuestionProgress`: the newest answer in a session,
   and only without one the row in `user_progress`. A question that has only been rated is
   not "new", as today. That the newest answer counts, wherever it was given, comes with
   the new tables: in the old ones a rating looks like a newer answer. Then replace this
   part, the client does not notice.
-- Three differences. The user's own difficulty always goes before that of the question.
-  Today only the dialog of an exam does that, so "Neue Session" on the dashboard and on the
-  sessions page misses what the user has rated. Shared questions whose owner has deleted
-  their account are offered; today those two drop them by accident (`.neq('user_id', ...)`
-  never matches null). And somebody without a university who picks a set gets public
-  questions of the same name as well, which the choice has not counted.
+- The user's own difficulty always goes before that of the question. Shared questions
+  whose owner has deleted their account are offered. Somebody without a university who
+  picks a set gets public questions of the same name as well, which the choice has not
+  counted.
 - `enable_nestloop` is off inside `pick_session_questions`. The planner expects a handful
   of questions where there are thousands, and would compare each with every ignored one.
 - The order is random, so a repeated call picks other questions. Keep the ids until the
@@ -611,6 +610,24 @@ revert.
   "all" has always meant. Filters have no limit in the dialog: they are far below.
 - The function takes the user from the login, so `isLoggedIn` asks first whether
   another tab has changed it.
+
+**The dialog chooses questions in the database.** Neither it nor the dashboard nor the
+sessions page loads the questions any more; the dashboard used to stay a skeleton until
+all of them had arrived. Going back is a revert.
+
+- The dialog loads the choice whenever it opens. What an earlier visit has loaded is
+  shown meanwhile, and the form keeps what the user has set when more years arrive. For an
+  exam the dashboard loads it first, to say so if there is no question, and the dialog
+  takes it over from the cache.
+- The number at the bottom is a query of its own per set of filters. A reply that comes
+  late belongs to other filters, so it no longer replaces the newer number.
+- Choosing goes to the network now. One click tries three times before it creates the
+  session. Without a connection each of these calls fails after its tries instead of
+  waiting for one.
+- What users notice: "Neue Session" filters by their own difficulty, as an exam did
+  already, and questions without a year are in it as long as nobody filters by year.
+- `filterQuestions` and `prioritizeQuestions` (`questionFilters.ts`) are left for the
+  one-off training alone, which no link leads to any more.
 
 What is left to respect:
 
@@ -933,9 +950,6 @@ entitlement survives a sign-out until the next read lands
   needs a read rule for admins.
 - "Ignore" on a question already marked unclear un-marks it.
 - Exam analytics shows "NaN%" for an exam without questions.
-- Questions without a year are left out of a new session even when the range of years is
-  untouched, unless it reaches from 2000 to today or the selection is random
-  (`questionFilters.ts`).
 - Exam days count as overdue from 02:00, because `due_date` is parsed as UTC
   midnight; "today" on the dashboard is UTC as well.
 - Other authors' comments show as "Unbekannt", because their `profiles` rows
@@ -1042,14 +1056,9 @@ it is a product decision before it is a technical one.
 
 ### 3. Scaling
 
-**The dashboard downloads every visible question and uses none of them.**
-`Dashboard.tsx:84` takes only the loading and error flags from
-`useDashboardData`, and shows its skeleton until all rows — 16 columns, full
-question text, ~18–24 MB for a member of the large university — have arrived
-in two serial requests. A read of `questions` with that column list is the
-third-heaviest query in `pg_stat_statements` (35k calls, 227 ms mean) —
-very likely this one. Drop it from the dashboard. The session dialog gets
-`api.pick_session_questions` instead, which exists and waits for the switch.
+~~**The dashboard downloads every visible question and uses none of them.**~~ — done:
+the dialog of a new session was the only one to need them, and it asks the database
+(see "Answers move to one table").
 
 **Questions are fetched by id, with every column, millions of times.** The
 heaviest query in the database is `select questions.*` by id: 3.3 million
@@ -1058,10 +1067,8 @@ matches `fetchQuestionDetails` (sessions, analytics) and the per-question
 reads in training. Narrow the columns, page the session runner (the current
 question ± a few), and stop re-downloading for the analytics page.
 
-**Progress lookups scale with the question pool, not with the user.**
-`UserProgressService.ts:127` asks by question id in 300-id batches, serially:
-for 24k questions that is 80 batches and 160 requests, rerun on filter
-changes. Read the user's progress by `user_id` instead.
+~~**Progress lookups scale with the question pool, not with the user.**~~ — done with
+the same switch: only the one-off training still asks for progress in batches of 300 ids.
 
 **One 1.4 MB bundle for every page.** No route is lazy-loaded
 (`App.tsx`, `MainLayout.tsx`): 1,397 kB raw, 398 kB gzip, admin pages
