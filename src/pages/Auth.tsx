@@ -16,6 +16,7 @@ import { NonUniversitySignupDialog } from '@/components/auth/NonUniversitySignup
 import { Checkbox } from '@/components/ui/checkbox';
 import { PasswordChecklist } from '@/components/auth/PasswordChecklist';
 import { missingPasswordRules } from '@/lib/passwordRules';
+import { authPath, readReturnPath } from '@/lib/returnPath';
 
 const Auth = () => {
   const [email, setEmail] = useState('');
@@ -41,6 +42,9 @@ const Auth = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { isEmailVerified, universityName } = useAuth();
+  // Whoever followed the link of an exam room goes on there.
+  const returnPath = readReturnPath(location.search);
+  const afterLogin = returnPath ?? '/dashboard';
 
   useEffect(() => {
     const handleAuthRedirect = async () => {
@@ -71,7 +75,7 @@ const Auth = () => {
           if (error) {
             console.error('Recovery session error:', error);
             toast.error('Fehler beim Zurücksetzen des Passworts. Bitte versuche es erneut.');
-            navigate('/auth');
+            navigate(authPath(returnPath));
           } else if (session) {
             // We have a valid session, show the password reset form
             console.log('Recovery session found:', session.user.id);
@@ -82,12 +86,12 @@ const Auth = () => {
             toast.error(
               'Der Link ist abgelaufen oder ungültig. Bitte fordere einen neuen Link an.',
             );
-            navigate('/auth');
+            navigate(authPath(returnPath));
           }
         } catch (error) {
           console.error('Recovery error:', error);
           toast.error('Ein Fehler ist aufgetreten. Bitte versuche es erneut.');
-          navigate('/auth');
+          navigate(authPath(returnPath));
         }
         return;
       }
@@ -98,7 +102,7 @@ const Auth = () => {
     };
 
     handleAuthRedirect();
-  }, [location, navigate, isUpdatingPassword]);
+  }, [location, navigate, isUpdatingPassword, returnPath]);
 
   const handleEmailVerification = async () => {
     try {
@@ -108,10 +112,10 @@ const Auth = () => {
         toast.success('E-Mail wurde erfolgreich bestätigt!');
         const userId = sessionData.session.user.id;
         await updateVerificationStatus(userId, true);
-        navigate('/dashboard');
+        navigate(afterLogin);
       } else {
         toast.success('E-Mail wurde bestätigt. Bitte melde dich an.');
-        navigate('/auth');
+        navigate(authPath(returnPath));
       }
     } catch (error: any) {
       console.error('Email verification error:', error);
@@ -217,7 +221,7 @@ const Auth = () => {
       }
 
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: window.location.origin + '/auth?type=recovery',
+        redirectTo: window.location.origin + authPath(returnPath, { type: 'recovery' }),
       });
 
       if (error) {
@@ -280,7 +284,7 @@ const Auth = () => {
           setIsUpdatingPassword(false);
           // Navigate to dashboard after a short delay
           setTimeout(() => {
-            navigate('/dashboard');
+            navigate(afterLogin);
           }, 500);
         }
       });
@@ -294,8 +298,8 @@ const Auth = () => {
           setLoading(false);
           setIsUpdatingPassword(false);
           // The password might have been updated even if the request hung
-          toast.info('Passwort-Update abgeschlossen. Du wirst zum Dashboard weitergeleitet.');
-          navigate('/dashboard');
+          toast.info('Passwort-Update abgeschlossen. Du wirst weitergeleitet.');
+          navigate(afterLogin);
         }
       }, 5000); // 5 second timeout
 
@@ -317,7 +321,7 @@ const Auth = () => {
           }
 
           toast.success('Passwort erfolgreich aktualisiert');
-          navigate('/dashboard');
+          navigate(afterLogin);
         }
       } catch (error: any) {
         clearTimeout(timeoutId);
@@ -390,7 +394,7 @@ const Auth = () => {
         if (error.message.includes('Email not confirmed')) {
           toast.error('Bitte bestätige deine E-Mail-Adresse');
           setIsVerificationScreen(true);
-          navigate('/auth?verification=pending');
+          navigate(authPath(returnPath, { verification: 'pending' }));
         } else if (error.message.includes('Invalid login credentials')) {
           toast.error('Ungültige Anmeldedaten');
         } else {
@@ -399,7 +403,7 @@ const Auth = () => {
         return;
       }
       toast.info('Erfolgreich eingeloggt!');
-      navigate('/dashboard');
+      navigate(afterLogin);
     } catch (error: any) {
       toast.error(error.message);
     } finally {
@@ -420,7 +424,8 @@ const Auth = () => {
         email,
         password,
         options: {
-          emailRedirectTo: window.location.origin + '/auth?verification=pending',
+          emailRedirectTo:
+            window.location.origin + authPath(returnPath, { verification: 'pending' }),
           data: {
             university_id: universityInfo?.id || null,
             domain: getEmailDomain(email),
@@ -455,7 +460,7 @@ const Auth = () => {
       // FIXED: Clear university info to prevent showing stale data on verification screen
       setUniversityInfo(null);
       toast.success('Bitte überprüfe deine E-Mail, um deine Registrierung abzuschließen.');
-      navigate('/auth?verification=pending');
+      navigate(authPath(returnPath, { verification: 'pending' }));
     } catch (error: any) {
       console.error('Signup error:', error);
       if (error?.status === 422 || (error?.message && /password/i.test(error.message))) {
@@ -494,7 +499,8 @@ const Auth = () => {
         type: 'signup',
         email,
         options: {
-          emailRedirectTo: window.location.origin + '/auth?verification=pending',
+          emailRedirectTo:
+            window.location.origin + authPath(returnPath, { verification: 'pending' }),
         },
       });
 
@@ -567,8 +573,8 @@ const Auth = () => {
 
             <div className="pt-2 space-y-3">
               {isEmailVerified ? (
-                <Button className="w-full" onClick={() => navigate('/dashboard')}>
-                  Zum Dashboard
+                <Button className="w-full" onClick={() => navigate(afterLogin)}>
+                  {returnPath ? 'Zum Gedächtnisprotokoll' : 'Zum Dashboard'}
                 </Button>
               ) : (
                 <>
@@ -580,7 +586,7 @@ const Auth = () => {
                       type="button"
                       onClick={() => {
                         setIsVerificationScreen(false);
-                        navigate('/auth');
+                        navigate(authPath(returnPath));
                       }}
                       className="text-sm text-muted-foreground hover:text-foreground underline"
                       disabled={loading}

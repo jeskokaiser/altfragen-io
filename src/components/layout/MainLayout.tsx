@@ -29,6 +29,7 @@ import NotFoundPage from '@/pages/NotFound';
 import PublicHeader from '@/components/layout/PublicHeader';
 import { PageErrorBoundary } from '@/components/layout/ErrorBoundary';
 import { isProtectedRoute } from '@/lib/seo';
+import { authPath, isRoomPath } from '@/lib/returnPath';
 
 const MainLayout: React.FC = () => {
   const { isReady, isAuthenticated } = useAuthGuard();
@@ -40,7 +41,9 @@ const MainLayout: React.FC = () => {
   useAnswerOutbox(user?.id);
 
   useEffect(() => {
-    if (protectedPath && isAuthenticated && user && location.pathname !== '/tutorial') {
+    // Not in between when somebody follows the link of an exam room: it waits for the next page.
+    const mayInterrupt = location.pathname !== '/tutorial' && !isRoomPath(location.pathname);
+    if (protectedPath && isAuthenticated && user && mayInterrupt) {
       const hasSeenTutorialKey = `hasSeenTutorial_${user.id}`;
       const hasSeenTutorial = localStorage.getItem(hasSeenTutorialKey);
 
@@ -69,7 +72,7 @@ const MainLayout: React.FC = () => {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/auth" replace />;
+    return <Navigate to={authPath(location.pathname)} replace />;
   }
 
   return (

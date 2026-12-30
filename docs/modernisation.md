@@ -724,7 +724,11 @@ in `src/utils/recallCards.ts`.
   (`RecallRoomLink.tsx`). They belong together when the exam is linked to the question set
   of the room and its date is in the same semester (`src/utils/recallRooms.ts`): April to
   September is summer, the rest winter. The name alone would match the exams of years ago.
-- Still to come: a link that survives the login and the first visit, which both end
+- The link of a room survives the login, signing up, a new password and the first visit.
+  It travels as `next` in the address of the login page and in the links of the mails
+  (`src/lib/returnPath.ts`), so it also works when a mail opens in another browser. Anybody
+  can write into that address, so nothing is followed but the form of a room's link. The
+  introduction for new users waits until they leave the room. Links to other pages still end
   elsewhere today.
 - `e2e/recall-room.spec.ts` covers the page in CI, `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
   `e2e/testproject/` has two accounts write in the same room of a real database.
