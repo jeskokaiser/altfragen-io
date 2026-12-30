@@ -5,7 +5,7 @@ vi.mock('@/integrations/supabase/client', async () => ({
   supabase: (await import('@/test/supabaseDouble')).supabaseDouble,
 }));
 
-import { fetchQuestionsByFilename, updateQuestion } from './DatabaseService';
+import { fetchQuestionsByFilename, fetchQuestionSubjects, updateQuestion } from './DatabaseService';
 
 beforeEach(resetSupabaseDouble);
 
@@ -156,5 +156,36 @@ describe('fetchQuestionsByFilename', () => {
     await expect(fetchQuestionsByFilename('Anatomie.pdf', 'user-1')).rejects.toEqual({
       message: 'boom',
     });
+  });
+});
+
+describe('fetchQuestionSubjects', () => {
+  it('reads the subjects by id, at most 100 at a time', async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `q${i}`);
+    queueResponse('questions', {
+      data: [
+        { id: 'q0', subject: 'Anatomie' },
+        { id: 'q1', subject: '' },
+      ],
+    });
+    queueResponse('questions', { data: [{ id: 'q149', subject: 'Physiologie' }] });
+
+    const subjects = await fetchQuestionSubjects(ids);
+
+    expect([...subjects]).toEqual([
+      ['q0', 'Anatomie'],
+      ['q1', ''],
+      ['q149', 'Physiologie'],
+    ]);
+    expect(queriesFor('questions').map(({ ops }) => ops.find((op) => op.method === 'in'))).toEqual([
+      { method: 'in', args: ['id', ids.slice(0, 100)] },
+      { method: 'in', args: ['id', ids.slice(100)] },
+    ]);
+  });
+
+  it('fails when a part cannot be read', async () => {
+    queueResponse('questions', { error: new Error('offline') });
+
+    await expect(fetchQuestionSubjects(['q0'])).rejects.toThrow('offline');
   });
 });

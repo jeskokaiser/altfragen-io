@@ -267,3 +267,143 @@ test('a document that fails does not stop the next one', async ({ page }) => {
   await expect(page.getByLabel('Frage', { exact: true })).toHaveValue('Frage aus heil_WS21.pdf');
   expect(tables.questions).toHaveLength(1);
 });
+
+/** The review after an upload of `Anatomie_WS21.pdf`. It also lists `earlier`, first. */
+const openReview = async (page: Page, tables: Tables, earlier: Tables[string]) => {
+  tables.questions.push(
+    ...earlier.map((row, i) => ({
+      option_a: 'Alpha',
+      option_b: 'Beta',
+      correct_answer: 'A',
+      subject: 'Anatomie',
+      difficulty: 3,
+      filename: 'Anatomie_WS21.pdf',
+      user_id: USER.id,
+      ...PRIVATE,
+      created_at: `2025-01-0${i + 1}T00:00:00Z`,
+      ...row,
+    })),
+  );
+  await page.clock.install();
+  await openUpload(page, tables);
+  const { checks } = await fakeParser(page, tables);
+
+  await page.getByRole('tab', { name: 'Batch Dokumente' }).click();
+  const panel = page.getByRole('tabpanel', { name: 'Batch Dokumente' });
+  await upload(page, 'Batch Dokumente').setInputFiles([file('Anatomie_WS21.pdf', PDF)]);
+  await panel.getByPlaceholder('z.B. Anatomie Klausur').first().fill('Anatomie');
+  await panel.getByRole('button', { name: 'Auf alle anwenden' }).click();
+  await panel.getByRole('button', { name: 'Alle Dokumente verarbeiten' }).click();
+  await passWait(page, checks, taskId(1));
+  await expect(page.getByText('Überprüfe extrahierte Fragen')).toBeVisible();
+};
+
+test('the review stores moved and removed images', async ({ page }) => {
+  const tables = seed();
+  await openReview(page, tables, [
+    { id: 'q1', question: 'Eins?', image_key: 'bild-1.png' },
+    { id: 'q2', question: 'Zwei?', image_key: null },
+    { id: 'q3', question: 'Drei?', image_key: 'bild-3.png' },
+  ]);
+  const move = async (target: RegExp) => {
+    await page
+      .getByRole('combobox')
+      .filter({ hasText: /^(Zielfrage wählen|Frage \d)/ })
+      .click();
+    await page.getByRole('option', { name: target }).click();
+    await page.getByRole('button', { name: 'Verschieben' }).click();
+  };
+
+  // Each question holds one image: a second one would push out the first.
+  await move(/^Frage 3/);
+  await expect(page.getByText('Frage 3 hat schon ein Bild')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Bild entfernen' })).toBeVisible();
+  await move(/^Frage 2/);
+  await expect(page.getByRole('button', { name: 'Bild entfernen' })).toBeHidden();
+
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByRole('button', { name: 'Bild entfernen' })).toBeVisible();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await page.getByRole('button', { name: 'Bild entfernen' }).click();
+  await page.getByRole('button', { name: 'Alle speichern' }).click();
+  await page.clock.runFor(1_000);
+
+  await expect(page.getByText('4 Fragen erfolgreich aktualisiert')).toBeVisible();
+  expect(tables.questions.map(({ id, image_key }) => [id, image_key]).slice(0, 3)).toEqual([
+    ['q1', null],
+    ['q2', 'bild-1.png'],
+    ['q3', null],
+  ]);
+});
+
+test('the review shows the subjects the AI has assigned, and saving keeps them', async ({
+  page,
+}) => {
+  const tables = seed();
+  await openReview(page, tables, [
+    { id: 'q1', question: 'Eins?', subject: 'Unbekannt' },
+    { id: 'q2', question: 'Zwei?', subject: 'Unbekannt' },
+    { id: 'q3', question: 'Drei?', subject: 'Unbekannt' },
+  ]);
+  await fakeFunction(page, 'assign-subjects', (request) => {
+    if (request.method() === 'POST') return { json: { success: true, jobId: 'job' } };
+    // The worker has stored them one by one; for the third question it found none.
+    tables.questions[0].subject = 'Physiologie';
+    tables.questions[1].subject = 'Biochemie';
+    const result = { total: 4, successful: 3, errors: 0, unmatched: 1 };
+    return { json: { status: 'completed', progress: 4, total: 4, result } };
+  });
+  const subject = page.getByLabel('Fach', { exact: true });
+  const next = page.getByRole('button', { name: 'Weiter' });
+
+  // Typed in by hand before the AI is asked.
+  await next.click();
+  await subject.fill('Pharmakologie');
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(subject).toHaveValue('Unbekannt');
+  await page.getByRole('button', { name: 'KI-Fach-Zuweisung' }).click();
+  await page.getByLabel(/^Verfügbare Fächer/).fill('Physiologie, Biochemie');
+  await page.getByRole('button', { name: 'Fächer automatisch zuweisen' }).click();
+  await expect(page.getByText('KI-Fach-Zuweisung gestartet')).toBeVisible();
+  await page.clock.runFor(3_000);
+
+  await expect(page.getByText(/1 Fragen behalten ihr bisheriges Fach/)).toBeVisible();
+  await expect(subject).toHaveValue('Physiologie');
+  await next.click();
+  await expect(subject).toHaveValue('Pharmakologie');
+  await next.click();
+  await expect(subject).toHaveValue('Unbekannt');
+  await page.getByRole('button', { name: 'Alle speichern' }).click();
+  await page.clock.runFor(1_000);
+
+  await expect(page.getByText('4 Fragen erfolgreich aktualisiert')).toBeVisible();
+  expect(tables.questions.map((row) => row.subject)).toEqual([
+    'Physiologie',
+    'Pharmakologie',
+    'Unbekannt',
+    'Anatomie',
+  ]);
+});
+
+test('the review stays open until everything is saved', async ({ page }) => {
+  const tables = seed();
+  await openReview(page, tables, [{ id: 'q1', question: 'Eins?' }]);
+  let attempts = 0;
+  await page.route(/\/rest\/v1\/questions/, (route) =>
+    route.request().method() === 'PATCH' && attempts++ === 0 ? route.abort() : route.fallback(),
+  );
+
+  await page.getByLabel('Frage', { exact: true }).fill('Korrigierte Frage?');
+  const save = page.getByRole('button', { name: 'Alle speichern' });
+  await save.click();
+  await page.clock.runFor(1_000);
+  await expect(page.getByText('1 Fragen aktualisiert, 1 Fehler')).toBeVisible();
+  await expect(page.getByLabel('Frage', { exact: true })).toHaveValue('Korrigierte Frage?');
+
+  await save.click();
+  await page.clock.runFor(1_000);
+  await expect(page.getByText('2 Fragen erfolgreich aktualisiert')).toBeVisible();
+  // Only the question that was changed.
+  expect(attempts).toBe(2);
+  expect(tables.questions[0].question).toBe('Korrigierte Frage?');
+});

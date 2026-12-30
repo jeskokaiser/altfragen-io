@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/select';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { fetchQuestionsByFilename, updateQuestion } from '@/services/DatabaseService';
+import { fetchQuestionsByFilename } from '@/services/DatabaseService';
 import { showToast } from '@/utils/toast';
 import { readIntoMemory } from '@/utils/readIntoMemory';
 import { Question } from '@/types/Question';
@@ -279,7 +279,10 @@ const BatchPDFUpload: React.FC<BatchPDFUploadProps> = ({
           const questions = await pollTaskStatus(uploadData.task_id, fileData.file.name);
 
           if (questions && questions.length > 0) {
-            allQuestions = [...allQuestions, ...questions];
+            // Two files of the same name each bring the questions of both.
+            allQuestions = [
+              ...new Map([...allQuestions, ...questions].map((q) => [q.id, q])).values(),
+            ];
             updateFileProperty(fileIndex, 'isCompleted', true);
             updateFileProperty(fileIndex, 'isProcessing', false);
 
@@ -320,101 +323,8 @@ const BatchPDFUpload: React.FC<BatchPDFUploadProps> = ({
     }
   };
 
-  const handleReviewSave = async (reviewedQuestions: Question[]) => {
-    try {
-      // Show loading state for large batches
-      if (reviewedQuestions.length > 50) {
-        showToast.success('Verarbeitung gestartet', {
-          description: `${reviewedQuestions.length} Fragen werden verarbeitet. Dies kann einige Minuten dauern.`,
-        });
-      }
-
-      // Update questions in the database with better error handling
-      const updatePromises = reviewedQuestions.map(async (question, index) => {
-        try {
-          // Without the visibility: the upload has set it, and the review also lists
-          // questions of earlier uploads of the same file, which may be shared.
-          await updateQuestion(question.id, {
-            question: question.question,
-            optionA: question.optionA,
-            optionB: question.optionB,
-            optionC: question.optionC,
-            optionD: question.optionD,
-            optionE: question.optionE,
-            subject: question.subject,
-            correctAnswer: question.correctAnswer,
-            comment: question.comment,
-            difficulty: question.difficulty,
-            semester: question.semester,
-            year: question.year,
-            exam_name: question.exam_name,
-          }).catch((error) => {
-            console.error(`Error updating question ${index + 1}:`, error);
-            throw error;
-          });
-
-          return { success: true, question, index };
-        } catch (error) {
-          console.error(`Failed to update question ${index + 1}:`, error);
-          return { success: false, question, index, error };
-        }
-      });
-
-      // Process updates in batches to avoid overwhelming the database
-      const batchSize = 20;
-      const results = [];
-
-      for (let i = 0; i < updatePromises.length; i += batchSize) {
-        const batch = updatePromises.slice(i, i + batchSize);
-        const batchResults = await Promise.allSettled(batch);
-        results.push(...batchResults);
-
-        // Show progress for large batches
-        if (reviewedQuestions.length > 50 && i + batchSize < updatePromises.length) {
-          const processed = i + batchSize;
-          showToast.success(
-            `Fortschritt: ${processed}/${reviewedQuestions.length} Fragen aktualisiert`,
-          );
-        }
-      }
-
-      // Count successful and failed updates
-      const successful = results.filter((r) => r.status === 'fulfilled' && r.value.success).length;
-      const failed = results.length - successful;
-
-      if (failed > 0) {
-        console.warn(`${failed} questions failed to update`);
-        showToast.error(`${successful} Fragen aktualisiert, ${failed} Fehler`, {
-          description:
-            'Einige Fragen konnten nicht aktualisiert werden. Prüfe die Konsole für Details.',
-        });
-      } else {
-        showToast.success(`${successful} Fragen erfolgreich aktualisiert`, {
-          description: 'Alle Fragen wurden erfolgreich in der Datenbank aktualisiert',
-        });
-      }
-
-      onQuestionsLoaded(reviewedQuestions);
-
-      // Reset state
-      setExtractedQuestions(null);
-      setProcessingStats(null);
-      setCurrentFilename('');
-      setFiles([]);
-    } catch (error: any) {
-      console.error('Error updating questions:', error);
-      showToast.error('Fehler beim Aktualisieren', {
-        description: error.message || 'Die Fragen konnten nicht aktualisiert werden',
-      });
-    }
-  };
-
-  const handleReviewCancel = () => {
-    // Questions are already saved, just notify parent about them
-    if (extractedQuestions) {
-      onQuestionsLoaded(extractedQuestions);
-    }
-    // Reset state
+  const handleReviewClose = (questions: Question[]) => {
+    onQuestionsLoaded(questions);
     setExtractedQuestions(null);
     setProcessingStats(null);
     setCurrentFilename('');
@@ -427,8 +337,7 @@ const BatchPDFUpload: React.FC<BatchPDFUploadProps> = ({
       <div className="flex flex-col items-center gap-6 w-full max-w-4xl mx-auto">
         <PDFQuestionReview
           questions={extractedQuestions}
-          onSave={handleReviewSave}
-          onCancel={handleReviewCancel}
+          onClose={handleReviewClose}
           filename={currentFilename}
           stats={processingStats}
           isEditMode={false}

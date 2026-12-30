@@ -274,7 +274,16 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
           .map((row) => ({ id: crypto.randomUUID(), ...row }));
         rows.push(...result);
       } else if (method === 'PATCH') {
-        result.forEach((row) => Object.assign(row, request.postDataJSON()));
+        const changes = request.postDataJSON();
+        // As the trigger `guard_question_image_key` does: only an image that a question has.
+        const { image_key: image } = changes;
+        if (table === 'questions' && image && !rows.some((row) => row.image_key === image)) {
+          return json(route, 403, {
+            code: '42501',
+            message: 'A question can only use an image its editor can read',
+          });
+        }
+        result.forEach((row) => Object.assign(row, changes));
       } else if (method === 'DELETE') {
         tables[table] = rows.filter((row) => !result.includes(row));
       }

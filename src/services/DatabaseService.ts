@@ -312,6 +312,25 @@ export const fetchQuestionsByFilename = async (
   return data.map(mapQuestionRow);
 };
 
+/** The subjects as they are stored now, by question id. */
+export const fetchQuestionSubjects = async (
+  questionIds: string[],
+): Promise<Map<string, string>> => {
+  const subjects = new Map<string, string>();
+  // In chunks, so that the ids fit into the request URL.
+  for (let i = 0; i < questionIds.length; i += 100) {
+    const { data, error } = await supabase
+      .from('questions')
+      .select('id, subject')
+      .in('id', questionIds.slice(i, i + 100));
+
+    if (error) throw error;
+
+    data.forEach((row) => subjects.set(row.id, row.subject));
+  }
+  return subjects;
+};
+
 export const fetchQuestionsByExamName = async (
   examName: string,
   page: number = 0,

@@ -913,13 +913,11 @@ rows are now that table's only new writes.
 
 **Uploads mix old and new.** After processing, the batch and OCR uploads
 re-read "all my questions with this file name" (`BatchPDFUpload.tsx:142-146`),
-so a re-upload of the same file shows old and new rows and the review
-overwrites the old ones. Who they are shared with is no longer part of that:
-the review does not write `visibility`, so a private re-upload cannot take back
-questions shared earlier. Nor does a shared one share earlier private rows, which
-the review does not say. The "batches of 20" start every request at once
-(`:332-367`). After the AI subject job finishes, the review keeps the stale
-subject in memory and saves it over the job's result.
+so a re-upload of the same file shows old and new rows. Saving the review stores
+only what was changed in it (`src/services/questionReview.ts`), so it no longer
+writes over the older rows, over their `visibility`, or over the subjects an AI job
+has assigned meanwhile. A shared re-upload does not share earlier private rows, which
+the review does not say.
 
 **Search pages are wrong.** The same range is applied to each of three scope
 queries and the results concatenated (`QuestionSearchService.ts:190-219`): a
