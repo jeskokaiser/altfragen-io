@@ -25,7 +25,7 @@ artificial ones from `seed.sql`.
 
 ## Artificial data
 
-`seed.sql` creates two universities, three accounts with 300 questions and their
+`seed.sql` creates two universities with their question sets, three accounts with 300 questions and their
 answers, sessions, comments and AI commentary, and three accounts without any: an
 admin, a member with an unconfirmed address, somebody without a university. It
 refuses to run on a database that already has users, questions, universities or

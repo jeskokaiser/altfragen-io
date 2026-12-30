@@ -33,7 +33,9 @@ questions.
 
 **Subjects.** `assign-subjects` (the user's own questions) and
 `reassign-subjects` (admins) create `subject_jobs` rows and call the subject
-worker, which also polls every 60 s and writes `questions.subject`.
+worker, which also polls every 60 s and writes `questions.subject`. The list of
+subjects comes with each job. It will move to `question_sets` and
+`question_set_subjects`, which exist but are empty and unused so far.
 
 **AI commentary** is a batch pipeline:
 

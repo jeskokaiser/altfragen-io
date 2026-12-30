@@ -782,6 +782,36 @@ in `src/utils/recallCards.ts`.
   `e2e/testproject/` has two accounts write in the same room of a real database, with the
   real Realtime.
 
+**Question sets and subjects get tables: the structure.** A question set is free text in
+`questions.exam_name`, a subject free text in `questions.subject`, and an exam names its
+sets with commas between them (`upcoming_exams.exam_name`). So one set ended up under
+several names, and the list of subjects is typed in anew for every job. `question_sets`
+has one row per set of a university, `question_set_subjects` one per subject of a set.
+Both are empty, and nothing reads or writes them yet: the text columns stay what counts.
+
+- Only for questions shared with a university. Private ones keep their free names, and
+  public ones belong to no university.
+- Semester and year belong into the columns of the question, not into the name of a set.
+- A name is there once per university, a subject once per set, whatever the capitals. The
+  same subject in two sets is two rows.
+- Those who may read the questions shared with a university read its sets: its members with
+  a confirmed address. Nobody writes through the API, and the service role has no rights
+  yet. The step that needs one grants it.
+- The tables refuse only what can never be right, because loosening a constraint later
+  takes a `DROP`. What else a name must not have belongs into the function that will save
+  it: a comma above all, as long as exams list their sets with commas, and line breaks.
+- Still to come, each a step of its own: filling the lists, linking the questions, choosing
+  instead of typing in the upload, the subject worker reading the list, exams linked by id.
+- For linking the questions: every member of a university may change its shared questions,
+  so a new column on `questions` is open to the API at once. Composite foreign keys
+  (university and set, set and subject) keep a link from pointing to another university or
+  to a subject of another set, but check nothing while one of the two columns is null: a
+  private or public question needs a check of its own that it has no set. The parser, OCR,
+  the subject worker and the uploads keep writing text, so text and link can drift apart
+  unless a trigger keeps them together.
+- Names of sets come from questions shared with the university only. Those of private
+  questions are for nobody else to see.
+
 **The API row cap is handled where it bites.** The API returns at most 20,000
 rows per response and cuts the rest off without an error. That had been
 losing data: the dashboard's question list read each of its three sets in one

@@ -1118,6 +1118,60 @@ export type Database = {
           },
         ]
       }
+      question_set_subjects: {
+        Row: {
+          id: string
+          name: string
+          question_set_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          name: string
+          question_set_id: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          question_set_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "question_set_subjects_question_set_id_fkey"
+            columns: ["question_set_id"]
+            isOneToOne: false
+            referencedRelation: "question_sets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      question_sets: {
+        Row: {
+          id: string
+          name: string
+          university_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          name: string
+          university_id: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          university_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "question_sets_university_id_fkey"
+            columns: ["university_id"]
+            isOneToOne: false
+            referencedRelation: "universities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       questions: {
         Row: {
           ai_commentary_processed_at: string | null

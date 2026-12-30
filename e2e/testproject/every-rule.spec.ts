@@ -10,6 +10,7 @@ import {
   questionId,
   questionNumber,
   range,
+  SET_A,
   SPECIAL,
   UNI_A,
   UNI_B,
@@ -59,6 +60,8 @@ const TABLES = {
   ai_commentary_summaries: 'read-only',
   answer_attempts: 'read-only',
   question_difficulty_ratings: 'read-only',
+  question_set_subjects: 'read-only',
+  question_sets: 'read-only',
   subscribers: 'read-only',
   universities: 'read-only',
   // Everybody reads and writes what is theirs, see OWN.
@@ -202,6 +205,8 @@ const LIKELY: Record<Of<'hidden' | 'read-only'>, (me: string, question: string) 
     is_correct: true,
   }),
   question_difficulty_ratings: (me, id) => ({ user_id: me, question_id: id, difficulty: 1 }),
+  question_set_subjects: () => ({ question_set_id: SET_A, name: MARK }),
+  question_sets: () => ({ university_id: UNI_A, name: MARK }),
   subscribers: (me) => ({ user_id: me, email: MARK, subscribed: true }),
   universities: () => ({ name: MARK, email_domain: 'e2e.test' }),
 };

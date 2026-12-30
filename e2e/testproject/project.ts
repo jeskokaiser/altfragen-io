@@ -31,6 +31,8 @@ export const range = (from: number, to: number) =>
 const PUBLIC = range(181, 200);
 export const UNI_A = '00000000-0000-4000-a000-00000000000a';
 export const UNI_B = '00000000-0000-4000-a000-00000000000b';
+/** "Testklausur 1", a question set of University A. */
+export const SET_A = '00000000-0000-4000-a100-000000000001';
 export const ACCOUNTS = {
   anna: {
     id: '00000000-0000-4000-b000-000000000001',
