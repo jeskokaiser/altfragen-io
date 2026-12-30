@@ -28,7 +28,15 @@ export interface RecallEntry {
   createdAt: string;
 }
 
-/** The same with what the user has done. Of others nobody learns that. */
+/** A text an admin has hidden. Nobody else can read it. */
+export interface HiddenRecallText {
+  entryId: string;
+  cardId: string;
+  kind: RecallKind;
+  body: string;
+}
+
+/** An entry with what the user has done. Of others nobody learns that. */
 export interface OwnRecallEntry extends RecallEntry {
   isAuthor: boolean;
   isConfirmed: boolean;

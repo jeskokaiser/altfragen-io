@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { retryUnlessRefused } from '@/hooks/useTrainingSessions';
 import {
+  loadHiddenRecallTexts,
   loadRecallCard,
   loadRecallEntries,
   loadRecallRoom,
@@ -85,6 +86,17 @@ export const useRecallCard = (roomId: string, cardId: string) => {
   });
 };
 
+/** What is hidden in a room. Only an admin gets anything, so ask for nobody else. */
+export const useHiddenRecallTexts = (roomId: string) => {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: [...roomKey(user?.id, roomId), 'hidden'],
+    queryFn: () => loadHiddenRecallTexts(roomId),
+    enabled: !!user,
+    ...live(ROOM_EVERY_MS),
+  });
+};
+
 /** How long a button waits for the page to show what it has done. */
 const LONGEST_WAIT_MS = 3_000;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -118,13 +130,25 @@ export const useRecallWrite = <Input, Result>(
   });
 };
 
-/** Why a write failed, for the user. `invalid`: what it means that the text itself was refused. */
-export const recallErrorText = (error: unknown, invalid: string) => {
+/** Why hiding is refused. It works in a closed room, too. */
+export const ONLY_ADMINS = 'Das können nur Admins. Vielleicht bist du nicht mehr angemeldet.';
+
+/**
+ * Why a write failed, for the user. `invalid`: what it means that the text itself was
+ * refused. `refused`: that this user may not do it.
+ */
+export const recallErrorText = (
+  error: unknown,
+  invalid: string,
+  refused = 'Der Raum ist gerade geschlossen, oder du bist nicht mehr angemeldet.',
+) => {
   switch ((error as { code?: string } | null)?.code) {
     case '42501':
-      return 'Der Raum ist gerade geschlossen, oder du bist nicht mehr angemeldet.';
+      return refused;
     case '22023':
       return invalid;
+    case '23505':
+      return 'Diesen Text hat ein Admin ausgeblendet.';
     default:
       // It may be stored all the same, when only the reply got lost.
       return 'Das hat nicht geklappt. Prüfe deine Verbindung und versuche es noch einmal.';

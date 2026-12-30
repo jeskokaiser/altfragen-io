@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
-import { Check, Trash2 } from 'lucide-react';
+import { Check, EyeOff, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { recallErrorText, useRecallWrite } from '@/hooks/useRecallRoom';
+import { ONLY_ADMINS, recallErrorText, useRecallWrite } from '@/hooks/useRecallRoom';
 import { cn } from '@/lib/utils';
-import { confirmRecallEntry, voteRecallEntry } from '@/services/recallRooms';
+import { confirmRecallEntry, hideRecallEntry, voteRecallEntry } from '@/services/recallRooms';
 import type { OwnRecallEntry } from '@/types/RecallRoom';
 
 /** The one who typed it counts as well, so it does not say "confirmed". */
@@ -48,34 +48,42 @@ export function RecallEntryItem({
   confirmLabel,
   votesOnCard,
   isOpen,
-  onTakenBack,
+  isAdmin,
+  onLeaving,
 }: {
   roomId: string;
   entry: OwnRecallEntry;
   confirmLabel: string;
   votesOnCard: number;
   isOpen: boolean;
-  /** The user was the last one behind this text, as far as this page knew. */
-  onTakenBack: () => void;
+  isAdmin: boolean;
+  /**
+   * The text goes away: an admin has hidden it, or the user was the last one behind it,
+   * as far as this page knew.
+   */
+  onLeaving: (isHidden: boolean) => void;
 }) {
   const write = useRecallWrite(
     { roomId, cardId: entry.cardId, untilShown: true },
     (change: () => Promise<void>) => change(),
   );
   /** Says whether it was stored. */
-  const run = async (change: () => Promise<void>) => {
+  const run = async (change: () => Promise<void>, refused?: string) => {
     if (write.isPending) return false;
     try {
       await write.mutateAsync(change);
       return true;
     } catch (error) {
       // Also when the user has gone on to another question.
-      toast.error(recallErrorText(error, 'Dieser Text wurde gerade zurückgenommen.'));
+      toast.error(recallErrorText(error, 'Dieser Text wurde gerade zurückgenommen.', refused));
       return false;
     }
   };
   const remove = async () => {
-    if (await run(() => confirmRecallEntry(entry.id, false))) onTakenBack();
+    if (await run(() => confirmRecallEntry(entry.id, false))) onLeaving(false);
+  };
+  const hide = async () => {
+    if (await run(() => hideRecallEntry(entry.id, true), ONLY_ADMINS)) onLeaving(true);
   };
 
   // Taking it back empties a text that nobody else stands behind, whoever wrote it.
@@ -109,6 +117,13 @@ export function RecallEntryItem({
           >
             Halte ich für richtig
           </ToggleButton>
+        )}
+        {/* An own text that nobody else has confirmed can be deleted instead. */}
+        {isAdmin && !isLastBehindIt && (
+          <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={hide}>
+            <EyeOff aria-hidden="true" />
+            Ausblenden
+          </Button>
         )}
       </div>
       <p className="text-sm text-muted-foreground">

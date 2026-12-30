@@ -219,7 +219,8 @@ functions in `api`, by `src/services/recallRooms.ts`. A room changes while someb
 in it, so what is typed lives in `useRecallDraft`, not in a component. Everybody in the
 university reads these three, so nothing in them may say who wrote it: persons are only in
 `recall_confirmations` and `recall_votes`, which never go to Realtime or to other users.
-A text is taken back by emptying it, never by deleting the row.
+A text is taken back by emptying it, never by deleting the row. One that an admin hides is
+empty as well and moves to `recall_hidden_texts`, which only admins read.
 
 **AI commentary** is a batch pipeline, not a request/response call: questions
 are queued (`ai_commentary_job_queue`), dispatched to providers in batches

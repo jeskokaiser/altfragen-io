@@ -61,6 +61,7 @@ export function RecallSection({
   kind,
   entries,
   isOpen,
+  isAdmin,
 }: {
   roomId: string;
   cardId: string;
@@ -68,11 +69,12 @@ export function RecallSection({
   /** All texts of the card, oldest first. */
   entries: OwnRecallEntry[];
   isOpen: boolean;
+  isAdmin: boolean;
 }) {
   const headingId = useId();
   const copy = COPY[kind];
   const [wantsAnother, setWantsAnother] = useState(false);
-  const [takenBack, setTakenBack] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState<{ id: string; isHidden: boolean } | null>(null);
   const [message, setMessage] = useState('');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const add = useRecallWrite({ roomId, cardId }, addRecallEntry);
@@ -100,18 +102,22 @@ export function RecallSection({
   // Only what the database says counts: somebody else may have confirmed the text
   // meanwhile, and then it stays.
   useEffect(() => {
-    if (!takenBack) return;
-    const entry = entries.find(({ id }) => id === takenBack);
-    if (entry?.isConfirmed) return; // not read again yet
-    setTakenBack(null);
+    if (!leaving) return;
+    const entry = entries.find(({ id }) => id === leaving.id);
+    if (entry && (leaving.isHidden || entry.isConfirmed)) return; // not read again yet
+    setLeaving(null);
     if (entry) return;
-    setMessage('Gelöscht.');
+    setMessage(
+      leaving.isHidden
+        ? 'Ausgeblendet. Unter „Alle Fragen“ ganz unten lässt sich der Text wieder einblenden.'
+        : 'Gelöscht.',
+    );
     // The button is gone, and the focus with it.
     if (document.activeElement === document.body) headingRef.current?.focus();
-  }, [takenBack, entries]);
+  }, [leaving, entries]);
 
-  // Nothing there and nothing to do: a closed room.
-  if (texts.length === 0 && !isOpen && !showsForm) return null;
+  // Nothing there and nothing to do: a closed room. Not before it has said what became of the last text.
+  if (texts.length === 0 && !isOpen && !showsForm && !leaving && !message) return null;
 
   return (
     <section aria-labelledby={headingId} className="space-y-3">
@@ -147,7 +153,12 @@ export function RecallSection({
                 confirmLabel={copy.confirm}
                 votesOnCard={votesOnCard}
                 isOpen={isOpen}
-                onTakenBack={() => setTakenBack(entry.id)}
+                isAdmin={isAdmin}
+                onLeaving={(isHidden) => {
+                  // Emptied first: the same words twice would not be read out again.
+                  setMessage('');
+                  setLeaving({ id: entry.id, isHidden });
+                }}
               />
             ))}
           </ul>

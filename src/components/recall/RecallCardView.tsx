@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ds/States';
@@ -18,10 +18,12 @@ export function RecallCardView({
   room,
   cardId,
   isOpen,
+  isAdmin,
 }: {
   room: RecallRoom;
   cardId: string;
   isOpen: boolean;
+  isAdmin: boolean;
 }) {
   const { data: entries, isError, refetch } = useRecallCard(room.id, cardId);
   const arrive = useArrival();
@@ -31,6 +33,13 @@ export function RecallCardView({
   const [hasWritten, setHasWritten] = useState(false);
   if (isWriting && !hasWritten) setHasWritten(true);
   const isGone = entries?.length === 0 && !hasWritten;
+  // Whatever was read or clicked here is gone with the last text, also on the first page.
+  const [hadTexts, setHadTexts] = useState(false);
+  if (entries?.length && !hadTexts) setHadTexts(true);
+  const focus = useCallback(
+    (title: HTMLHeadingElement | null) => title?.focus({ preventScroll: true }),
+    [],
+  );
 
   const back = (
     <Button asChild variant="ghost" size="sm" className="-ml-3">
@@ -59,7 +68,7 @@ export function RecallCardView({
         <h1
           // Another title, which gets the focus: whatever had it is gone as well.
           key={String(isGone)}
-          ref={arrive}
+          ref={isGone && hadTexts ? focus : arrive}
           tabIndex={-1}
           className="line-clamp-3 break-words text-2xl font-semibold leading-tight focus-visible:ring-0 focus-visible:ring-offset-0 md:text-3xl"
         >
@@ -70,7 +79,7 @@ export function RecallCardView({
       {isGone ? (
         <EmptyState
           title="Hier steht nichts mehr"
-          description="Alle Texte zu dieser Frage wurden zurückgenommen, oder der Link ist unvollständig."
+          description="Alle Texte zu dieser Frage wurden zurückgenommen oder ausgeblendet, oder der Link ist unvollständig."
         />
       ) : (
         <>
@@ -82,6 +91,7 @@ export function RecallCardView({
               kind={kind}
               entries={entries}
               isOpen={isOpen}
+              isAdmin={isAdmin}
             />
           ))}
           {isOpen && (

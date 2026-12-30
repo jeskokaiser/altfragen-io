@@ -226,6 +226,17 @@ const recallFunctions: Record<string, (tables: Tables, call: Row) => unknown> = 
       row.recall_votes = has ? [{ id: 'own' }] : [];
     }
   },
+  hide_recall_entry: (tables, { p_entry_id, p_hide }) => {
+    const entry = tables.recall_entries.find((row) => row.id === p_entry_id)!;
+    const hidden = (tables.recall_hidden_texts ??= []);
+    const known = hidden.findIndex((row) => row.entry_id === p_entry_id);
+    if (p_hide && entry.body !== null) {
+      hidden.push({ entry_id: p_entry_id, body: entry.body, recall_entries: entry });
+      entry.body = null;
+    } else if (!p_hide && known >= 0) {
+      entry.body = hidden.splice(known, 1)[0].body;
+    }
+  },
 };
 
 /**
