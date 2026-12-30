@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RecallEntry, RecallKind } from '@/types/RecallRoom';
-import { cardTitle, groupRecallCards, mostConfirmed, semesterLabel } from './recallCards';
+import { cardTitle, groupRecallCards, mostConfirmed } from './recallCards';
 
 const START = Date.parse('2027-02-15T12:00:00Z');
 let made = 0;
@@ -21,16 +21,6 @@ const text = (
   ...numbers,
 });
 const later = START + 24 * 3_600_000;
-
-describe('semesterLabel', () => {
-  const room = { id: 'r', examName: 'E3', opensAt: '' };
-
-  it('names both years of a winter term, also over the turn of a century', () => {
-    expect(semesterLabel({ ...room, examSemester: 'WS', examYear: '2026' })).toBe('WS 2026/27');
-    expect(semesterLabel({ ...room, examSemester: 'WS', examYear: '2099' })).toBe('WS 2099/00');
-    expect(semesterLabel({ ...room, examSemester: 'SS', examYear: '2027' })).toBe('SS 2027');
-  });
-});
 
 describe('mostConfirmed', () => {
   it('puts the text of the most people first, and the older one of two equals', () => {

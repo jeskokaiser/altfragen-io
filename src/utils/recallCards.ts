@@ -1,4 +1,4 @@
-import type { RecallEntry, RecallKind, RecallRoom } from '@/types/RecallRoom';
+import type { RecallEntry, RecallKind } from '@/types/RecallRoom';
 
 /** An exam question here has five options, A to E. */
 export const ANSWERS_PER_QUESTION = 5;
@@ -16,12 +16,6 @@ export interface RecallCard {
   isBeingWritten: boolean;
   createdAt: string;
 }
-
-/** The winter term goes over two years: "WS 2026/27", but "SS 2026". */
-export const semesterLabel = ({ examSemester, examYear }: RecallRoom) =>
-  examSemester === 'WS'
-    ? `WS ${examYear}/${String((Number(examYear) + 1) % 100).padStart(2, '0')}`
-    : `${examSemester} ${examYear}`;
 
 const byAge = (a: RecallEntry, b: RecallEntry) => Date.parse(a.createdAt) - Date.parse(b.createdAt);
 

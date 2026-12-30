@@ -707,10 +707,16 @@ in `src/utils/recallCards.ts`.
   hit another one than they have read.
 - Until there is a live view the page asks again: every 10 seconds for one card, every 30
   for the list of a room.
-- Nothing links to the page yet. Still to come: an admin creates a room, "Anstehende
-  Prüfungen" leads to it, and its link survives the login and the first visit, which both
-  end elsewhere today.
-- `e2e/recall-room.spec.ts` covers the page in CI, and `recall-rooms.spec.ts` in
+- An admin creates a room in the admin panel (`RecallRoomPanel.tsx`), closes it again by
+  moving its time, and copies its link. Nobody can delete one, so everything about it can
+  be changed.
+- An exam on the dashboard leads to its room from the day the room opens
+  (`RecallRoomLink.tsx`). They belong together when the exam is linked to the question set
+  of the room and its date is in the same semester (`src/utils/recallRooms.ts`): April to
+  September is summer, the rest winter. The name alone would match the exams of years ago.
+- Still to come: a link that survives the login and the first visit, which both end
+  elsewhere today.
+- `e2e/recall-room.spec.ts` covers the page in CI, `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
   `e2e/testproject/` has two accounts write in the same room of a real database.
 
 **The API row cap is handled where it bites.** The API returns at most 20,000

@@ -8,7 +8,8 @@ import { RecallOffline } from '@/components/recall/RecallOffline';
 import { useHasRecallDraft } from '@/hooks/useRecallDraft';
 import { useArrival, useRecallCard } from '@/hooks/useRecallRoom';
 import type { RecallKind, RecallRoom } from '@/types/RecallRoom';
-import { cardTitle, semesterLabel } from '@/utils/recallCards';
+import { cardTitle } from '@/utils/recallCards';
+import { roomTitle } from '@/utils/recallRooms';
 
 const SECTIONS: RecallKind[] = ['question', 'answer', 'topic', 'number'];
 
@@ -54,9 +55,7 @@ export function RecallCardView({
     <div className="space-y-8">
       <div className="space-y-2">
         {back}
-        <p className="text-sm text-muted-foreground">
-          {room.examName}, {semesterLabel(room)}
-        </p>
+        <p className="text-sm text-muted-foreground">{roomTitle(room)}</p>
         <h1
           // Another title, which gets the focus: whatever had it is gone as well.
           key={String(isGone)}

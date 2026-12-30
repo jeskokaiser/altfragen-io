@@ -3,7 +3,13 @@ import { useLocation, useNavigationType } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { retryUnlessRefused } from '@/hooks/useTrainingSessions';
-import { loadRecallCard, loadRecallEntries, loadRecallRoom } from '@/services/recallRooms';
+import {
+  loadRecallCard,
+  loadRecallEntries,
+  loadRecallRoom,
+  loadRecallRooms,
+  saveRecallRoom,
+} from '@/services/recallRooms';
 
 /**
  * Others write at the same time. Until there is a live view the page asks again: often
@@ -30,6 +36,32 @@ export const useRecallRoom = (roomId: string) => {
     queryFn: () => loadRecallRoom(roomId),
     enabled: !!user,
     ...live(ROOM_EVERY_MS),
+  });
+};
+
+/** The rooms of the own university. */
+export const useRecallRooms = (enabled = true) => {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: roomKey(user?.id, 'rooms'),
+    queryFn: loadRecallRooms,
+    enabled: !!user && enabled,
+    // Whoever comes back from the exam finds its room without loading the page anew.
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+};
+
+export const useSaveRecallRoom = () => {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: saveRecallRoom,
+    // The room has its id already, so a call whose reply got lost can go out again.
+    retry: retryUnlessRefused,
+    networkMode: 'always',
+    // After a failure as well: it may be stored although every reply got lost.
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ['recall', user?.id] }),
   });
 };
 

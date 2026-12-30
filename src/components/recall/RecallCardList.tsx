@@ -11,7 +11,8 @@ import { useRecallDraft } from '@/hooks/useRecallDraft';
 import { useArrival, useRecallEntries, useRecallWrite } from '@/hooks/useRecallRoom';
 import { addRecallCard } from '@/services/recallRooms';
 import type { RecallRoom } from '@/types/RecallRoom';
-import { groupRecallCards, semesterLabel, type RecallCard } from '@/utils/recallCards';
+import { groupRecallCards, type RecallCard } from '@/utils/recallCards';
+import { roomTitle } from '@/utils/recallRooms';
 
 function CardRows({
   roomId,
@@ -92,7 +93,7 @@ export function RecallCardList({ room, isOpen }: { room: RecallRoom; isOpen: boo
         titleRef={arrive}
         className="mb-0 md:mb-0"
         eyebrow="Gedächtnisprotokoll"
-        title={`${room.examName}, ${semesterLabel(room)}`}
+        title={roomTitle(room)}
         description="Schreibt gemeinsam auf, was ihr noch wisst. Auch Bruchstücke helfen. Andere sehen nicht, von wem ein Text ist."
       />
       {entries && isError && <RecallOffline />}

@@ -38,26 +38,49 @@ const toEntry = (row: EntryRow): RecallEntry => ({
   createdAt: row.created_at,
 });
 
+const ROOM = 'id, exam_name, exam_semester, exam_year, opens_at';
+
+interface RoomRow {
+  id: string;
+  exam_name: string;
+  exam_semester: string;
+  exam_year: string;
+  opens_at: string;
+}
+
+const toRoom = (row: RoomRow): RecallRoom => ({
+  id: row.id,
+  examName: row.exam_name,
+  examSemester: row.exam_semester,
+  examYear: row.exam_year,
+  opensAt: row.opens_at,
+});
+
 /** The room, or null if there is none the user may see. */
 export const loadRecallRoom = async (roomId: string): Promise<RecallRoom | null> => {
   const { data, error } = await supabase
     .from('recall_rooms')
-    .select('id, exam_name, exam_semester, exam_year, opens_at')
+    .select(ROOM)
     .eq('id', roomId)
     .abortSignal(timeout())
     .maybeSingle();
   if (error?.code === NOT_A_UUID) return null;
   if (error) throw error;
 
-  return (
-    data && {
-      id: data.id,
-      examName: data.exam_name,
-      examSemester: data.exam_semester,
-      examYear: data.exam_year,
-      opensAt: data.opens_at,
-    }
-  );
+  return data && toRoom(data);
+};
+
+/** Every room of the user's university, the one that opens last first. */
+export const loadRecallRooms = async (): Promise<RecallRoom[]> => {
+  const { data, error } = await supabase
+    .from('recall_rooms')
+    .select(ROOM)
+    .order('opens_at', { ascending: false })
+    .order('id')
+    .abortSignal(timeout());
+  if (error) throw error;
+
+  return data.map(toRoom);
 };
 
 /** Every text in the room. One that has been taken back is empty and stays out. */
@@ -112,6 +135,21 @@ const expectNothing = ({ error, status }: { error: unknown; status: number }) =>
   if (error) throw error;
   if (status !== 204) throw new Error('recall: not the reply of the function');
 };
+
+/** Creates a room, or changes the one with this id. Only for an admin, who makes the id. */
+export const saveRecallRoom = async (room: RecallRoom) =>
+  expectNothing(
+    await supabase
+      .schema('api')
+      .rpc('save_recall_room', {
+        p_id: room.id,
+        p_exam_name: room.examName,
+        p_exam_semester: room.examSemester,
+        p_exam_year: room.examYear,
+        p_opens_at: room.opensAt,
+      })
+      .abortSignal(timeout()),
+  );
 
 /** A new question, to begin with only what it was about. The caller makes the id. */
 export const addRecallCard = async (card: { id: string; roomId: string; topic: string }) =>
