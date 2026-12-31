@@ -25,7 +25,8 @@ deploys the backend and the Edge Functions.
 **PDF/DOCX upload.** The browser calls `process-pdf`, which forwards the file
 and the user's token to `POST /parser/upload`. `check-pdf-status` polls
 `GET /parser/status/{task_id}`. The parser writes `questions` and images to the
-`exam-images` bucket.
+`exam-images` bucket. Images of a card (see "Writing down an exam together") are in the same
+bucket and come from the browser.
 
 **OCR upload.** The browser calls `POST /ocr-service/process` directly with the
 user's token. The OCR service sends the file to Mistral OCR and inserts the

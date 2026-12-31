@@ -234,7 +234,8 @@ that for good, at the cost of a grant for every function the client calls.
   bucket takes PNG, JPEG, GIF and WebP up to 10 MB — that limit holds for the
   parser as well, which still saves the question when an image is refused. Since `image_key` now decides who reads an image, the trigger
   `guard_question_image_key` lets a client set it only to an image it can
-  already read.
+  already read. The images of a card people write down together after an exam are in
+  the same bucket, with rules of their own, see "Writing down an exam together: images".
 - **Uploaded PDFs.** The `questions` bucket is private and empty. OCR hands PDFs
   on by a short-lived signed URL and deletes them afterwards.
 
@@ -989,7 +990,6 @@ a card for the same question. `api.merge_recall_cards` puts one to the other, an
   chain there can be about half an hour.
 - The limit of 10 cards is there because the cards of a long chain, taken off one by one, move
   the same texts again and again.
-- To do before the first room opens: the page reads `shown_on` and `same_as`.
 - Any member can do both while the room is open. Nothing records who it was.
 - An account that is deleted has no id left to count it once: with confirmations of the same
   text on two cards it counts as two from the next change on.
@@ -998,6 +998,74 @@ a card for the same question. `api.merge_recall_cards` puts one to the other, an
 - Tested in `e2e/testproject/recall-merge.spec.ts`, the pace of taking apart and the limit of
   10 cards in `supabase/check-recall-cards.sql`. By hand, on a local database: many people at
   once, and random walks of 32,000 steps, each state compared with a second model of the rules.
+
+**Writing down an exam together: images.** People can add images to a card. Of each they say
+whether it belongs to the question (`question_image`) or explains the right answer and is for
+after it (`solution_image`). This is the database only: no page shows or sends one yet.
+
+- An image is an entry like any text, and its `body` names the file. So it is confirmed, taken
+  back, hidden, put together with its card and sent to a live view by what was there already.
+- `api.add_recall_image` is called twice. The first call announces the image: a row without a
+  `body`, which no page shows. Then the client uploads the file as `recall-<id of the entry>`,
+  and the second call shows it. It answers whether the image is shown, so a client that does not
+  know how far it got calls it again.
+- Announced first, because the storage asks the rules before it takes the file: only the one who
+  has announced an image uploads it. So nobody can store more files than they may announce, 60 per
+  person and room. A card shows up to 10.
+- The files are in `exam-images`, where questions have theirs. SQL cannot copy a file, so a card can
+  only become a question with its image if the file is there from the start.
+- The second call takes the owner off the file. So the file does not say who that was, and it stays
+  when the account is deleted. One that was never shown goes with the account.
+- A file with an owner is seen by nobody (`recall_images_no_owner`, which holds whatever the other
+  rules say). The storage gives a file an owner whenever it takes one. So nobody gets a link to an
+  image before it is shown, and an upload that ends after that and replaces what others have
+  confirmed makes the image go away for everybody, the one who sent it included.
+- Whoever reads the entry downloads the file, and an admin what is hidden. Nobody gets a signed link:
+  it would work for everybody who has it, and after the image is hidden. The rule asks what the
+  storage is about to do (`storage.allow_any_operation`). A download comes as
+  `object.get_authenticated_info` first, from the network in front of the storage. It asks in a
+  `(select ...)`, once per query: the app lists the whole bucket to show the image of a question.
+- Nor can anybody put an image on a question of their own: `guard_question_image_key` finds only
+  what its caller may see outside of a download, and that is nothing.
+- Once everybody has taken an image back it is gone for good, and its id is used up: somebody could
+  still look at the old one and confirm the new one. Whoever is the last deletes the file. SQL
+  cannot, so the page has to. The storage refuses while somebody stands behind the image, hidden or
+  not, or once a question has it.
+- An image that is only announced makes its card wait anew before it becomes a question, as every new
+  text does.
+- Files nobody needs any more are left when the page does not get to delete them. To find them:
+  `select o.name from storage.objects as o where o.bucket_id = 'exam-images' and o.name like 'recall-%'
+and o.created_at < now() - interval '1 day'
+and not exists (select 1 from public.questions as q where q.image_key = o.name)
+and not exists (select 1 from public.recall_entries as e where o.name = 'recall-' || e.id and e.confirmed_by > 0)`.
+- To switch it off without a `DROP`:
+  `revoke execute on function api.add_recall_image(uuid, uuid, text) from authenticated` and
+  `alter policy recall_images_insert on storage.objects with check (false)`.
+- The read rule asks `recall_entries`, `recall_confirmations` and `recall_hidden_texts`, and Postgres
+  checks the right to read them for every read of a file. So `authenticated` has to keep `SELECT` on them,
+  or no image of any question loads any more.
+- For the page: draw the image anew before sending it, smaller and without what a camera writes into
+  a file (place, device), or it says who sent it. Nor send any `metadata` with it: everybody can read
+  that. Load it with `download()`: `QuestionImage` asks for a link. Whoever has loaded a file can get it
+  again for up to an hour, even if it is hidden meanwhile. What `RecallHiddenTexts.tsx` lists can be an
+  image then. Never send a file twice at the same moment, and offer to take back an image whose file
+  does not load.
+- For the step after that: `private.take_over_recall_cards` leaves images out, and it takes a card over
+  only once. So before the first room opens it has to set `image_key` and
+  `show_image_after_answer`. A question has room for one image, a card can have both kinds. Once a
+  shared question has such an image, members can copy its key to a question of their own. So in that
+  step `delete_user_account` has to keep a file that a card shows, and must not take the owner off a
+  file called `recall-...`: one that has been replaced would be there to see again. And the delete rule
+  has to ask for all questions, not only those its caller may read.
+- Two small corrections of `private.add_recall_image` are left for the next migration, before the first
+  room opens.
+- Putting cards together can bring more than 10 images on one. What bounds that are the 100 texts.
+- The rules name operations of the storage. If one is called differently one day, images of a card stop
+  loading, those of questions do not. So run the spec below after a change of the storage.
+- Tested in `e2e/testproject/recall-images.spec.ts` with the real storage, the limits, the rule for
+  deleting and what is left of a deleted account in `supabase/check-recall-cards.sql`. By hand, on a local
+  database: a file that is deleted at the very moment its image is shown, and the time a list of the
+  bucket takes with 3,000 of these files.
 
 **Question sets and subjects get tables: the structure.** A question set is free text in
 `questions.exam_name`, a subject free text in `questions.subject`, and an exam names its
