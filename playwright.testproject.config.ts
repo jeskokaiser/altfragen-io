@@ -13,6 +13,8 @@ export default defineConfig({
   testDir: 'e2e/testproject',
   // The files run side by side, each cleans up only what it has added itself.
   workers: 2,
+  // A test can have to wait until its account may write again, see `pace` in project.ts.
+  timeout: 90_000,
   use: {
     ...devices['Desktop Chrome'],
     baseURL: 'http://localhost:4174',

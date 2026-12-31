@@ -85,7 +85,7 @@ const patientFetch: typeof fetch = async (input, init) => {
   const started = Date.now();
   for (;;) {
     const response = await fetch(input, init);
-    if (response.status !== 429 || !pace.isWaitedFor || Date.now() - started > 15_000) {
+    if (response.status !== 429 || !pace.isWaitedFor || Date.now() - started > 60_000) {
       return response;
     }
     // Any other 429 is not ours to try again.
