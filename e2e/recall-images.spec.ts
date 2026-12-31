@@ -246,8 +246,15 @@ test('an image picked for a question that has been put to another one is offered
   // Meanwhile somebody else puts the two together.
   tables.recall_cards[1].merged_into = 'c1';
   tables.recall_entries.at(-1)!.shown_on = 'c1';
-  await page.evaluate(`window.dispatchEvent(new Event('visibilitychange'))`);
-  await expect(page.getByRole('link', { name: /^EKG/ })).toHaveCount(0);
+  // Until it shows, as `seeAfterReturning` in recall-room.spec.ts: the list may still be waiting
+  // for an answer from before.
+  await expect(async () => {
+    await page.evaluate(`window.dispatchEvent(new Event('visibilitychange'))`);
+    await expect(page.getByRole('link', { name: /Vorhofflimmern/ })).toBeVisible({
+      timeout: 1_000,
+    });
+    await expect(page.getByRole('link', { name: /^EKG/ })).toHaveCount(0, { timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
   await page.getByRole('link', { name: /Vorhofflimmern/ }).click();
   await expect(images(page).getByAltText('Dein ausgewähltes Bild')).toBeVisible();
   await add(page).click();
