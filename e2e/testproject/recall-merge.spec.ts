@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
-import { ACCOUNTS, SPECIAL, anonymous, as, range, type Login } from './project';
+import { expect, test, type Page } from '@playwright/test';
+import { ACCOUNTS, SPECIAL, anonymous, as, login as logIn, range, type Login } from './project';
 
 // Writing down an exam together: two cards about the same question are put together, and
 // taken apart again. As in recall-rooms.spec.ts nobody may delete a room, so all runs
@@ -305,4 +305,68 @@ test('nobody learns who has put cards together, and nobody does it past the func
     const entries = (await as(login)).from('recall_entries');
     await refused('42501', entries.update({ shown_on: one }).eq('card_id', one));
   }
+});
+
+test('in the app: one puts two questions together, and another one takes them apart', async ({
+  page: doras,
+  browser,
+}) => {
+  // Two logins.
+  test.setTimeout(60_000);
+  const topic = `Thema ${randomUUID()}`;
+  const [one, two] = [await newCard('dora', topic), await newCard('ben', `${topic}, Therapie`)];
+  await ok(add('dora', one, 'answer', 'Rechter Vorhof'));
+  await ok(add('ben', two, 'answer', 'rechter vorhof!'));
+  const bens = await (await browser.newContext()).newPage();
+  const problems = [await logIn(doras, 'dora'), await logIn(bens, 'ben')];
+  const text = (page: Page, body: string) =>
+    page.getByRole('region', { name: 'Antworten' }).getByRole('listitem').filter({ hasText: body });
+  const put = (page: Page) =>
+    page.getByRole('region', { name: 'Doppelte Fragen' }).getByRole('listitem');
+
+  // Joined, and told by the database that it will send something from now on.
+  const isLive = bens.waitForEvent('websocket').then((socket) =>
+    socket.waitForEvent('framereceived', {
+      predicate: ({ payload }) => String(payload).includes('Subscribed to PostgreSQL'),
+      timeout: 20_000,
+    }),
+  );
+  await bens.goto(`/recall/${ROOM}/${two}`);
+  await expect(text(bens, 'rechter vorhof!')).toContainText('noch nicht bestätigt');
+  await bens.getByLabel('Antwort ergänzen').fill('Linker Vorhof');
+  await isLive;
+
+  await doras.goto(`/recall/${ROOM}`);
+  const marked = doras.getByRole('link', { name: topic });
+  await expect(marked).toHaveCount(2);
+  for (const link of await marked.all()) await expect(link).toContainText('Vielleicht doppelt');
+  await marked.filter({ hasNotText: 'Therapie' }).click();
+  await doras.getByRole('button', { name: 'Vergleichen' }).click();
+  await doras.getByRole('radio', { name: topic }).first().click();
+  await doras.getByRole('button', { name: 'Zusammenlegen', exact: true }).click();
+  await expect(doras.getByText('Zusammengelegt.')).toBeVisible();
+  await expect(text(doras, 'orhof')).toHaveCount(1);
+  await expect(text(doras, 'Rechter Vorhof')).toContainText('2 Personen erinnern sich so');
+  await expect(put(doras)).toContainText([`${topic}, Therapie`]);
+
+  // Ben is told at once. He stays where he is, and what he has said counts as his.
+  const his = text(bens, 'Rechter Vorhof');
+  await expect(his).toContainText('2 Personen erinnern sich so', { timeout: 5_000 });
+  await expect(his.getByRole('button', { name: 'Stand so da' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(bens.getByLabel('Antwort ergänzen')).toHaveValue('Linker Vorhof');
+  await bens.getByLabel('Antwort ergänzen').press('Enter');
+  await expect(text(bens, 'Linker Vorhof')).toBeVisible();
+  await expect(text(doras, 'Linker Vorhof')).toBeVisible({ timeout: 5_000 });
+
+  // Taken apart, what he has written goes with the question he was at.
+  await put(bens).getByRole('button', { name: 'Trennen' }).click();
+  await expect(bens.getByText('Getrennt.')).toBeVisible();
+  await expect(text(bens, 'orhof')).toHaveCount(2);
+  await expect(text(bens, 'rechter vorhof!')).toContainText('noch nicht bestätigt');
+  await expect(put(doras)).toHaveCount(0, { timeout: 5_000 });
+  await expect(text(doras, 'orhof')).toHaveCount(1);
+  expect(problems.flat()).toEqual([]);
 });

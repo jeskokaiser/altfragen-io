@@ -19,6 +19,22 @@ export const useRecallDraft = (place: string) => {
   };
 };
 
+/** What the user has typed at any of these places, by the place. */
+export const useRecallDrafts = (places: string[]): Map<string, string> => {
+  const userId = useAuth().user?.id;
+  const textAt = (place: string) => readDraft(`${userId}/${place}`).text;
+  // One string, because a new array each time would look like a change.
+  const written = useSyncExternalStore(subscribeToDrafts, () =>
+    places.filter((place) => textAt(place) !== '').join('\n'),
+  );
+  return new Map(
+    written
+      .split('\n')
+      .filter(Boolean)
+      .map((place) => [place, textAt(place)]),
+  );
+};
+
 /** Whether the user has typed anything at a place that begins like this. */
 export const useHasRecallDraft = (place: string) => {
   const start = `${useAuth().user?.id}/${place}`;

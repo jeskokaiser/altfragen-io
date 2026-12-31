@@ -158,6 +158,61 @@ const pickSessionQuestions = (
   return [{ total: ids.length, question_ids: ids.slice(0, call.p_count ?? 0) }];
 };
 
+/** A row says which card shows it, and maybe which other row has its text already. */
+const shownOn = (row: Row) => row.shown_on ?? row.card_id;
+type OwnTable = 'recall_confirmations' | 'recall_votes';
+const isOwn = (row: Row, table: OwnTable) =>
+  ((row[table] ?? []) as Row[]).some((own) => own.confirmed !== false);
+/** A row with those that have the same text on the cards put to it. */
+const sameTexts = (tables: Tables, entry: Row) => [
+  entry,
+  ...tables.recall_entries.filter((row) => row.same_as === entry.id),
+];
+
+/**
+ * Shows the texts of all cards put to `card` on it, and each text once: the numbers of a
+ * row with `same_as` are in those of the row it names, the user counted once.
+ */
+const placeRecallEntries = (tables: Tables, card: unknown) => {
+  const topOf = (id: unknown): unknown => {
+    const into = tables.recall_cards.find((row) => row.id === id)?.merged_into;
+    return into ? topOf(into) : id;
+  };
+  const shared = (one: Row, other: Row, table: OwnTable) =>
+    Number(isOwn(one, table) && isOwn(other, table));
+  const add = (one: Row, other: Row, sign: 1 | -1) => {
+    one.confirmed_by =
+      Number(one.confirmed_by) +
+      sign * (Number(other.confirmed_by) - shared(one, other, 'recall_confirmations'));
+    one.votes =
+      Number(one.votes) + sign * (Number(other.votes) - shared(one, other, 'recall_votes'));
+  };
+  const texts = tables.recall_entries.filter((row) => row.body !== null);
+  const moving = texts.filter((row) => topOf(row.card_id) === card || shownOn(row) === card);
+  for (const row of moving.filter((one) => one.same_as)) {
+    add(
+      texts.find(({ id }) => id === row.same_as)!,
+      row,
+      -1,
+    );
+    row.same_as = null;
+  }
+  for (const row of moving) row.shown_on = topOf(row.card_id);
+  for (const row of moving.filter((one) => one.card_id !== one.shown_on)) {
+    const same = moving.find(
+      (one) =>
+        one !== row &&
+        !one.same_as &&
+        one.shown_on === row.shown_on &&
+        one.kind === row.kind &&
+        String(one.body).toLowerCase() === String(row.body).toLowerCase(),
+    );
+    if (!same) continue;
+    row.same_as = same.id;
+    add(same, row, 1);
+  }
+};
+
 /**
  * The functions for writing down an exam together, in short. `tables.recall_entries`
  * holds the numbers, and with each text what the logged-in user has done, as the page
@@ -185,8 +240,13 @@ const recallFunctions: Record<string, (tables: Tables, call: Row) => unknown> = 
   add_recall_entry: (tables, call) => {
     const same = (body: unknown) =>
       String(body).toLowerCase() === String(call.p_body).toLowerCase();
+    const on = tables.recall_entries.find((row) => row.card_id === call.p_card_id);
     const known = tables.recall_entries.find(
-      (row) => row.card_id === call.p_card_id && row.kind === call.p_kind && same(row.body),
+      (row) =>
+        shownOn(row) === (on ? shownOn(on) : call.p_card_id) &&
+        !row.same_as &&
+        row.kind === call.p_kind &&
+        same(row.body),
     );
     if (known) {
       recallFunctions.confirm_recall_entry(tables, { p_entry_id: known.id, p_confirm: true });
@@ -197,6 +257,7 @@ const recallFunctions: Record<string, (tables: Tables, call: Row) => unknown> = 
       id,
       room_id: tables.recall_cards.find((row) => row.id === call.p_card_id)?.room_id,
       card_id: call.p_card_id,
+      shown_on: on ? shownOn(on) : call.p_card_id,
       kind: call.p_kind,
       body: call.p_body,
       confirmed_by: 1,
@@ -209,21 +270,34 @@ const recallFunctions: Record<string, (tables: Tables, call: Row) => unknown> = 
   },
   confirm_recall_entry: (tables, { p_entry_id, p_confirm }) => {
     const entry = tables.recall_entries.find((row) => row.id === p_entry_id)!;
-    const [own] = entry.recall_confirmations as Row[];
-    if (Boolean(own?.confirmed) !== p_confirm) {
-      entry.confirmed_by = Number(entry.confirmed_by) + (p_confirm ? 1 : -1);
-      entry.recall_confirmations = [{ is_author: own?.is_author ?? false, confirmed: p_confirm }];
+    const same = sameTexts(tables, entry);
+    if (same.some((row) => isOwn(row, 'recall_confirmations')) !== p_confirm) {
+      for (const row of p_confirm ? [entry] : same) {
+        const [own] = row.recall_confirmations as Row[];
+        if (row === entry || own?.confirmed) {
+          row.confirmed_by = Number(row.confirmed_by) + (p_confirm ? 1 : -1);
+        }
+        row.recall_confirmations = [{ is_author: own?.is_author ?? false, confirmed: p_confirm }];
+      }
     }
     if (!p_confirm) recallFunctions.vote_recall_entry(tables, { p_entry_id, p_vote: false });
-    if (Number(entry.confirmed_by) + Number(entry.votes) === 0) entry.body = null;
+    for (const row of same) {
+      if (Number(row.confirmed_by) + Number(row.votes) === 0) row.body = null;
+    }
   },
   vote_recall_entry: (tables, { p_entry_id, p_vote }) => {
     const entry = tables.recall_entries.find((row) => row.id === p_entry_id)!;
-    for (const row of tables.recall_entries.filter((row) => row.card_id === entry.card_id)) {
-      const had = (row.recall_votes as Row[]).length;
-      const has = row === entry ? Number(p_vote) : p_vote ? 0 : had;
-      row.votes = Number(row.votes) + has - had;
-      row.recall_votes = has ? [{ id: 'own' }] : [];
+    const onCard = tables.recall_entries.filter((row) => shownOn(row) === shownOn(entry));
+    for (const row of onCard.filter((one) => !one.same_as)) {
+      const same = sameTexts(tables, row);
+      const had = same.some((one) => isOwn(one, 'recall_votes'));
+      const has = row === entry ? p_vote : had && !p_vote;
+      if (has === had) continue;
+      for (const one of has ? [row] : same) {
+        if (one === row || isOwn(one, 'recall_votes'))
+          one.votes = Number(one.votes) + (has ? 1 : -1);
+        one.recall_votes = has ? [{ id: 'own' }] : [];
+      }
     }
   },
   hide_recall_entry: (tables, { p_entry_id, p_hide }) => {
@@ -237,7 +311,26 @@ const recallFunctions: Record<string, (tables: Tables, call: Row) => unknown> = 
       entry.body = hidden.splice(known, 1)[0].body;
     }
   },
+  merge_recall_cards: (tables, { p_card_id, p_into_card_id }) => {
+    const card = tables.recall_cards.find((row) => row.id === p_card_id)!;
+    card.merged_into = p_into_card_id;
+    placeRecallEntries(tables, p_into_card_id);
+    return p_card_id;
+  },
+  split_recall_card: (tables, { p_card_id }) => {
+    const card = tables.recall_cards.find((row) => row.id === p_card_id)!;
+    const from = card.merged_into;
+    card.merged_into = null;
+    placeRecallEntries(tables, from);
+  },
 };
+
+/** What the database fills in, so that a spec only names it when it matters. */
+const withPlace = (row: Row): Row => ({
+  ...row,
+  shown_on: shownOn(row),
+  same_as: row.same_as ?? null,
+});
 
 /**
  * Answers every Supabase request of the page from `tables`, and blocks every
@@ -357,8 +450,10 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
       if (!table) return json(route, 200, []); // database functions, Edge Functions
 
       const rows = (tables[table] ??= []);
-      const matches = (row: Row) =>
+      const isRecall = table === 'recall_entries';
+      const matches = (stored: Row) =>
         [...url.searchParams].every(([column, filter]) => {
+          const row = isRecall ? withPlace(stored) : stored;
           // A filter on an embedded table narrows only what is embedded.
           if (column.includes('.')) return true;
           if (filter.startsWith('eq.')) return String(row[column]) === filter.slice(3);
@@ -369,6 +464,13 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
         });
 
       let result = rows.filter(matches);
+      if (isRecall) result = result.map(withPlace);
+      if (table === 'recall_hidden_texts') {
+        // Read with the entry, and only where that is not on another card as well.
+        result = result
+          .map((row): Row => ({ ...row, recall_entries: withPlace(row.recall_entries as Row) }))
+          .filter((row) => (row.recall_entries as Row).same_as === null);
+      }
       if (method === 'POST') {
         result = [request.postDataJSON()]
           .flat()
@@ -469,7 +571,8 @@ export const fakeRealtime = async (page: Page) => {
     listening: () => channels.size,
     /** Send the row as it is now to everybody whose filter it fits. */
     send: (table: string, { recall_confirmations: _, recall_votes: __, ...row }: Row) => {
-      const record = { ...row, updated_at: new Date().toISOString() };
+      const placed = table === 'recall_entries' ? withPlace(row) : row;
+      const record = { ...placed, updated_at: new Date().toISOString() };
       for (const [topic, { socket, filter }] of channels) {
         const [column, value] = filter.split('=eq.');
         if (String(row[column]) !== value) continue;

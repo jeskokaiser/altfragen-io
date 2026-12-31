@@ -90,7 +90,7 @@ export function RecallHiddenTexts({
   if (!texts?.length && !hasFailed && !shown && !message) return null;
 
   const titleOf = (cardId: string) => {
-    const onCard = entries.filter((entry) => entry.cardId === cardId);
+    const onCard = entries.filter((entry) => entry.shownOn === cardId);
     return onCard.length > 0 ? cardTitle(onCard) : null;
   };
 

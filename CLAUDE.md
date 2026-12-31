@@ -235,8 +235,8 @@ in the room (`useRecallLive`), so the database limits how fast one person writes
 A text is taken back by emptying it, never by deleting the row. One that an admin hides is
 empty as well and moves to `recall_hidden_texts`, which only admins read.
 Two cards about the same question can be put together: a text is shown on `shown_on`, not on
-its `card_id`, and not at all when it has a `same_as`. The page does not do so yet, and must
-before the first room opens.
+its `card_id`, and not at all when it has a `same_as`. `src/utils/recallCards.ts` does so for
+the page.
 
 **AI commentary** is a batch pipeline, not a request/response call: questions
 are queued (`ai_commentary_job_queue`), dispatched to providers in batches
