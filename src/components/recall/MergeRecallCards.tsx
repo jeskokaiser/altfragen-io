@@ -20,6 +20,7 @@ import {
   useRecallWrite,
   type RecallLive,
 } from '@/hooks/useRecallRoom';
+import { useSteadyOrder } from '@/hooks/useSteadyOrder';
 import { mergeRecallCards } from '@/services/recallRooms';
 import { otherRecallCards, type OtherRecallCard } from '@/utils/similarRecallCards';
 
@@ -111,10 +112,14 @@ function ChooseOther({
 
   // Not before somebody asks for it: these are all texts of the room.
   const { entries, isError, refetch } = useRecallEntries(roomId, live);
-  const others = useMemo(() => entries && otherRecallCards(entries, shownOn), [entries, shownOn]);
-  const found = others?.filter((card) => says(card, search.trim().toLowerCase()));
+  const sorted = useMemo(
+    () => (entries ? otherRecallCards(entries, shownOn) : []),
+    [entries, shownOn],
+  );
+  const others = useSteadyOrder(sorted, ({ id }) => [id]);
+  const found = others.filter((card) => says(card, search.trim().toLowerCase()));
   // Only one that is on the screen: it can be gone, or not be what is searched for.
-  const other = found?.find(({ id }) => id === chosen);
+  const other = found.find(({ id }) => id === chosen);
 
   const putTogether = async () => {
     if (!other || merge.isPending) return;
@@ -144,16 +149,18 @@ function ChooseOther({
       <DialogHeader>
         <DialogTitle>Welche Frage ist dieselbe?</DialogTitle>
         <DialogDescription className="line-clamp-4 break-words">
-          Alles zu ihr steht dann bei „{title}“ mit dabei. Es geht nichts verloren, und jeder kann
-          beide wieder trennen.
+          Es geht nichts verloren, und jeder kann beide wieder trennen. Hier steht: „{title}“
         </DialogDescription>
       </DialogHeader>
-      {others && others.length > FEW && (
-        <div className="space-y-2">
-          <Label htmlFor={searchId}>Frage suchen</Label>
+      {others.length > FEW && (
+        <div>
+          <Label htmlFor={searchId} className="sr-only">
+            Frage suchen
+          </Label>
           <Input
             id={searchId}
             type="search"
+            placeholder="Frage suchen"
             autoComplete="off"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -161,7 +168,7 @@ function ChooseOther({
         </div>
       )}
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-        {found ? (
+        {entries ? (
           <OtherCards cards={found} chosen={chosen} onChoose={setChosen} />
         ) : isError ? (
           <ErrorState onRetry={() => void refetch()} />
@@ -174,7 +181,7 @@ function ChooseOther({
           {error}
         </p>
       )}
-      <DialogFooter className="gap-2 sm:gap-0">
+      <DialogFooter className="flex-row justify-end gap-2 sm:gap-0">
         <Button type="button" variant="outline" onClick={() => onClose(false)}>
           Abbrechen
         </Button>

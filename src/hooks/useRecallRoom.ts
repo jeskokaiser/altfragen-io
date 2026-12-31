@@ -246,8 +246,8 @@ export const recallErrorText = (
     case '23505':
       return 'Diesen Text hat ein Admin ausgeblendet.';
     case 'PT429':
-      // Whoever has taken many questions apart waits up to half an hour.
-      return 'Das waren sehr viele Änderungen auf einmal. Warte ein paar Minuten und versuche es noch einmal. Wenn du viele Fragen getrennt hast, kann es länger dauern.';
+      // Seconds for whoever types, up to half an hour after taking many questions apart.
+      return 'Das waren sehr viele Änderungen auf einmal. Warte kurz und versuche es noch einmal. Nach dem Trennen von Fragen kann es länger dauern.';
     default:
       // It may be stored all the same, when only the reply got lost.
       return 'Das hat nicht geklappt. Prüfe deine Verbindung und versuche es noch einmal.';

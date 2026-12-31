@@ -1,4 +1,4 @@
-import type { OwnRecallEntry, RecallEntry, RecallKind } from '@/types/RecallRoom';
+import type { OwnRecallEntry, RecallEntry, RecallKind, ShownRecallText } from '@/types/RecallRoom';
 
 /** An exam question here has five options, A to E. */
 export const ANSWERS_PER_QUESTION = 5;
@@ -100,13 +100,14 @@ export const textsOnCard = (
  * Each text of a card once. What the user has done with it on any of the cards that have
  * been put together counts, as it does in the numbers.
  */
-export const ownTexts = (entries: OwnRecallEntry[]): OwnRecallEntry[] =>
+export const ownTexts = (entries: OwnRecallEntry[]): ShownRecallText[] =>
   entries
     .filter((entry) => !entry.sameAs)
     .map((entry) => {
       const all = [entry, ...entries.filter(({ sameAs }) => sameAs === entry.id)];
       return {
         ...entry,
+        ids: all.map(({ id }) => id),
         isAuthor: all.some(({ isAuthor }) => isAuthor),
         isConfirmed: all.some(({ isConfirmed }) => isConfirmed),
         isVotedFor: all.some(({ isVotedFor }) => isVotedFor),
@@ -157,10 +158,14 @@ export const textsByCard = (entries: RecallEntry[]) =>
   );
 
 /** The cards that have been put to the one these texts are on, with what each is called. */
-export const cardsPutHere = (entries: RecallEntry[]) =>
-  [...groupBy(entries, ({ cardId }) => cardId)]
+export const cardsPutHere = (entries: RecallEntry[]) => {
+  const shown = new Set(entries.filter(({ sameAs }) => !sameAs).map(({ id }) => id));
+  // An admin has hidden the text on another card, and with it this one.
+  const isHidden = ({ sameAs }: RecallEntry) => sameAs !== null && !shown.has(sameAs);
+  return [...groupBy(entries, ({ cardId }) => cardId)]
     .filter(([id, [{ shownOn }]]) => id !== shownOn)
-    .map(([id, texts]) => ({ id, title: cardTitle(texts) }));
+    .map(([id, texts]) => ({ id, title: cardTitle(texts.filter((text) => !isHidden(text))) }));
+};
 
 /** The cards of a room from all its texts, the newest first. */
 export const groupRecallCards = (entries: RecallEntry[], now: number): RecallCard[] => {

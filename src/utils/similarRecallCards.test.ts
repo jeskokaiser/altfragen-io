@@ -208,6 +208,9 @@ describe('questions that are maybe there twice', () => {
     ['one letter tells them apart', ['Hepatitis B'], ['Hepatitis C']],
     ['only a common word in common', ['Therapie'], ['Asthma Therapie']],
     ['opposites', ['Hyperkaliämie'], ['Hypokaliämie']],
+    ['only look alike', ['Hyperkaliämie'], ['Hyperkalzämie']],
+    ['only look alike, in two words', ['Nephritisches Syndrom'], ['Nephrotisches Syndrom']],
+    ['one is in the other', ['Agonist'], ['Antagonist']],
     [
       'the same keyword, but another question',
       ['Diabetes', 'Welches Medikament senkt das Gewicht?'],

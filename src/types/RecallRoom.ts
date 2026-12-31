@@ -51,3 +51,9 @@ export interface OwnRecallEntry extends RecallEntry {
   isConfirmed: boolean;
   isVotedFor: boolean;
 }
+
+/** A text as a card shows it: once, also when several cards put together have it. */
+export interface ShownRecallText extends OwnRecallEntry {
+  /** Of all entries with this text. Which of them is shown changes with the cards. */
+  ids: string[];
+}

@@ -5,10 +5,11 @@ import { Card } from '@/components/ui/card';
 import { RecallEntryForm } from '@/components/recall/RecallEntryForm';
 import { RecallEntryItem } from '@/components/recall/RecallEntryItem';
 import { Callout } from '@/components/ds/Callout';
-import { useRecallDraft } from '@/hooks/useRecallDraft';
+import { useDraftPlace, useRecallDraft } from '@/hooks/useRecallDraft';
 import { useRecallWrite } from '@/hooks/useRecallRoom';
+import { useSteadyOrder } from '@/hooks/useSteadyOrder';
 import { addRecallEntry } from '@/services/recallRooms';
-import type { OwnRecallEntry, RecallKind } from '@/types/RecallRoom';
+import type { RecallKind, ShownRecallText } from '@/types/RecallRoom';
 import { ANSWERS_PER_QUESTION, mostConfirmed } from '@/utils/recallCards';
 
 const COPY = {
@@ -58,6 +59,7 @@ const COPY = {
 export function RecallSection({
   roomId,
   cardId,
+  cardsHere,
   kind,
   entries,
   isOpen,
@@ -65,9 +67,11 @@ export function RecallSection({
 }: {
   roomId: string;
   cardId: string;
+  /** All cards that are together here, first the one that is open. */
+  cardsHere: string[];
   kind: RecallKind;
   /** All texts of the card, oldest first. */
-  entries: OwnRecallEntry[];
+  entries: ShownRecallText[];
   isOpen: boolean;
   isAdmin: boolean;
 }) {
@@ -78,16 +82,20 @@ export function RecallSection({
   const [message, setMessage] = useState('');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const add = useRecallWrite({ roomId, cardId }, addRecallEntry);
-  const draftPlace = `${roomId}/${cardId}/${kind}`;
+  // Also what one has typed for a card that somebody has put to this one meanwhile: no link
+  // leads there any more. It is still stored on that card, and goes with it.
+  const draftPlaces = cardsHere.map((id) => `${roomId}/${id}/${kind}`);
+  const draftPlace = useDraftPlace(draftPlaces);
+  const draftCard = cardsHere[draftPlaces.indexOf(draftPlace)];
   const hasDraft = useRecallDraft(draftPlace).draft.text !== '';
 
-  // Every text keeps the place it had at first sight and new ones follow, or one would
-  // click on another than one has read. Only answers do not begin with the favourite.
-  const [atFirstSight] = useState(() =>
-    (kind === 'answer' ? [] : mostConfirmed(entries, kind)).map(({ id }) => id),
+  // Only answers do not begin with the favourite.
+  const texts = useSteadyOrder(
+    kind === 'answer'
+      ? entries.filter((entry) => entry.kind === kind)
+      : mostConfirmed(entries, kind),
+    ({ ids }) => ids,
   );
-  const place = ({ id }: OwnRecallEntry) => atFirstSight.indexOf(id) + 1 || atFirstSight.length + 1;
-  const texts = entries.filter((entry) => entry.kind === kind).sort((a, b) => place(a) - place(b));
   const votesOnCard = entries.reduce((sum, entry) => sum + entry.votes, 0);
   // A field somebody has typed in stays until the text is stored, whoever was faster,
   // also when it is emptied to begin again.
@@ -97,7 +105,7 @@ export function RecallSection({
   const submit = async (body: string) => {
     setMessage('');
     const known = texts.map((entry) => entry.id);
-    const id = await add.mutateAsync({ cardId, kind, body });
+    const id = await add.mutateAsync({ cardId: draftCard, kind, body });
     setMessage(known.includes(id) ? 'Stand schon da, du hast es bestätigt.' : 'Eingetragen.');
   };
 

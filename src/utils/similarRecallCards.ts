@@ -190,13 +190,6 @@ export const similarCardFinder = (entries: RecallEntry[]) => {
   };
 };
 
-/** From 0 to 1: how much of what one of the two says the other one says, too. */
-const overlap = (a: string[], b: string[]) => {
-  const share = (words: string[], others: string[]) =>
-    words.filter((word) => bestLikeness(word, others) > 0).length / (words.length || 1);
-  return Math.max(share(a, b), share(b, a));
-};
-
 /** So much two wordings have in common when the keywords agree already. */
 const ALIKE = 0.35;
 /** And so much, and so many words, when they do not. */
@@ -205,32 +198,34 @@ const FEWEST_WORDS = 3;
 
 /** What is compared of a card to find another one about the same question. */
 const comparable = (entries: RecallEntry[]) =>
-  cardsOf(entries).map((card) => ({
-    ...card,
-    inWording: new Set(card.wording),
-    // One that says nothing by itself, "Therapie", is only like the very same one.
-    telling: card.topics.filter((words) => words.some((word) => !isCommon(word))),
-  }));
+  cardsOf(entries).map(({ wording, ...card }) => ({ ...card, wording: new Set(wording) }));
 type ComparableCard = ReturnType<typeof comparable>[number];
 
-const areAllIn = (words: string[], others: string[]) =>
-  words.every((word) => bestLikeness(word, others) > 0);
-
-/** "Aortenstenose" and "Aortenstenose, Therapie", but not the latter and "…, Ursache". */
-const agree = (a: ComparableCard, b: ComparableCard) =>
-  a.keys.some((key) => key !== '' && b.keys.includes(key)) ||
-  a.telling.some((one) => b.telling.some((other) => areAllIn(one, other) || areAllIn(other, one)));
+/**
+ * "Aortenstenose" and "Aortenstenose, Therapie", but not the latter and "…, Ursache". Only
+ * the very same words: Hyperkaliämie and Hyperkalzämie look like a typing error, too.
+ */
+const agree = (a: ComparableCard, b: ComparableCard) => {
+  const says = (words: string[], others: string[]) =>
+    words.some((word) => !isCommon(word)) && words.every((word) => others.includes(word));
+  return (
+    a.keys.some((key) => key !== '' && b.keys.includes(key)) ||
+    a.topics.some((one) => b.topics.some((other) => says(one, other) || says(other, one)))
+  );
+};
 
 /**
  * Whether both could be about the same question. Everybody is told, so it is stricter than
  * what is offered to somebody who is typing: an exam has many questions about one thing.
+ * And it runs for every pair with every text that somebody writes, so it has to be quick.
  */
 const areMaybeDouble = (a: ComparableCard, b: ComparableCard) => {
-  const isWorded = a.wording.length > 0 && b.wording.length > 0;
-  if (agree(a, b)) return !isWorded || overlap(a.wording, b.wording) >= ALIKE;
-  // Quick, because most have no word in common.
-  const inBoth = a.wording.filter((word) => b.inWording.has(word)).length;
-  return inBoth >= FEWEST_WORDS && overlap(a.wording, b.wording) >= NEARLY_THE_SAME;
+  const [short, long] = a.wording.size < b.wording.size ? [a, b] : [b, a];
+  let inBoth = 0;
+  for (const word of short.wording) if (long.wording.has(word)) inBoth += 1;
+  const overlap = inBoth / (short.wording.size || 1);
+  if (agree(a, b)) return short.wording.size === 0 || overlap >= ALIKE;
+  return inBoth >= FEWEST_WORDS && overlap >= NEARLY_THE_SAME;
 };
 
 /** The cards of a room that could be about the same question as this one, the oldest first. */
@@ -248,7 +243,6 @@ export const doublesOfCard = (entries: RecallEntry[], cardId: string): SimilarRe
 export const cardsWithDouble = (entries: RecallEntry[]): ReadonlySet<string> => {
   const found = new Set<string>();
   const cards = comparable(entries);
-  // Each pair once: this runs again with every text that somebody writes.
   cards.forEach((card, n) => {
     for (const other of cards.slice(n + 1)) {
       if (areMaybeDouble(card, other)) found.add(card.shown.id).add(other.shown.id);

@@ -19,6 +19,15 @@ export const useRecallDraft = (place: string) => {
   };
 };
 
+/** The first of these places where the user has typed something, or the first of all. */
+export const useDraftPlace = (places: string[]) => {
+  const userId = useAuth().user?.id;
+  return useSyncExternalStore(
+    subscribeToDrafts,
+    () => places.find((place) => readDraft(`${userId}/${place}`).text !== '') ?? places[0],
+  );
+};
+
 /** Whether the user has typed anything at a place that begins like this. */
 export const useHasRecallDraft = (place: string) => {
   const start = `${useAuth().user?.id}/${place}`;

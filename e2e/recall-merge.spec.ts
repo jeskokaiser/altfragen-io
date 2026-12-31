@@ -58,7 +58,7 @@ const title = (page: Page, name: string) => page.getByRole('heading', { level: 1
 const MARK = 'Vielleicht doppelt';
 /** Reads of all texts of a room, not of one card. */
 const isOfRoom = (url: string) =>
-  url.includes('/rest/v1/recall_entries') && !/(shown_on|card_id)=eq/.test(url);
+  url.includes('/rest/v1/recall_entries') && !url.includes('shown_on=eq');
 
 const openRoom = async (page: Page, path = '/recall/r1', tables = seed()) => {
   await login(page, tables);
@@ -68,6 +68,17 @@ const openRoom = async (page: Page, path = '/recall/r1', tables = seed()) => {
 const pick = async (page: Page, name: RegExp) => {
   await dialog(page).getByRole('radio', { name }).click();
   await dialog(page).getByRole('button', { name: 'Zusammenlegen' }).click();
+};
+
+/** As the database does it when somebody puts c2 to c1. */
+const putC2ToC1 = (tables: Tables, send: (row: Tables[string][0]) => void = () => {}) => {
+  tables.recall_cards[1].merged_into = 'c1';
+  for (const row of tables.recall_entries.filter((one) => one.card_id === 'c2')) {
+    row.shown_on = 'c1';
+    row.updated_at = new Date().toISOString();
+    if (row.id === 'a2') row.same_as = 'a1';
+    send(row);
+  }
 };
 
 test('from the mark in the list to one question, and back to two', async ({ page }) => {
@@ -205,21 +216,12 @@ test('somebody else puts them together while one is typing', async ({ page }) =>
   const question = page.getByLabel('Wie lautete die Frage?');
   await question.fill('Was hört man?');
 
-  // Everybody is told of each text that has another place, and of no other.
-  const merge = () => {
-    tables.recall_cards[1].merged_into = 'c1';
-    for (const row of tables.recall_entries.filter((one) => one.card_id === 'c2')) {
-      row.shown_on = 'c1';
-      row.updated_at = new Date().toISOString();
-      if (row.id === 'a2') row.same_as = 'a1';
-      realtime.send('recall_entries', row);
-    }
-  };
   let reads = 0;
   page.on('request', (request) => {
     if (request.url().includes('/rest/v1/recall_entries') && request.method() === 'GET') reads += 1;
   });
-  merge();
+  // Everybody is told of each text that has another place, and of no other.
+  putC2ToC1(tables, (row) => realtime.send('recall_entries', row));
   // Far below the minute after which the page would ask by itself.
   const AT_ONCE = { timeout: 3_000 };
   await expect(item(page, 'Welches Geräusch hört man?')).toBeVisible(AT_ONCE);
@@ -296,4 +298,109 @@ test('what an admin hides on two cards put together is hidden once', async ({ pa
   await page.goto('/recall/r1');
   await expect(page.getByRole('heading', { name: /^Ausgeblendet/ })).toHaveText('Ausgeblendet (1)');
   await expect(page.getByText('Antwort zu „Aortenstenose')).toBeVisible();
+});
+
+test('what one has typed for a question is there when it has been put to another', async ({
+  page,
+}) => {
+  const tables = await openRoom(page, '/recall/r1/c2');
+  const question = page.getByLabel('Wie lautete die Frage?');
+  await question.fill('Was hört man?');
+  await page.getByRole('link', { name: 'Alle Fragen' }).click();
+  putC2ToC1(tables);
+  await page.reload();
+  // The list leads to one of the two only.
+  await expect(link(page, /Aortenstenose/)).toHaveCount(1);
+  await link(page, /Aortenstenose/).click();
+  await expect(question).toHaveValue('Was hört man?');
+  await button(page, 'Fragetext eintragen').click();
+  await expect(item(page, 'Was hört man?')).toBeVisible();
+  expect(tables.recall_entries.at(-1)).toMatchObject({ card_id: 'c2', shown_on: 'c1' });
+  await expect(question).toHaveCount(0);
+});
+
+test('a question that was put to another is found although all its texts are gone', async ({
+  page,
+}) => {
+  const tables = seed();
+  tables.recall_entries = tables.recall_entries.filter(
+    (row) => !['a2', 'b2'].includes(`${row.id}`),
+  );
+  Object.assign(
+    tables.recall_entries.find(({ id }) => id === 't2')!,
+    BY_ME,
+  );
+  tables.recall_cards[1].merged_into = 'c1';
+  tables.recall_entries.find(({ id }) => id === 't2')!.shown_on = 'c1';
+  await openRoom(page, '/recall/r1/c2', tables);
+  await expect(item(page, 'Systolikum')).toBeVisible();
+  await page.getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.getByText('Gelöscht.')).toBeVisible();
+  await expect(item(page, 'Systolikum')).toBeVisible();
+  await page.reload();
+  await expect(item(page, 'Systolikum')).toBeVisible();
+});
+
+test('nothing moves away from under the finger when somebody else puts two together', async ({
+  page,
+}) => {
+  const tables = seed();
+  // Older than what stands here, and one the same as the first.
+  const older = { created_at: new Date(Date.now() - 7_200_000).toISOString() };
+  Object.assign(
+    tables.recall_entries.find(({ id }) => id === 'b2')!,
+    older,
+  );
+  tables.recall_entries.push(text('d1', 'c1', 'answer', 'Galopp'));
+  await login(page, tables);
+  const realtime = await fakeRealtime(page);
+  await page.goto('/recall/r1');
+  await expect.poll(realtime.joined).toBe(1);
+  await link(page, /Auskultation/).click();
+  const answers = page.getByRole('region', { name: 'Antworten' }).getByRole('listitem');
+  await expect(answers).toHaveText([/Systolikum/, /Galopp/]);
+  const compare = page.getByText('könnte dieselbe Frage sein');
+  await expect(compare).toBeVisible();
+  const top = async () => (await answers.first().boundingBox())!.y;
+  const before = await top();
+
+  putC2ToC1(tables, (row) => realtime.send('recall_entries', row));
+  await expect(answers).toHaveText([/Systolikum/, /Galopp/, /Diastolikum/]);
+  await expect(compare).toBeHidden();
+  expect(await top()).toBe(before);
+});
+
+test('in the dialog nothing moves either, and it does not come back by itself', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const tables = seed();
+  await login(page, tables);
+  const realtime = await fakeRealtime(page);
+  await page.goto('/recall/r1/c3');
+  await expect.poll(realtime.joined).toBe(1);
+  await button(page, 'Mit einer anderen Frage zusammenlegen').click();
+  const others = dialog(page).getByRole('radio');
+  await expect(others).toHaveCount(3);
+  const names = async () =>
+    Promise.all((await others.all()).map((one) => one.getAttribute('value')));
+  const before = await names();
+  realtime.send('recall_entries', {
+    ...text('t9', 'c9', 'topic', 'Pankreatitis, Lipase'),
+    created_at: new Date().toISOString(),
+  });
+  await expect(others).toHaveCount(4);
+  expect(await names()).toEqual([...before, 'c9']);
+
+  const move = async (minutes: number) => {
+    const now = await page.evaluate<number>('Date.now()');
+    tables.recall_rooms[0].opens_at = new Date(now + minutes * 60_000).toISOString();
+    await page.clock.runFor(31_000);
+  };
+  await move(30);
+  await expect(page.getByText('Eintragen geht gerade nicht')).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
+  await move(-30);
+  await expect(together(page)).toBeVisible();
+  await expect(dialog(page)).toHaveCount(0);
 });

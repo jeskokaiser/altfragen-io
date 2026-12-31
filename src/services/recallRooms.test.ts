@@ -145,6 +145,7 @@ describe('reading texts', () => {
 
   it('finds nothing on a card with a mistyped link', async () => {
     queueResponse('recall_entries', { error: { code: '22P02' } });
+    queueResponse('recall_cards', { error: { code: '22P02' } });
     expect(await loadRecallCard('r1', 'kaputt', 'u1')).toEqual({ shownOn: 'kaputt', entries: [] });
   });
 
@@ -154,30 +155,34 @@ describe('reading texts', () => {
     recall_votes: [],
     ...changes,
   });
+  const empty = read({ body: null, confirmed_by: 0, votes: 0 });
 
-  it('follows a card that has been put to another one', async () => {
-    // Taken back while it was with a third one, where it stays.
-    const gone = read({ id: 'e2', shown_on: 'c3', body: null, confirmed_by: 0, votes: 0 });
+  it('follows a card that has been put to another one, also if none of its texts is left', async () => {
+    queueResponse('recall_entries', { data: [empty] });
+    queueResponse('recall_cards', { data: { merged_into: 'c2' } });
     queueResponse('recall_entries', { data: [] });
-    queueResponse('recall_entries', { data: [gone, read({ shown_on: 'c2' })] });
-    queueResponse('recall_entries', { data: [read({ shown_on: 'c2' }), read({ card_id: 'c2' })] });
+    queueResponse('recall_cards', { data: { merged_into: 'c3' } });
+    queueResponse('recall_entries', { data: [read({ card_id: 'c3', shown_on: 'c3' })] });
     const { shownOn, entries } = await loadRecallCard('r1', 'c1', 'u1');
-    expect([shownOn, entries.length]).toEqual(['c2', 2]);
-    const columns = [0, 1, 2].map((n) => filtersOf('recall_entries', n)[1]);
-    expect(columns).toEqual([
+    expect([shownOn, entries.map(({ cardId }) => cardId)]).toEqual(['c3', ['c3']]);
+    expect([0, 1, 2].map((n) => filtersOf('recall_entries', n)[1])).toEqual([
       ['shown_on', 'c1'],
-      ['card_id', 'c1'],
       ['shown_on', 'c2'],
+      ['shown_on', 'c3'],
     ]);
   });
 
   it('stays with a card that has only empty texts, which later changes may fill', async () => {
-    const empty = read({ body: null, confirmed_by: 0, votes: 0 });
     queueResponse('recall_entries', { data: [empty] });
-    queueResponse('recall_entries', { data: [empty, { ...empty, id: 'e2', shown_on: 'c2' }] });
+    queueResponse('recall_cards', { data: { merged_into: null } });
     const { shownOn, entries } = await loadRecallCard('r1', 'c1', 'u1');
     expect([shownOn, entries.map(({ id }) => id)]).toEqual(['c1', ['e1']]);
-    expect(queriesFor('recall_entries')).toHaveLength(2);
+  });
+
+  it('throws when it cannot find out, so that the question does not look gone', async () => {
+    queueResponse('recall_entries', { data: [] });
+    queueResponse('recall_cards', { error: { message: 'boom' } });
+    await expect(loadRecallCard('r1', 'c1', 'u1')).rejects.toEqual({ message: 'boom' });
   });
 });
 

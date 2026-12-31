@@ -790,9 +790,8 @@ card: what the question was about, its wording, an answer, or its number.
   the last group has finished. An admin of the university creates the room, and closes it
   again by moving that time. Taking back works in a closed room, too.
 - An account that is deleted leaves its texts and the numbers, without the person.
-- Still to come: a button for putting two cards together (see below), and a page that shows
-  which cards have become a question. The privacy policy has to name what a room stores before
-  the first one opens.
+- Still to come: a page that shows which cards have become a question. The privacy policy has
+  to name what a room stores before the first one opens.
 - Checked by hand only: the limit of 2,000 texts, deleting an account that has written in
   a room, and the statistics setting of the index, which `schema-fingerprint.sql` does not
   show either.
@@ -862,9 +861,10 @@ in `src/utils/recallCards.ts`.
   (`src/lib/recallDrafts.ts`), and a field somebody has typed in stays until the text
   is stored. It survives loading the page anew and ends with logging out or closing the
   tab: it is in `sessionStorage`, as the privacy policy says in section 8.
-- Answers keep the order in which they were written, other texts the order they had when
-  the question was opened, the most confirmed first: nobody shall hit another one than
-  they have read. An empty field stays as well while the focus is in it.
+- Every text keeps the place it had when the question was opened, and new ones follow
+  (`useSteadyOrder`): nobody shall hit another one than they have read. Answers begin in the
+  order in which they were written, other texts with the most confirmed one. An empty field
+  stays as well while the focus is in it.
 - An admin finds "Ausblenden" at every text but an own one that can simply be deleted, and
   below the list of the room what is hidden (`RecallHiddenTexts.tsx`).
 - What others do is sent to the page (`watchRecallEntries`, `useRecallLive`): one channel
@@ -884,7 +884,9 @@ in `src/utils/recallCards.ts`.
   user has done with those that come (`hasMoved`). Until then it shows what it had.
 - The address stays the one of the card that was opened, and so does what is written there:
   it goes with that card when they are taken apart. So nobody who is typing is sent
-  elsewhere, and old links work. `loadRecallCard` finds out which card shows the texts.
+  elsewhere, and old links work. `loadRecallCard` finds out which card shows the texts. The
+  list leads to that one only, so its fields also have what somebody has typed for one of
+  the others (`useDraftPlace`).
 - A read tells when it was asked for, and counts more than a message from before. Otherwise
   a text that has left a card while the connection was gone would never go away: the read
   of the card does not bring it any more.
@@ -906,7 +908,8 @@ in `src/utils/recallCards.ts`.
 - The list marks questions that are maybe there twice ("Vielleicht doppelt",
   `cardsWithDouble`): the keywords of one are all in those of the other, unless their
   wordings are about something else, or the wordings are nearly the same. It is stricter
-  than "Meinst du diese?", because everybody sees it. After somebody has taken two apart
+  than "Meinst du diese?", because everybody sees it: only the very same words count, and
+  nobody has to wait for it when somebody writes. After somebody has taken two apart
   they can be marked again: nothing stores that they are not the same.
 - A question can be put together with any other one (`MergeRecallCards.tsx`, below all of
   its texts, and at the top for those who come from the marked list), and what has been put

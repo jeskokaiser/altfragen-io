@@ -111,10 +111,9 @@ export const loadRecallEntries = async (roomId: string): Promise<RecallEntry[]> 
   return rows.map(toEntry);
 };
 
-/** The texts written on a card, or shown on it, with what this user has done. */
+/** The texts a card shows, the empty ones as well, with what this user has done. */
 const loadCardTexts = async (
   roomId: string,
-  column: 'card_id' | 'shown_on',
   cardId: string,
   userId: string,
 ): Promise<OwnRecallEntry[]> => {
@@ -122,7 +121,7 @@ const loadCardTexts = async (
     .from('recall_entries')
     .select(`${ENTRY}, recall_confirmations(is_author, confirmed), recall_votes(id)`)
     .eq('room_id', roomId)
-    .eq(column, cardId)
+    .eq('shown_on', cardId)
     // The rules of these two show nobody else's rows anyway.
     .eq('recall_confirmations.user_id', userId)
     .eq('recall_votes.user_id', userId)
@@ -138,25 +137,34 @@ const loadCardTexts = async (
   }));
 };
 
+/** The card this one has been put to, or null if it stands for itself. */
+const loadMergedInto = async (roomId: string, cardId: string): Promise<string | null> => {
+  const { data, error } = await supabase
+    .from('recall_cards')
+    .select('merged_into')
+    .eq('room_id', roomId)
+    .eq('id', cardId)
+    .abortSignal(timeout())
+    .maybeSingle();
+  if (error?.code === NOT_A_UUID) return null;
+  if (error) throw error;
+  return data?.merged_into ?? null;
+};
+
 /**
- * What a card shows, the empty texts as well. If it has been put to another one that is
- * what the other one shows, so its link goes on working. `shownOn` says which one it is.
+ * What a card shows. If it has been put to another one that is what the other one shows,
+ * so its link goes on working. `shownOn` says which one it is.
  */
 export const loadRecallCard = async (
   roomId: string,
   cardId: string,
   userId: string,
 ): Promise<{ shownOn: string; entries: OwnRecallEntry[] }> => {
-  const entries = await loadCardTexts(roomId, 'shown_on', cardId, userId);
+  const entries = await loadCardTexts(roomId, cardId, userId);
   if (entries.some(({ body }) => body !== '')) return { shownOn: cardId, entries };
-
-  // Its own texts know where they are, but for those that have been taken back: nobody
-  // stands behind them, and they stay where they were.
-  const written = await loadCardTexts(roomId, 'card_id', cardId, userId);
-  const moved = written.find(
-    ({ shownOn, confirmedBy, votes }) => shownOn !== cardId && confirmedBy + votes > 0,
-  );
-  return moved ? loadRecallCard(roomId, moved.shownOn, userId) : { shownOn: cardId, entries };
+  // Not by its own texts: they can all have been taken back since.
+  const other = await loadMergedInto(roomId, cardId);
+  return other ? loadRecallCard(roomId, other, userId) : { shownOn: cardId, entries };
 };
 
 /**

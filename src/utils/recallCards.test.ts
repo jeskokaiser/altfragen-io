@@ -150,8 +150,8 @@ describe('a card that is put to another one', () => {
     });
     const other = own(text('b', 'answer', 'Beta', { shownOn: 'a' }));
     expect(ownTexts([shown, same, other])).toEqual([
-      { ...shown, isAuthor: true, isConfirmed: true },
-      other,
+      { ...shown, ids: [shown.id, same.id], isAuthor: true, isConfirmed: true },
+      { ...other, ids: [other.id] },
     ]);
   });
 
@@ -169,6 +169,15 @@ describe('a card that is put to another one', () => {
     // Opened by its old link the other one is the one that stays.
     expect(cardsPutHere([text('b', 'topic', 'x', { shownOn: 'a' }), topic])).toEqual([
       { id: 'b', title: 'x' },
+    ]);
+  });
+
+  it('is not named by a text that an admin has hidden on the other card', () => {
+    // The hidden one itself is empty, so it is not among the texts.
+    const hidden = text('b', 'topic', 'Unsinn', { shownOn: 'a', sameAs: 'hidden' });
+    const answer = text('b', 'answer', 'Alpha', { shownOn: 'a' });
+    expect(cardsPutHere([text('a', 'question', 'Was?'), hidden, answer])).toEqual([
+      { id: 'b', title: 'Ohne Stichwort' },
     ]);
   });
 

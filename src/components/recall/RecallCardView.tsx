@@ -47,8 +47,11 @@ export function RecallCardView({
   // are too much to read just for this hint.
   const { entries: ofRoom } = useRecallEntries(room.id, live, false);
   const doubles = useMemo(() => (ofRoom ? doublesOfCard(ofRoom, shownOn) : []), [ofRoom, shownOn]);
-  // Never later: it would push down what somebody is about to click on.
-  const [cameToDouble] = useState(doubles.length > 0);
+  // What was known at first sight. Never later, and without them it keeps its place: it
+  // would push around what somebody is about to click on.
+  const [hint, setHint] = useState(doubles);
+  // Otherwise the dialog would come back by itself with the room.
+  if (isMerging && !isOpen) setIsMerging(false);
   const isWriting = useHasRecallDraft(`${room.id}/${cardId}/`);
   // Somebody can take the last text back while another one is typing here. Then the
   // fields stay, also once the text is stored and not read again yet.
@@ -90,6 +93,7 @@ export function RecallCardView({
   }
 
   const putHere = cardsPutHere(allEntries);
+  const cardsHere = [...new Set([cardId, shownOn, ...putHere.map(({ id }) => id)])];
   const mergeButton = (label: string) => (
     <Button
       type="button"
@@ -106,8 +110,14 @@ export function RecallCardView({
     </Button>
   );
   const afterMerging = (hasMerged: boolean) => {
-    if (!hasMerged && openerRef.current?.isConnected) return openerRef.current.focus();
-    if (hasMerged) setMessage('Zusammengelegt. Ganz unten lassen sich die Fragen wieder trennen.');
+    if (hasMerged) {
+      setMessage('Zusammengelegt. Ganz unten lassen sich die Fragen wieder trennen.');
+      setHint([]);
+    } else {
+      openerRef.current?.focus();
+      // It can be gone, or hidden with the hint.
+      if (document.activeElement === openerRef.current) return;
+    }
     titleRef.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   };
@@ -138,16 +148,17 @@ export function RecallCardView({
         />
       ) : (
         <>
-          {isOpen && cameToDouble && doubles.length > 0 && (
+          {isOpen && hint.length > 0 && (
             <Callout
               variant="neutral"
+              className={doubles.length === 0 ? 'invisible' : undefined}
               title="Vielleicht doppelt"
               action={mergeButton('Vergleichen')}
             >
               <span className="break-words">
-                {doubles.length === 1
-                  ? `„${doubles[0].title}“ könnte dieselbe Frage sein.`
-                  : `${doubles.length} andere könnten dieselbe Frage sein.`}
+                {hint.length === 1
+                  ? `„${hint[0].title}“ könnte dieselbe Frage sein.`
+                  : `${hint.length} andere könnten dieselbe Frage sein.`}
               </span>
             </Callout>
           )}
@@ -156,6 +167,7 @@ export function RecallCardView({
               key={kind}
               roomId={room.id}
               cardId={cardId}
+              cardsHere={cardsHere}
               kind={kind}
               entries={entries}
               isOpen={isOpen}
@@ -172,7 +184,7 @@ export function RecallCardView({
             />
           )}
           <MergeRecallCards
-            isOpen={isOpen && isMerging}
+            isOpen={isMerging}
             onClose={() => setIsMerging(false)}
             onClosed={afterMerging}
             roomId={room.id}
