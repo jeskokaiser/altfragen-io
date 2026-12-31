@@ -78,19 +78,19 @@ export function RecallSection({
   const headingId = useId();
   const copy = COPY[kind];
   const [wantsAnother, setWantsAnother] = useState(false);
+  // Only after a click, or after the text before. Never because a field appears by itself.
+  const [takesFocus, setTakesFocus] = useState(false);
   const [leaving, setLeaving] = useState<{ id: string; isHidden: boolean } | null>(null);
   const [message, setMessage] = useState('');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const add = useRecallWrite({ roomId, cardId }, addRecallEntry);
   // The card the field writes on. Another one only if somebody goes on with what they had
-  // begun there: by itself a field never gets another text, which would end up in a word
-  // that is just being typed.
+  // begun there, and until that is stored: by itself a field never gets another text, which
+  // would end up in a word that is just being typed.
   const [draftCard, setDraftCard] = useState(cardId);
   const placeOn = (id: string) => `${roomId}/${id}/${kind}`;
   const draftPlace = placeOn(draftCard);
   const hasDraft = useRecallDraft(draftPlace).draft.text !== '';
-  // Taken apart meanwhile: what is begun is finished, the next text is for this card.
-  if (!hasDraft && !cardsHere.includes(draftCard)) setDraftCard(cardId);
   // What one has typed for a card that is together with this one now: maybe no link leads
   // there any more.
   const others = [...new Set([cardId, ...cardsHere])].filter((id) => id !== draftCard);
@@ -116,6 +116,19 @@ export function RecallSection({
     if (known.includes(id)) setMessage('Stand schon da, du hast es bestätigt.');
     else if (cardsHere.includes(draftCard)) setMessage('Eingetragen.');
     else setMessage('Eingetragen bei der Frage, für die du es begonnen hattest.');
+  };
+
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const afterStoring = () => {
+    setWantsAnother(false);
+    setTakesFocus(false);
+    if (draftCard === cardId) return;
+    // The next text is for the card that is open again, and that has a field of its own.
+    setDraftCard(cardId);
+    if (!fieldRef.current?.contains(document.activeElement)) return;
+    // Not into a text that is there already: they are typing the next one.
+    if (begun.has(placeOn(cardId))) headingRef.current?.focus();
+    else setTakesFocus(true);
   };
 
   // Only what the database says counts: somebody else may have confirmed the text
@@ -188,9 +201,9 @@ export function RecallSection({
       {showsForm && (
         // Whoever is in the field already may be about to type, so it stays although
         // somebody else was faster.
-        <div onFocus={copy.another ? () => setWantsAnother(true) : undefined}>
+        <div ref={fieldRef} onFocus={copy.another ? () => setWantsAnother(true) : undefined}>
           <RecallEntryForm
-            // Another card is another field, which takes the focus.
+            // Another card is another field.
             key={draftPlace}
             place={draftPlace}
             label={copy.label}
@@ -198,17 +211,25 @@ export function RecallSection({
             submitLabel={copy.submit}
             maxLength={copy.maxLength}
             field={copy.field}
-            autoFocus={wantsAnother}
+            autoFocus={takesFocus}
             isOpen={isOpen}
             // This form goes away then. Only answers follow one another.
             focusAfter={copy.another ? headingRef : undefined}
             onSubmit={submit}
-            onStored={() => setWantsAnother(false)}
+            onStored={afterStoring}
           />
         </div>
       )}
       {isOpen && !showsForm && (
-        <Button type="button" variant="ghost" size="sm" onClick={() => setWantsAnother(true)}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setWantsAnother(true);
+            setTakesFocus(true);
+          }}
+        >
           <Plus aria-hidden="true" />
           {copy.another}
         </Button>
@@ -228,6 +249,7 @@ export function RecallSection({
               onClick={() => {
                 setDraftCard(id);
                 setWantsAnother(true);
+                setTakesFocus(true);
               }}
             >
               Weiterschreiben

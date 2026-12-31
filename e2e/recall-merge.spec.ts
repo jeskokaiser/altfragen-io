@@ -367,10 +367,52 @@ test('a field never gets another text by itself, whoever puts together or takes 
   await expect(page.getByText('Eingetragen bei der Frage, für die')).toBeVisible();
   await expect(answer).toHaveValue('');
   expect(tables.recall_entries.at(-1)).toMatchObject({ card_id: 'c2', body: 'Knarren' });
+  await expect(answer).toBeFocused();
   await answer.fill('Hier');
   await answer.press('Enter');
   await expect(item(page, 'Hier')).toBeVisible();
   expect(tables.recall_entries.at(-1)).toMatchObject({ card_id: 'c1', body: 'Hier' });
+});
+
+test('two texts begun for one field are never mixed, also when it is emptied', async ({ page }) => {
+  const tables = seed();
+  await login(page, tables);
+  const realtime = await fakeRealtime(page);
+  await page.goto('/recall/r1/c2');
+  await expect.poll(realtime.joined).toBe(1);
+  const answer = page.getByLabel('Antwort ergänzen');
+  const begun = page.getByText('Von dir angefangen: Koplik');
+  await answer.fill('Knarren');
+  await page.getByRole('link', { name: 'Alle Fragen' }).click();
+  await link(page, /Auskultation/).click();
+  await answer.fill('Koplik');
+  putC2ToC1(tables, (row) => realtime.send('recall_entries', row));
+  await button(page, 'Weiterschreiben').click();
+  await expect(answer).toHaveValue('Knarren');
+  await expect(begun).toBeVisible();
+
+  tables.recall_cards[1].merged_into = null;
+  for (const row of tables.recall_entries.filter((one) => one.card_id === 'c2')) {
+    Object.assign(row, { shown_on: 'c2', same_as: null, updated_at: new Date().toISOString() });
+    realtime.send('recall_entries', row);
+  }
+  await expect(item(page, 'Diastolikum')).toHaveCount(0);
+  for (let n = 0; n < 12; n += 1) await page.keyboard.press('Backspace');
+  await expect(answer).toHaveValue('');
+  await expect(begun).toBeVisible();
+  await page.keyboard.type('Knarren');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Eingetragen bei der Frage, für die')).toBeVisible();
+  // Whoever goes on typing the next answer does not type into the one that was begun.
+  await expect(page.getByRole('heading', { name: 'Antworten' })).toBeFocused();
+  await page.keyboard.type('Galopp');
+  await expect(answer).toHaveValue('Koplik');
+  await answer.press('Enter');
+  await expect(item(page, 'Koplik')).toBeVisible();
+  expect(tables.recall_entries.slice(-2)).toMatchObject([
+    { card_id: 'c2', body: 'Knarren' },
+    { card_id: 'c1', body: 'Koplik' },
+  ]);
 });
 
 test('a question that was put to another is found although all its texts are gone', async ({
