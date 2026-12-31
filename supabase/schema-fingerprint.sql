@@ -4,10 +4,10 @@
 -- select with `select * from items where kind = '...' order by item`.
 with
 items (kind, item) as (
-  select 'column', format('%s.%s %s %s null=%s default=%s identity=%s generated=%s collation=%s comment=%s',
+  select 'column', format('%s.%s %s %s null=%s default=%s identity=%s generated=%s collation=%s storage=%s comment=%s',
       c.relname, row_number() over (partition by c.oid order by a.attnum), a.attname,
       format_type(a.atttypid, a.atttypmod), not a.attnotnull, pg_get_expr(d.adbin, d.adrelid),
-      a.attidentity, a.attgenerated, a.attcollation::regcollation, col_description(c.oid, a.attnum))
+      a.attidentity, a.attgenerated, a.attcollation::regcollation, a.attstorage, col_description(c.oid, a.attnum))
     from pg_class c
     join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
     left join pg_attrdef d on d.adrelid = c.oid and d.adnum = a.attnum

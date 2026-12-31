@@ -5,9 +5,10 @@ import { ACCOUNTS, SPECIAL, anonymous, as, range, type Login } from './project';
 // Writing down an exam together: two cards about the same question are put together, and
 // taken apart again. As in recall-rooms.spec.ts nobody may delete a room, so all runs
 // share these, and the SQL in supabase/README.md removes them. Every text that comes to
-// another card counts for the pace at which somebody may write. recall-rooms.spec.ts has Anna
-// write nearly as much as she may, at the same time, so here she does little. It uses up what
-// Dora may write only at its very end, long after this file.
+// another card, or goes back, counts for the pace at which somebody may write.
+// recall-rooms.spec.ts has Anna write nearly as much as she may, at the same time, so here
+// she does little, and Ben and Dora share the rest: Ben writes much there, too. It uses up
+// what Dora may write only at its very end, long after this file.
 const ROOM = '00000000-0000-4000-e000-000000000011';
 const OTHER_ROOM = '00000000-0000-4000-e000-000000000012';
 const CLOSING = '00000000-0000-4000-e000-000000000013';
@@ -108,12 +109,12 @@ test('put together, two cards are one, and taken apart they are as before', asyn
     [],
   ]);
 
-  await ok(split('anna', bens));
+  await ok(split('dora', bens));
   expect([await shown(doras), await shown(bens)]).toEqual(before);
 });
 
 test('sent again, or the other way round at the same moment, it counts once', async () => {
-  for (const round of range(1, 5)) {
+  for (const round of range(1, 3)) {
     const [one, two] = [await newCard('ben', 'Eins'), await newCard('dora', `Zwei ${round}`)];
     const results = await Promise.all([
       ok(merge('dora', one, two)),
@@ -199,7 +200,8 @@ test('a third card comes to it, and each can be taken off again', async () => {
   await ok(split('ben', two));
   expect(await all()).toEqual([['Eins'], ['Zwei', 'Drei'], []]);
   await ok(merge('ben', two, one));
-  await ok(split('dora', three));
+  // Also by somebody who has written on none of them.
+  await ok(split('anna', three));
   expect(await all()).toEqual([['Eins', 'Zwei'], [], ['Drei']]);
 });
 
@@ -267,9 +269,9 @@ test('only members, only in an open room, only within one room', async () => {
 });
 
 test('a card with far too much on it stays by itself, and nobody is turned away', async () => {
-  const [large, other] = [await newCard('ben', 'Voll'), await newCard('dora', 'Andere')];
+  const [large, other] = [await newCard('dora', 'Voll'), await newCard('dora', 'Andere')];
   for (const n of range(1, 10)) {
-    await ok(add('ben', large, 'question', `${n} ${'Lang '.repeat(395)}`));
+    await ok(add('dora', large, 'question', `${n} ${'Lang '.repeat(395)}`));
   }
   await ok(merge('dora', other, large));
   // What would be too much to move later stays with the card that shows it all.

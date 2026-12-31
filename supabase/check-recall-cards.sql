@@ -1,8 +1,9 @@
 -- Checks private.take_over_recall_cards(): which cards become a question, and what it looks
 -- like. No page and no API call reaches that function, and it waits for days, so the browser
--- tests cannot do it. Run it as `postgres` on a local database or the test project, after
--- every change to it. It always ends with an error, which takes back everything it did:
--- "ROLLED BACK. <n> checks, wrong: none".
+-- tests cannot do it. Also how taking cards apart counts for the pace of a person, and how
+-- many cards can be put together, which would take the tests too long. Run it as `postgres`
+-- on a local database or the test project, after every change to one of them. It always ends
+-- with an error, which takes back everything it did: "ROLLED BACK. <n> checks, wrong: none".
 do $check$
 declare
   c_room constant uuid := gen_random_uuid();
@@ -19,6 +20,8 @@ declare
   v_other_id uuid;
   v_third_id uuid;
   v_entry_id uuid;
+  v_ids uuid[];
+  v_limit constant timestamptz := now() + interval '4 minutes';
   v_question public.questions;
   v_before bigint;
   v_got text;
@@ -44,15 +47,16 @@ begin
     raise exception 'needs an admin, two members of the same university and one of another';
   end if;
   -- What was there before must not count below.
-  perform private.take_over_recall_cards();
+  while private.take_over_recall_cards() > 0 loop
+  end loop;
 
   insert into public.recall_rooms (id, university_id, exam_name, exam_semester, exam_year, opens_at) values
     (c_room, v_university_id, 'check take over', 'WS', '2026', now() - interval '60 days'),
     (c_closed, v_university_id, 'check take over closed', 'WS', '2026', now() + interval '1 day');
 
   -- One card each: how long ago the last change was, its texts as [kind, body, confirmed by,
-  -- votes], and the question it becomes: wording, answers, the right ones, number. Without
-  -- "becomes" it stays in the room.
+  -- votes, the one who votes if it matters], and the question it becomes: wording, answers,
+  -- the right ones, number. Without "becomes" it stays in the room.
   for v_card in select * from jsonb_array_elements($json$[
     {"name": "complete", "age": "25 hours", "texts": [["topic", "T", 3, 0], ["question", "Q", 2, 0],
       ["answer", "a", 1, 0], ["answer", "b", 1, 3], ["answer", "c", 1, 1], ["answer", "d", 1, 0], ["answer", "e", 1, 0], ["answer", null, 0, 0], ["number", "17", 1, 0]],
@@ -84,6 +88,22 @@ begin
       ["answer", "a", 2, 0], ["answer", "b", 2, 0], ["answer", "c", 2, 3], ["answer", "d", 2, 0], ["answer", "e", 1, 0], ["answer", "f", 1, 0]]},
     {"name": "six answers, none confirmed", "age": "30 days", "texts": [["question", "Q", 2, 0],
       ["answer", "a", 1, 0], ["answer", "b", 1, 0], ["answer", "c", 1, 1], ["answer", "d", 1, 0], ["answer", "e", 1, 0], ["answer", "f", 1, 0]]},
+    {"name": "six answers, one of them typed by one person and voted for by another, one not confirmed", "age": "25 hours", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 2, 0], ["answer", "b", 2, 0], ["answer", "x", 1, 0], ["answer", "c", 1, 1, "another"], ["answer", "d", 2, 0], ["answer", "e", 2, 0]],
+      "becomes": ["Q", ["a", "b", "c", "d", "e"], ["c"], null]},
+    {"name": "six answers, one of them typed and voted for by the same person", "age": "30 days", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 2, 0], ["answer", "b", 2, 0], ["answer", "x", 1, 0], ["answer", "c", 1, 1, "the same"], ["answer", "d", 2, 0], ["answer", "e", 2, 0]]},
+    {"name": "six answers, one of them typed by a deleted account, one not confirmed", "age": "25 hours", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 2, 0], ["answer", "b", 2, 0], ["answer", "x", 1, 0], ["answer", "c", 1, 1, "another, the first one deleted"], ["answer", "d", 2, 0], ["answer", "e", 2, 0]],
+      "becomes": ["Q", ["a", "b", "c", "d", "e"], ["c"], null]},
+    {"name": "six answers, one of them typed and voted for by deleted accounts", "age": "30 days", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 2, 0], ["answer", "b", 2, 0], ["answer", "x", 1, 0], ["answer", "c", 1, 1, "both deleted"], ["answer", "d", 2, 0], ["answer", "e", 2, 0]]},
+    {"name": "six answers, all with somebody else behind them", "age": "30 days", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 2, 0], ["answer", "b", 2, 0], ["answer", "x", 1, 1, "another"], ["answer", "c", 2, 3], ["answer", "d", 2, 0], ["answer", "e", 2, 0]]},
+    {"name": "six answers, the right one would be left out", "age": "30 days", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 2, 0], ["answer", "b", 2, 0], ["answer", "x", 1, 1, "the same"], ["answer", "c", 2, 0], ["answer", "d", 2, 0], ["answer", "e", 2, 0]]},
+    {"name": "six answers, one of two right ones would be left out", "age": "30 days", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 2, 0], ["answer", "b", 2, 0], ["answer", "x", 1, 1, "the same"], ["answer", "c", 2, 1], ["answer", "d", 2, 0], ["answer", "e", 2, 0]]},
     {"name": "two wordings and numbers", "age": "8 days", "texts": [["question", "Q1", 2, 0], ["question", "Q2", 3, 0], ["number", "4", 1, 0], ["number", "5", 2, 0],
       ["answer", "a", 1, 1], ["answer", "b", 1, 0]],
       "becomes": ["Q2", ["a", "b"], ["a"], 5]},
@@ -104,6 +124,18 @@ begin
       -- Only the last change counts, whichever text it was.
       now() - case when t.nr = 1 then (v_card->>'age')::interval else interval '40 days' end
     from public.recall_cards as c, jsonb_array_elements(v_card->'texts') with ordinality as t (text, nr) where c.id = v_card_id;
+    with voted as (
+      select e.id, e.card_id, t.text->>4 as by from jsonb_array_elements(v_card->'texts') as t (text)
+      join public.recall_entries as e on e.card_id = v_card_id and e.kind = t.text->>0 and e.body = t.text->>1
+      where jsonb_array_length(t.text) > 4
+    ), typed as (
+      insert into public.recall_confirmations (entry_id, user_id, is_author, confirmed)
+      select w.id, case when w.by not like '%deleted' then v_one end, true, true from voted as w
+      -- Taken back, it counts no more.
+      union all select w.id, v_two, false, false from voted as w where w.by = 'the same'
+    )
+    insert into public.recall_votes (card_id, entry_id, user_id)
+    select w.card_id, w.id, case when w.by = 'the same' then v_one when w.by like 'another%' then v_two end from voted as w;
     v_cards := v_cards || (v_card || jsonb_build_object('card_id', v_card_id));
   end loop;
 
@@ -162,6 +194,18 @@ begin
       v_wrong := v_wrong || format('%s: %s', v_card->>'name', to_jsonb(v_question));
     end if;
   end loop;
+
+  -- What is left is the one the table refuses. Then the run fails, or nobody would notice.
+  v_checks := v_checks + 1;
+  begin
+    perform private.take_over_recall_cards();
+    v_wrong := v_wrong || 'nothing works, and it says nothing'::text;
+  exception when raise_exception then
+    if sqlerrm not like 'take_over_recall_cards: nothing taken over, the last card % failed: refused (P0001)' then
+      v_wrong := v_wrong || format('nothing works: %s', sqlerrm);
+    end if;
+  end;
+  delete from public.recall_entries as e where e.body = 'refuse';
 
   -- Again, and after a question has been deleted: nothing comes back.
   v_card_id := (v_cards[1]->>'card_id')::uuid;
@@ -276,6 +320,228 @@ begin
       v_wrong := v_wrong || format('may be called: %s', v_got);
     end if;
   end loop;
+
+  -- More than five answers on two cards: one person has typed the right one on both, and
+  -- another one votes for it, first on the card that is put to the other. The second time on
+  -- that other one, where the first person has taken it back meanwhile.
+  for v_expected in 1..2 loop
+    v_card_id := gen_random_uuid();
+    v_other_id := gen_random_uuid();
+    set local role authenticated;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_one, 'role', 'authenticated')::text, true);
+    perform api.add_recall_card(v_card_id, c_room, 'Niere');
+    perform api.add_recall_entry(v_card_id, 'question', 'Was macht die Niere?');
+    perform api.add_recall_entry(v_card_id, 'answer', t) from unnest(array['Galle', 'Blut', 'Lymphe', 'Schweiß', 'Speichel']) as t;
+    v_entry_id := api.add_recall_entry(v_card_id, 'answer', 'Harn');
+    perform api.add_recall_card(v_other_id, c_room, 'Nephron');
+    v_third_id := api.add_recall_entry(v_other_id, 'answer', 'harn');
+    perform set_config('request.jwt.claims', json_build_object('sub', v_two, 'role', 'authenticated')::text, true);
+    perform api.confirm_recall_entry(e.id, true) from public.recall_entries as e
+    where e.card_id = v_card_id and (e.kind = 'question' or e.body in ('Galle', 'Blut', 'Lymphe', 'Schweiß'));
+    perform api.vote_recall_entry(case v_expected when 1 then v_third_id else v_entry_id end, true);
+    if v_expected = 2 then
+      perform set_config('request.jwt.claims', json_build_object('sub', v_one, 'role', 'authenticated')::text, true);
+      perform api.confirm_recall_entry(v_entry_id, false);
+    end if;
+    perform api.merge_recall_cards(v_other_id, v_card_id);
+    reset role;
+    update public.recall_entries as e set updated_at = now() - interval '8 days' where e.shown_on = v_card_id;
+    v_checks := v_checks + 1;
+    perform private.take_over_recall_cards();
+    if not exists (
+      select 1 from public.recall_cards as c join public.questions as q on q.id = c.question_id
+      where c.id = v_card_id and not 'Speichel' in (q.option_a, q.option_b, q.option_c, q.option_d, q.option_e)
+        and 'Harn' = case q.correct_answer when 'A' then q.option_a when 'B' then q.option_b when 'C' then q.option_c when 'D' then q.option_d when 'E' then q.option_e end
+    ) then
+      v_wrong := v_wrong || format('more than five answers on two cards: %s', v_expected);
+    end if;
+  end loop;
+
+  -- Taken apart, both cards wait anew: on the one that stays behind nothing else has changed.
+  v_card_id := gen_random_uuid();
+  v_other_id := gen_random_uuid();
+  -- Nobody in particular writes these, so they do not count for anybody's pace.
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.recall_cards (id, room_id) values (v_card_id, c_room), (v_other_id, c_room);
+  insert into public.recall_entries (room_id, card_id, shown_on, kind, body, text_key, confirmed_by, votes)
+  select c_room, c.id, c.id, t.kind, t.body, md5(private.recall_text_key(t.body)), 2, t.votes
+  from (values (v_card_id, 'Behind'), (v_other_id, 'Off')) as c (id, name)
+  cross join lateral (values ('question', c.name, 0), ('answer', c.name || 1, 1), ('answer', c.name || 2, 0), ('answer', c.name || 3, 0),
+    ('answer', c.name || 4, 0), ('answer', c.name || 5, 0)) as t (kind, body, votes);
+  insert into public.recall_confirmations (entry_id, user_id, is_author)
+  select e.id, p.id, p.id = v_one from public.recall_entries as e, unnest(array[v_one, v_two]) as p (id) where e.card_id in (v_card_id, v_other_id);
+  insert into public.recall_votes (card_id, entry_id, user_id)
+  select e.card_id, e.id, v_one from public.recall_entries as e where e.card_id in (v_card_id, v_other_id) and e.votes = 1;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_two, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  perform api.merge_recall_cards(v_other_id, v_card_id);
+  reset role;
+  update public.recall_entries as e set updated_at = now() - interval '3 days' where e.shown_on = v_card_id;
+  v_checks := v_checks + 4;
+  if private.take_over_recall_cards() <> 0 then
+    v_wrong := v_wrong || 'twelve texts on two cards'::text;
+  end if;
+  set local role authenticated;
+  perform api.split_recall_card(v_other_id);
+  reset role;
+  if private.take_over_recall_cards() <> 0 then
+    v_wrong := v_wrong || 'taken apart: does not wait anew'::text;
+  end if;
+  -- One text of the card that stays behind says when, and the others not more than before.
+  if (select count(*) from public.recall_entries as e where e.shown_on = v_card_id and e.updated_at > now() - interval '1 day') <> 1 then
+    v_wrong := v_wrong || 'taken apart: how many texts have changed'::text;
+  end if;
+  update public.recall_entries as e set updated_at = e.updated_at - interval '25 hours' where e.shown_on in (v_card_id, v_other_id);
+  -- They are apart already, so nobody makes them wait longer.
+  set local role authenticated;
+  perform api.split_recall_card(v_card_id);
+  perform api.split_recall_card(v_other_id);
+  reset role;
+  if private.take_over_recall_cards() <> 2 then
+    v_wrong := v_wrong || 'taken apart: after 25 hours'::text;
+  end if;
+
+  -- Not too many at once.
+  perform set_config('request.jwt.claims', '', true);
+  v_ids := array(select gen_random_uuid() from generate_series(1, 101));
+  insert into public.recall_cards (id, room_id) select id, c_room from unnest(v_ids) as id;
+  insert into public.recall_entries (room_id, card_id, shown_on, kind, body, text_key, confirmed_by, updated_at)
+  select c_room, id, id, t.kind, t.body, md5(t.body), 2, now() - interval '8 days'
+  from unnest(v_ids) as id, (values ('question', 'Q'), ('answer', 'a'), ('answer', 'b')) as t (kind, body);
+  v_checks := v_checks + 1;
+  v_got := concat_ws(', ', private.take_over_recall_cards(), private.take_over_recall_cards(), private.take_over_recall_cards());
+  if v_got <> '100, 1, 0' then
+    v_wrong := v_wrong || format('one run after the other: %s', v_got);
+  end if;
+  -- And as many that fail every time do not keep the last one from its turn. It is drawn
+  -- nearly always, so ten times without it do not happen by chance.
+  v_ids := array(select ('00000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid from generate_series(1, 100) as n)
+    || 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid;
+  insert into public.recall_cards (id, room_id) select id, c_room from unnest(v_ids) as id;
+  insert into public.recall_entries (room_id, card_id, shown_on, kind, body, text_key, confirmed_by, updated_at)
+  select c_room, c.id, c.id, t.kind, t.body, md5(t.body), 2, now() - interval '8 days'
+  from unnest(v_ids) with ordinality as c (id, nr),
+    lateral (values ('question', case when c.nr <= 100 then 'refuse' else 'Q' end), ('answer', 'a'), ('answer', 'b')) as t (kind, body);
+  v_checks := v_checks + 1;
+  for v_expected in 1..10 loop
+    begin
+      exit when private.take_over_recall_cards() = 1;
+    exception when raise_exception then null;
+    end;
+  end loop;
+  if not exists (select 1 from public.recall_cards as c where c.id = v_ids[101] and c.taken_over_at is not null) then
+    v_wrong := v_wrong || 'cards that fail keep another one from its turn'::text;
+  end if;
+  delete from public.recall_entries as e where e.card_id = any (v_ids[1:100]);
+  v_ids := array(select gen_random_uuid() from generate_series(1, 101));
+  insert into public.recall_cards (id, room_id) select id, c_room from unnest(v_ids) as id;
+
+  -- Three cards with the same text, each by somebody else, and a fourth one that has another
+  -- text of the second. That one is taken off, with the third, by a person who may change
+  -- nothing more just now.
+  v_card_id := gen_random_uuid();
+  v_other_id := gen_random_uuid();
+  v_third_id := gen_random_uuid();
+  set local role authenticated;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_one, 'role', 'authenticated')::text, true);
+  perform api.add_recall_card(v_card_id, c_room, 'Eins');
+  v_entry_id := api.add_recall_entry(v_card_id, 'answer', 'Gleich');
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  perform api.add_recall_card(v_third_id, c_room, 'Drei');
+  perform api.add_recall_entry(v_third_id, 'answer', 'Gleich');
+  perform set_config('request.jwt.claims', json_build_object('sub', v_two, 'role', 'authenticated')::text, true);
+  perform api.add_recall_card(v_other_id, c_room, 'Zwei');
+  perform api.add_recall_entry(v_other_id, 'answer', 'Gleich');
+  perform api.add_recall_entry(v_other_id, 'answer', 'Zweimal');
+  perform api.add_recall_card(v_ids[101], c_room, 'Vier');
+  perform api.add_recall_entry(v_ids[101], 'answer', 'Zweimal');
+  reset role;
+  -- All of this is one moment, and the older of the two is the one that is shown.
+  update public.recall_entries as e set created_at = now() + interval '1 second' where e.card_id = v_ids[101];
+  set local role authenticated;
+  perform api.merge_recall_cards(v_third_id, v_other_id);
+  perform api.merge_recall_cards(v_other_id, v_card_id);
+  perform api.merge_recall_cards(v_ids[101], v_card_id);
+  reset role;
+  update private.recall_pace as p set paid_until = v_limit where p.user_id = v_two;
+  set local role authenticated;
+  v_checks := v_checks + 5;
+  begin
+    perform api.split_recall_card(v_other_id);
+  exception when sqlstate 'PT429' then
+    v_wrong := v_wrong || 'taking apart is refused'::text;
+  end;
+  select string_agg(e.confirmed_by::text, ',' order by e.shown_on = v_card_id, e.same_as is not null) into v_got
+  from public.recall_entries as e where e.card_id in (v_card_id, v_other_id, v_third_id) and e.kind = 'answer' and e.body = 'Gleich';
+  if v_got is distinct from '2,1,1' then
+    v_wrong := v_wrong || format('taken apart: confirmed by %s', v_got);
+  end if;
+  reset role;
+  -- Every change counts, because each of them is sent to everybody: the five texts that move,
+  -- the text of the second card with two people behind it now, and that of the first card with
+  -- one. The one on the fourth card, which is shown there itself again. And one that says
+  -- since when the first card waits.
+  if (select p.paid_until from private.recall_pace as p where p.user_id = v_two) is distinct from v_limit + interval '18 seconds' then
+    v_wrong := v_wrong || 'taking apart does not count, or not for as much'::text;
+  end if;
+  set local role authenticated;
+  -- A second time there is nothing to do, and nothing to count.
+  perform api.split_recall_card(v_other_id);
+  begin
+    perform api.confirm_recall_entry(v_entry_id, true);
+    v_wrong := v_wrong || 'after taking apart nothing is refused any more'::text;
+  exception when sqlstate 'PT429' then null;
+  end;
+  begin
+    -- Without a text that is on both, or its number would be refused as any other.
+    perform api.merge_recall_cards(v_ids[100], v_other_id);
+    v_wrong := v_wrong || 'putting together is not refused'::text;
+  exception when sqlstate 'PT429' then null;
+  end;
+  reset role;
+  v_checks := v_checks + 1;
+  if (select p.paid_until from private.recall_pace as p where p.user_id = v_two) is distinct from v_limit + interval '18 seconds' then
+    v_wrong := v_wrong || 'nothing happened, but it counts'::text;
+  end if;
+
+  -- Twice five cards are one of ten, and then no other one comes to them, nor they to it.
+  v_ids := array(select gen_random_uuid() from generate_series(1, 11));
+  insert into public.recall_cards (id, room_id) select id, c_room from unnest(v_ids) as id;
+  update public.recall_cards as c set merged_into = v_ids[1] where c.id = any (v_ids[2:5]);
+  update public.recall_cards as c set merged_into = v_ids[6] where c.id = any (v_ids[7:10]);
+  update private.recall_pace as p set paid_until = now() where p.user_id = v_two;
+  set local role authenticated;
+  v_checks := v_checks + 3;
+  if api.merge_recall_cards(v_ids[3], v_ids[8]) is distinct from v_ids[1] then
+    v_wrong := v_wrong || 'ten cards'::text;
+  end if;
+  reset role;
+  -- There is no text on them, but it counts: taking them apart tells everybody of the other card.
+  v_checks := v_checks + 1;
+  if (select p.paid_until from private.recall_pace as p where p.user_id = v_two) is distinct from now() + interval '2 seconds' then
+    v_wrong := v_wrong || 'cards without a text are put together for nothing'::text;
+  end if;
+  set local role authenticated;
+  begin
+    perform api.merge_recall_cards(v_ids[11], v_ids[3]);
+    v_wrong := v_wrong || 'a card comes to ten'::text;
+  exception when sqlstate '22023' then null;
+  end;
+  begin
+    perform api.merge_recall_cards(v_ids[3], v_ids[11]);
+    v_wrong := v_wrong || 'ten cards come to one'::text;
+  exception when sqlstate '22023' then null;
+  end;
+  reset role;
+
+  -- Otherwise Realtime leaves them out of long texts.
+  v_checks := v_checks + 1;
+  if (
+    select count(*) from pg_catalog.pg_attribute as a
+    where a.attrelid = 'public.recall_entries'::regclass and a.attname in ('body', 'text_key') and a.attstorage = 'm'
+  ) <> 2 then
+    v_wrong := v_wrong || 'body or text_key are not kept in the row'::text;
+  end if;
 
   raise exception 'ROLLED BACK. % checks, wrong: %', v_checks, coalesce(nullif(array_to_string(v_wrong, E'\n'), ''), 'none');
 end;

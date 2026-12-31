@@ -7,7 +7,7 @@
 | `cron.sql`               | The live pg_cron jobs. Not a migration: they call the live system. Never run it elsewhere. |
 | `schema-fingerprint.sql` | Read-only query that shows whether two databases have the same schema.                     |
 | `compare-answers.sql`    | Read-only query that shows whether the old and the new answer tables agree.                |
-| `check-recall-cards.sql` | Checks how a card written down after an exam becomes a question. Rolls back.               |
+| `check-recall-cards.sql` | Checks how a card written down after an exam becomes a question, and more. Rolls back.     |
 | `functions/`             | Edge Functions (Deno). They deploy one by one, see `docs/architecture.md`.                 |
 | `config.toml`            | `verify_jwt` per function, and the Postgres version for a local database.                  |
 
