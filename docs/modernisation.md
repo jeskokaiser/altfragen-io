@@ -762,6 +762,7 @@ card: what the question was about, its wording, an answer, or its number.
   (`private.pace_recall_changes`, a trigger on `recall_entries`). Otherwise confirming and
   taking back in turn would send any number of messages to everybody. More is refused with
   `PT429`, which the API answers as 429. Taking back always works, hiding does not count.
+  Putting cards together counts as well, and so does taking them apart, which is never refused.
 - To switch the live view off without a `DROP`:
   `alter publication supabase_realtime set (publish = 'delete')`, and the trigger with
   `alter table public.recall_entries disable trigger recall_entries_pace`. An open page
@@ -808,8 +809,12 @@ the room. Nobody has to approve it. What is not confirmed stays in the room.
   put together, because they can still take them apart. The answers and the solution need
   nobody else behind them.
 - With more than five answers, one is there in two wordings or belongs to another question.
-  The card is ready if exactly five of them have two confirmations or two votes. Otherwise it
-  waits until people have sorted it out.
+  The card is ready if exactly five of them have two people behind them: two confirm it, two
+  vote for it, or one confirms it and another one votes for it. Otherwise it waits until people
+  have sorted it out, and also if an answer with the most votes would be left out. A
+  confirmation and a vote of deleted accounts count as one person, because nobody can tell.
+- Cards that are taken apart wait anew, the one that stays behind as well: maybe nothing else
+  on it has changed, so `private.split_recall_card` moves `updated_at` of one of its texts.
 - It happens once, and the question is a copy. By then people have answered it, and its
   answers have letters that commentary and statistics refer to. So what is written on the card
   later does not reach the question, a question that is deleted does not come back, and a
@@ -831,18 +836,18 @@ the room. Nobody has to approve it. What is not confirmed stays in the room.
   before somebody put them together stay two.
 - A closed room is left alone, so closing it is how an admin stops this. All of it stops with
   `select cron.unschedule('Take over recall cards')`. A card that fails is a warning in the
-  database log ("take_over_recall_cards") and does not keep the others.
+  database log ("take_over_recall_cards") and does not keep the others. If every card of a run
+  fails, the run fails, and `cron.job_run_details` says so.
+- One run takes over up to 100 cards, because whoever writes on one of them waits until the
+  run is through. Which ones is drawn, so that cards that always fail do not keep the others
+  from their turn.
 - A new question gets AI commentary, as any other shared one.
 - The page does not say yet that a card has become a question. It can read
   `recall_cards.taken_over_at` and `question_id`, and has to before the first room opens:
   otherwise people go on writing on a card nobody reads any more. A text that is taken back or
   hidden after that stays in the question, so whoever hides one has to look there, too.
-- To do before the first room opens, in one small migration. With more than five answers, one
-  person who has typed an answer and another who votes for it are two people as well, and a
-  card waits when the answer with the most votes would be left out. Taking cards apart starts
-  the waiting anew for both. One run takes over a limited number of cards.
-- `supabase/check-recall-cards.sql` checks what the functions do today. No API call reaches
-  them, so it is SQL and runs by hand. Writing, merging and splitting at the same moment was
+- `supabase/check-recall-cards.sql` checks what the functions do. No API call reaches those
+  of this step, so it is SQL and runs by hand. Writing, merging and splitting at the same moment was
   tried on a local database.
 
 **Writing down an exam together: the page.** `/recall/:roomId` lists the questions of a
@@ -941,8 +946,10 @@ for it yet.
   waits for it, an admin who closes the room included.
 - That has to be quick, so the key that decides whether two texts are the same is stored with
   the text (`recall_entries.text_key`), and cards are put together only up to 100 texts and
-  20,000 characters (`private.recall_texts_fit`). What is typed later on a card that has been
-  put to another stays with the card that shows it once that is reached.
+  20,000 characters (`private.recall_texts_fit`), and up to 10 cards. What is typed later on a card that
+  has been put to another stays with the card that shows it once the first two are reached.
+- Like `body`, `text_key` is `storage main`. Next to a long text Postgres would store it
+  elsewhere, and Realtime leaves out what is stored elsewhere and has not changed.
 - `text_key` is empty whenever `body` is. With it, anybody could try out what a hidden text
   says. Whoever changes `recall_text_key` writes it anew, as the hidden texts.
 - `recall_entries_text_key` does what `recall_entries_same_text_key` was for. That one works
@@ -951,19 +958,24 @@ for it yet.
 - Realtime tells of every text that changes its card. So each of them counts for the pace of
   the one who puts cards together (`private.recall_pace`), before the work is done: about
   ten cards at once. A text that has been taken back never comes back, so it does not move
-  either, and its `shown_on` stays as it was.
-- To do before the first room opens: the page reads `shown_on` and `same_as`, and a small
-  migration settles how taking apart counts for the pace. Until then it can be refused with
-  `PT429` when a number rises by it. The migration also keeps `text_key` in the row
-  (`storage main`), or Realtime leaves it out of long texts.
+  either, and its `shown_on` stays as it was. A card without any text left counts as one, or
+  two people could put it to another card and take it off without end.
+- Taking apart counts with every change it makes, but is never refused for it: as long as the
+  room is open, anybody can undo what does not belong together. `private.split_recall_card` says so to the trigger with a
+  setting that ends with the transaction (`private.recall_card_is_split`). Whoever does much of
+  it waits before they add, confirm or vote again: for a pair of cards hardly ever, for the worst
+  chain there can be about half an hour.
+- The limit of 10 cards is there because the cards of a long chain, taken off one by one, move
+  the same texts again and again.
+- To do before the first room opens: the page reads `shown_on` and `same_as`.
 - Any member can do both while the room is open. Nothing records who it was.
 - An account that is deleted has no id left to count it once: with confirmations of the same
   text on two cards it counts as two from the next change on.
 - `shown_on` has no foreign key: a second one between the two tables would make the API
   refuse to embed one in the other. `same_as` has none either, the functions work both out.
-- Tested in `e2e/testproject/recall-merge.spec.ts`. By hand, on a local database: the pace,
-  many people at once, and random walks of 32,000 steps, each state compared with a second
-  model of the rules.
+- Tested in `e2e/testproject/recall-merge.spec.ts`, the pace of taking apart and the limit of
+  10 cards in `supabase/check-recall-cards.sql`. By hand, on a local database: many people at
+  once, and random walks of 32,000 steps, each state compared with a second model of the rules.
 
 **Question sets and subjects get tables: the structure.** A question set is free text in
 `questions.exam_name`, a subject free text in `questions.subject`, and an exam names its
