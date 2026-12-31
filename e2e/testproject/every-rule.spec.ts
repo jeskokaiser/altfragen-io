@@ -684,6 +684,7 @@ const isPublic = async (bucket: string) => {
   return response.ok || !(await response.text()).includes('Bucket not found');
 };
 
+// Images of a card have rules of their own, see recall-images.spec.ts.
 test('exam-images: only an admin uploads past the parser', async () => {
   for (const login of [null, 'anna', 'emil'] as const) {
     await uploadRefused(login, 'exam-images', `${MARK}-${randomUUID()}.png`, 'image/png');

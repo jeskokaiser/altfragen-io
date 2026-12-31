@@ -1,9 +1,11 @@
 -- Checks private.take_over_recall_cards(): which cards become a question, and what it looks
 -- like. No page and no API call reaches that function, and it waits for days, so the browser
--- tests cannot do it. Also how taking cards apart counts for the pace of a person, and how
--- many cards can be put together, which would take the tests too long. Run it as `postgres`
--- on a local database or the test project, after every change to one of them. It always ends
--- with an error, which takes back everything it did: "ROLLED BACK. <n> checks, wrong: none".
+-- tests cannot do it. Also how taking cards apart counts for the pace of a person, how many
+-- cards can be put together and how many images there can be, which would take the tests too
+-- long, who may delete the file of an image, and what is left of images when an account is
+-- deleted. Run it as `postgres` on a local database or the test project, after every change to
+-- one of them. It always ends with an error, which takes back everything it did:
+-- "ROLLED BACK. <n> checks, wrong: none".
 do $check$
 declare
   c_room constant uuid := gen_random_uuid();
@@ -533,6 +535,118 @@ begin
   exception when sqlstate '22023' then null;
   end;
   reset role;
+
+  -- Ten images on a card, and sixty of one person, those included that are not shown.
+  v_card_id := gen_random_uuid();
+  v_other_id := gen_random_uuid();
+  -- Nobody's, or they would count for the pace of the one who has written last.
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.recall_cards (id, room_id) values (v_card_id, c_room), (v_other_id, c_room);
+  insert into public.recall_entries (room_id, card_id, shown_on, kind, body, text_key)
+  select c_room, v_card_id, v_card_id, 'solution_image', 'image ' || n, 'image ' || n from generate_series(1, 9) as n;
+  with announced as (
+    insert into public.recall_entries (room_id, card_id, shown_on, kind, confirmed_by)
+    select c_room, v_other_id, v_other_id, 'question_image', 0 from generate_series(1, 58) returning id
+  )
+  insert into public.recall_confirmations (entry_id, user_id, is_author, confirmed)
+  select a.id, v_two, true, false from announced as a;
+  update private.recall_pace as p set paid_until = now() where p.user_id = v_two;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_two, 'role', 'authenticated')::text, true);
+  v_ids := array(select gen_random_uuid() from generate_series(1, 2));
+  set local role authenticated;
+  v_checks := v_checks + 4;
+  v_got := api.add_recall_image(v_ids[1], v_card_id, 'question_image');
+  insert into storage.objects (bucket_id, name, owner, owner_id, version)
+  values ('exam-images', 'recall-' || v_ids[1], v_two, v_two::text, 'v1');
+  v_got := v_got || api.add_recall_image(v_ids[1], v_card_id, 'question_image');
+  begin
+    perform api.add_recall_image(v_ids[2], v_card_id, 'question_image');
+    v_wrong := v_wrong || 'eleven images on a card'::text;
+  exception when sqlstate '22023' then null;
+  end;
+  v_got := v_got || api.add_recall_image(v_ids[2], v_other_id, 'question_image');
+  insert into storage.objects (bucket_id, name, owner, owner_id, version)
+  values ('exam-images', 'recall-' || v_ids[2], v_two, v_two::text, 'v1');
+  if v_got is distinct from 'falsetruefalse' then
+    v_wrong := v_wrong || format('images: %s', v_got);
+  end if;
+  begin
+    perform api.add_recall_image(gen_random_uuid(), v_other_id, 'question_image');
+    v_wrong := v_wrong || 'more than sixty images of one person'::text;
+  exception when sqlstate '22023' then null;
+  end;
+  reset role;
+  -- Whoever takes an image back as the last one deletes its file, but not while a question
+  -- shows it, and no other file. Storage does it with these two settings.
+  v_third_id := gen_random_uuid();
+  perform set_config('storage.allow_delete_query', 'true', true);
+  perform set_config('storage.operation', 'storage.object.delete_many', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_one, 'role', 'authenticated')::text, true);
+  update private.recall_pace as p set paid_until = now() where p.user_id = v_one;
+  insert into storage.objects (bucket_id, name, owner, owner_id, version)
+  values ('exam-images', 'check-recall-cards.png', v_one, v_one::text, 'v1');
+  set local role authenticated;
+  perform api.add_recall_image(v_third_id, v_other_id, 'solution_image');
+  insert into storage.objects (bucket_id, name, owner, owner_id, version)
+  values ('exam-images', 'recall-' || v_third_id, v_one, v_one::text, 'v1');
+  perform api.add_recall_image(v_third_id, v_other_id, 'solution_image');
+  v_checks := v_checks + 3;
+  delete from storage.objects as o where o.bucket_id = 'exam-images';
+  get diagnostics v_expected = row_count;
+  if v_expected <> 0 then
+    v_wrong := v_wrong || format('%s files deleted that others need', v_expected);
+  end if;
+  -- Replaced after it was shown, a file has an owner again. Then nobody sees it: not the
+  -- owner, and not on a question. The other file of this person has an owner and is seen by them.
+  reset role;
+  v_checks := v_checks + 1;
+  begin
+    perform set_config('storage.operation', 'storage.object.get_authenticated', true);
+    set local role authenticated;
+    v_got := (select count(*) from storage.objects as o where o.name in ('recall-' || v_third_id, 'check-recall-cards.png'))::text;
+    reset role;
+    update storage.objects as o set owner = v_one, owner_id = v_one::text where o.name = 'recall-' || v_third_id;
+    insert into public.questions (visibility, university_id, exam_name, question, option_a, option_b, option_c, option_d, option_e, subject, correct_answer, comment, filename, image_key)
+    values ('university', v_university_id, 'check images', 'Q', 'a', 'b', '', '', '', '', 'A', '', 'check images', 'recall-' || v_third_id);
+    set local role authenticated;
+    v_got := v_got || (select count(*) from storage.objects as o where o.name in ('recall-' || v_third_id, 'check-recall-cards.png'));
+    perform set_config('request.jwt.claims', json_build_object('sub', v_two, 'role', 'authenticated')::text, true);
+    v_got := v_got || (select count(*) from storage.objects as o where o.name in ('recall-' || v_third_id, 'check-recall-cards.png'));
+    raise exception 'undo';
+  exception when raise_exception then
+    if v_got <> '210' then
+      v_wrong := v_wrong || format('seen before and after a file is replaced: %s', v_got);
+    end if;
+  end;
+  set local role authenticated;
+  perform api.confirm_recall_entry(v_third_id, false);
+  reset role;
+  insert into public.questions (visibility, university_id, exam_name, question, option_a, option_b, option_c, option_d, option_e, subject, correct_answer, comment, filename, image_key)
+  values ('university', v_university_id, 'check images', 'Q', 'a', 'b', '', '', '', '', 'A', '', 'check images', 'recall-' || v_third_id);
+  set local role authenticated;
+  delete from storage.objects as o where o.bucket_id = 'exam-images';
+  get diagnostics v_expected = row_count;
+  if v_expected <> 0 then
+    v_wrong := v_wrong || format('%s files deleted, one of them on a question', v_expected);
+  end if;
+  reset role;
+  delete from public.questions as q where q.image_key = 'recall-' || v_third_id;
+  set local role authenticated;
+  delete from storage.objects as o where o.bucket_id = 'exam-images';
+  get diagnostics v_expected = row_count;
+  if v_expected <> 1 then
+    v_wrong := v_wrong || format('%s files deleted, not the one taken back', v_expected);
+  end if;
+  reset role;
+
+  -- With the account goes the file nobody else has seen. The other one stays, without a name.
+  select string_agg((d.object_name = 'recall-' || v_ids[2])::text, ',') into v_got from public.delete_user_account(v_two) as d;
+  if v_got is distinct from 'true' or not exists (
+    select 1 from public.recall_entries as e join storage.objects as o on e.body = o.name
+    where e.id = v_ids[1] and e.confirmed_by = 1 and o.owner is null and o.owner_id is null
+  ) then
+    v_wrong := v_wrong || format('images of a deleted account: %s', v_got);
+  end if;
 
   -- Otherwise Realtime leaves them out of long texts.
   v_checks := v_checks + 1;

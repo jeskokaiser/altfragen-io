@@ -28,6 +28,10 @@ export type Database = {
         Args: { p_body: string; p_card_id: string; p_kind: string }
         Returns: string
       }
+      add_recall_image: {
+        Args: { p_card_id: string; p_id: string; p_kind: string }
+        Returns: boolean
+      }
       confirm_recall_entry: {
         Args: { p_confirm: boolean; p_entry_id: string }
         Returns: undefined

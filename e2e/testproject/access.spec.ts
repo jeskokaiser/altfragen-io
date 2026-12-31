@@ -102,7 +102,9 @@ for (const name of NAMES) {
     ];
     const { data, error } = await db.storage.from('exam-images').list();
     expect(error).toBeNull();
-    expect(data?.map((image) => image.name).sort()).toEqual(
+    // Without the images of a card, which have rules of their own: recall-images.spec.ts.
+    const ofQuestions = data?.map((image) => image.name).filter((key) => !/^recall-/.test(key));
+    expect(ofQuestions?.sort()).toEqual(
       images
         .filter(({ question }) => me.questions.includes(question))
         .map(({ file }) => file)
