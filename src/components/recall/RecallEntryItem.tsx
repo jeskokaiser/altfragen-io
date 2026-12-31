@@ -44,6 +44,7 @@ function ToggleButton({
 /** One text with what others say about it, and what one can do with it. */
 export function RecallEntryItem({
   roomId,
+  cardId,
   entry,
   confirmLabel,
   votesOnCard,
@@ -52,6 +53,8 @@ export function RecallEntryItem({
   onLeaving,
 }: {
   roomId: string;
+  /** The one that is open. The text can have been written on another one, see `shownOn`. */
+  cardId: string;
   entry: OwnRecallEntry;
   confirmLabel: string;
   votesOnCard: number;
@@ -64,7 +67,7 @@ export function RecallEntryItem({
   onLeaving: (isHidden: boolean) => void;
 }) {
   const write = useRecallWrite(
-    { roomId, cardId: entry.cardId, untilShown: true },
+    { roomId, cardId, untilShown: true },
     (change: () => Promise<void>) => change(),
   );
   /** Says whether it was stored. */

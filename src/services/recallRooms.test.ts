@@ -15,19 +15,23 @@ import {
   loadRecallEntries,
   loadRecallRoom,
   loadRecallRooms,
+  mergeRecallCards,
   saveRecallRoom,
+  splitRecallCard,
   voteRecallEntry,
 } from './recallRooms';
 
 const argsOf = (fn: string) => queriesFor(fn).map(({ ops }) => ops[0].args[0]);
-const filtersOf = (table: string) =>
-  queriesFor(table)[0]
-    .ops.filter(({ method }) => ['eq', 'not'].includes(method))
-    .map(({ args }) => args);
+const filtersOf = (table: string, n = 0) => {
+  const { ops } = queriesFor(table)[n];
+  return ops.filter(({ method }) => ['eq', 'is', 'not'].includes(method)).map(({ args }) => args);
+};
 
 const row = {
   id: 'e1',
   card_id: 'c1',
+  shown_on: 'c1',
+  same_as: null,
   kind: 'answer',
   body: 'Aortenstenose',
   confirmed_by: 2,
@@ -38,6 +42,8 @@ const row = {
 const entry = {
   id: 'e1',
   cardId: 'c1',
+  shownOn: 'c1',
+  sameAs: null,
   kind: 'answer',
   body: 'Aortenstenose',
   confirmedBy: 2,
@@ -121,13 +127,17 @@ describe('reading texts', () => {
         },
       ],
     });
-    expect(await loadRecallCard('r1', 'c1', 'u1')).toEqual([
-      { ...entry, isAuthor: false, isConfirmed: false, isVotedFor: false },
-      { ...entry, isAuthor: true, isConfirmed: false, isVotedFor: true },
-    ]);
+    expect(await loadRecallCard('r1', 'c1', 'u1')).toEqual({
+      shownOn: 'c1',
+      entries: [
+        { ...entry, isAuthor: false, isConfirmed: false, isVotedFor: false },
+        { ...entry, isAuthor: true, isConfirmed: false, isVotedFor: true },
+      ],
+    });
+    expect(queriesFor('recall_entries')).toHaveLength(1);
     expect(filtersOf('recall_entries')).toEqual([
       ['room_id', 'r1'],
-      ['card_id', 'c1'],
+      ['shown_on', 'c1'],
       ['recall_confirmations.user_id', 'u1'],
       ['recall_votes.user_id', 'u1'],
     ]);
@@ -135,19 +145,57 @@ describe('reading texts', () => {
 
   it('finds nothing on a card with a mistyped link', async () => {
     queueResponse('recall_entries', { error: { code: '22P02' } });
-    expect(await loadRecallCard('r1', 'kaputt', 'u1')).toEqual([]);
+    expect(await loadRecallCard('r1', 'kaputt', 'u1')).toEqual({ shownOn: 'kaputt', entries: [] });
+  });
+
+  const read = (changes: object) => ({
+    ...row,
+    recall_confirmations: [],
+    recall_votes: [],
+    ...changes,
+  });
+
+  it('follows a card that has been put to another one', async () => {
+    // Taken back while it was with a third one, where it stays.
+    const gone = read({ id: 'e2', shown_on: 'c3', body: null, confirmed_by: 0, votes: 0 });
+    queueResponse('recall_entries', { data: [] });
+    queueResponse('recall_entries', { data: [gone, read({ shown_on: 'c2' })] });
+    queueResponse('recall_entries', { data: [read({ shown_on: 'c2' }), read({ card_id: 'c2' })] });
+    const { shownOn, entries } = await loadRecallCard('r1', 'c1', 'u1');
+    expect([shownOn, entries.length]).toEqual(['c2', 2]);
+    const columns = [0, 1, 2].map((n) => filtersOf('recall_entries', n)[1]);
+    expect(columns).toEqual([
+      ['shown_on', 'c1'],
+      ['card_id', 'c1'],
+      ['shown_on', 'c2'],
+    ]);
+  });
+
+  it('stays with a card that has only empty texts, which later changes may fill', async () => {
+    const empty = read({ body: null, confirmed_by: 0, votes: 0 });
+    queueResponse('recall_entries', { data: [empty] });
+    queueResponse('recall_entries', { data: [empty, { ...empty, id: 'e2', shown_on: 'c2' }] });
+    const { shownOn, entries } = await loadRecallCard('r1', 'c1', 'u1');
+    expect([shownOn, entries.map(({ id }) => id)]).toEqual(['c1', ['e1']]);
+    expect(queriesFor('recall_entries')).toHaveLength(2);
   });
 });
 
 describe('loadHiddenRecallTexts', () => {
   it('reads those of one room, with the question each belongs to', async () => {
     queueResponse('recall_hidden_texts', {
-      data: [{ entry_id: 'e1', body: 'Unsinn', recall_entries: { card_id: 'c1', kind: 'answer' } }],
+      data: [
+        { entry_id: 'e1', body: 'Unsinn', recall_entries: { shown_on: 'c1', kind: 'answer' } },
+      ],
     });
     expect(await loadHiddenRecallTexts('r1')).toEqual([
       { entryId: 'e1', cardId: 'c1', kind: 'answer', body: 'Unsinn' },
     ]);
-    expect(filtersOf('recall_hidden_texts')).toEqual([['recall_entries.room_id', 'r1']]);
+    expect(filtersOf('recall_hidden_texts')).toEqual([
+      ['recall_entries.room_id', 'r1'],
+      // One that is hidden on two cards put together is listed once.
+      ['recall_entries.same_as', null],
+    ]);
     // Without `!inner` the filter would leave every text of the other rooms in.
     const [{ args }] = queriesFor('recall_hidden_texts')[0].ops;
     expect(args[0]).toContain('recall_entries!inner(');
@@ -204,11 +252,26 @@ describe('writing', () => {
     ]);
   });
 
+  it('puts cards together and takes them apart', async () => {
+    queueResponse('merge_recall_cards', { data: 'c1' });
+    queueResponse('merge_recall_cards', { data: null }); // together already
+    queueResponse('split_recall_card', { status: 204 });
+    await mergeRecallCards({ cardId: 'c1', intoCardId: 'c2' });
+    await mergeRecallCards({ cardId: 'c1', intoCardId: 'c2' });
+    await splitRecallCard('c1');
+    expect(argsOf('merge_recall_cards')[0]).toEqual({ p_card_id: 'c1', p_into_card_id: 'c2' });
+    expect(argsOf('split_recall_card')).toEqual([{ p_card_id: 'c1' }]);
+  });
+
   it('does not take the reply of something else for a success', async () => {
     queueResponse('confirm_recall_entry', { data: '<html>', status: 200 });
     await expect(confirmRecallEntry('e1', true)).rejects.toThrow('not the reply');
     queueResponse('add_recall_entry', { data: null });
     await expect(addRecallEntry({ cardId: 'c1', kind: 'topic', body: 'x' })).rejects.toThrow(
+      'not the reply',
+    );
+    queueResponse('merge_recall_cards', { data: { login: true } });
+    await expect(mergeRecallCards({ cardId: 'c1', intoCardId: 'c2' })).rejects.toThrow(
       'not the reply',
     );
   });

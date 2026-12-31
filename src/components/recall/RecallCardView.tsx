@@ -1,16 +1,25 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
+import { Callout } from '@/components/ds/Callout';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ds/States';
+import { MergeRecallCards } from '@/components/recall/MergeRecallCards';
 import { NextRecallQuestion } from '@/components/recall/NextRecallQuestion';
 import { RecallSection } from '@/components/recall/RecallSection';
+import { RecallTogether } from '@/components/recall/RecallTogether';
 import { Button } from '@/components/ui/button';
 import { RecallOffline } from '@/components/recall/RecallOffline';
 import { useHasRecallDraft } from '@/hooks/useRecallDraft';
-import { useArrival, useRecallCard, type RecallLive } from '@/hooks/useRecallRoom';
+import {
+  useArrival,
+  useRecallCard,
+  useRecallEntries,
+  type RecallLive,
+} from '@/hooks/useRecallRoom';
 import type { RecallKind, RecallRoom } from '@/types/RecallRoom';
-import { cardTitle } from '@/utils/recallCards';
+import { cardsPutHere, cardTitle } from '@/utils/recallCards';
 import { roomTitle } from '@/utils/recallRooms';
+import { doublesOfCard } from '@/utils/similarRecallCards';
 
 const SECTIONS: RecallKind[] = ['question', 'answer', 'topic', 'number'];
 
@@ -28,8 +37,18 @@ export function RecallCardView({
   isOpen: boolean;
   isAdmin: boolean;
 }) {
-  const { entries, isError, refetch } = useRecallCard(room.id, cardId, live);
+  const { entries, allEntries, shownOn, isError, refetch } = useRecallCard(room.id, cardId, live);
   const arrive = useArrival();
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const [isMerging, setIsMerging] = useState(false);
+  const openerRef = useRef<HTMLButtonElement | null>(null);
+  const [message, setMessage] = useState('');
+  // Whoever comes from the list has all texts of the room already. For anybody else they
+  // are too much to read just for this hint.
+  const { entries: ofRoom } = useRecallEntries(room.id, live, false);
+  const doubles = useMemo(() => (ofRoom ? doublesOfCard(ofRoom, shownOn) : []), [ofRoom, shownOn]);
+  // Never later: it would push down what somebody is about to click on.
+  const [cameToDouble] = useState(doubles.length > 0);
   const isWriting = useHasRecallDraft(`${room.id}/${cardId}/`);
   // Somebody can take the last text back while another one is typing here. Then the
   // fields stay, also once the text is stored and not read again yet.
@@ -39,9 +58,16 @@ export function RecallCardView({
   // Whatever was read or clicked here is gone with the last text, also on the first page.
   const [hadTexts, setHadTexts] = useState(false);
   if (entries?.length && !hadTexts) setHadTexts(true);
-  const focus = useCallback(
-    (title: HTMLHeadingElement | null) => title?.focus({ preventScroll: true }),
-    [],
+  const focus = useCallback((title: HTMLHeadingElement | null) => {
+    titleRef.current = title;
+    title?.focus({ preventScroll: true });
+  }, []);
+  const arriveAt = useCallback(
+    (title: HTMLHeadingElement | null) => {
+      titleRef.current = title;
+      arrive(title);
+    },
+    [arrive],
   );
 
   const back = (
@@ -53,7 +79,7 @@ export function RecallCardView({
     </Button>
   );
 
-  if (!entries) {
+  if (!entries || !allEntries) {
     return (
       <>
         {back}
@@ -63,6 +89,29 @@ export function RecallCardView({
     );
   }
 
+  const putHere = cardsPutHere(allEntries);
+  const mergeButton = (label: string) => (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      aria-haspopup="dialog"
+      onClick={(event) => {
+        openerRef.current = event.currentTarget;
+        setMessage('');
+        setIsMerging(true);
+      }}
+    >
+      {label}
+    </Button>
+  );
+  const afterMerging = (hasMerged: boolean) => {
+    if (!hasMerged && openerRef.current?.isConnected) return openerRef.current.focus();
+    if (hasMerged) setMessage('Zusammengelegt. Ganz unten lassen sich die Fragen wieder trennen.');
+    titleRef.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  };
+
   return (
     <div className="space-y-8">
       <div className="space-y-2">
@@ -71,12 +120,15 @@ export function RecallCardView({
         <h1
           // Another title, which gets the focus: whatever had it is gone as well.
           key={String(isGone)}
-          ref={isGone && hadTexts ? focus : arrive}
+          ref={isGone && hadTexts ? focus : arriveAt}
           tabIndex={-1}
           className="line-clamp-3 break-words text-2xl font-semibold leading-tight focus-visible:ring-0 focus-visible:ring-offset-0 md:text-3xl"
         >
           {isGone ? 'Diese Frage gibt es nicht mehr' : cardTitle(entries)}
         </h1>
+        <p role="status" className="text-sm text-muted-foreground empty:sr-only">
+          {message}
+        </p>
       </div>
       {isError && <RecallOffline />}
       {isGone ? (
@@ -86,6 +138,19 @@ export function RecallCardView({
         />
       ) : (
         <>
+          {isOpen && cameToDouble && doubles.length > 0 && (
+            <Callout
+              variant="neutral"
+              title="Vielleicht doppelt"
+              action={mergeButton('Vergleichen')}
+            >
+              <span className="break-words">
+                {doubles.length === 1
+                  ? `„${doubles[0].title}“ könnte dieselbe Frage sein.`
+                  : `${doubles.length} andere könnten dieselbe Frage sein.`}
+              </span>
+            </Callout>
+          )}
           {SECTIONS.map((kind) => (
             <RecallSection
               key={kind}
@@ -97,6 +162,26 @@ export function RecallCardView({
               isAdmin={isAdmin}
             />
           ))}
+          {isOpen && (
+            <RecallTogether
+              roomId={room.id}
+              cardId={cardId}
+              putHere={putHere}
+              onSplit={() => setMessage('')}
+              mergeButton={mergeButton('Mit einer anderen Frage zusammenlegen')}
+            />
+          )}
+          <MergeRecallCards
+            isOpen={isOpen && isMerging}
+            onClose={() => setIsMerging(false)}
+            onClosed={afterMerging}
+            roomId={room.id}
+            cardId={cardId}
+            shownOn={shownOn}
+            size={1 + putHere.length}
+            title={cardTitle(entries)}
+            live={live}
+          />
           {isOpen && <NextRecallQuestion roomId={room.id} cardId={cardId} />}
         </>
       )}

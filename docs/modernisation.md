@@ -877,6 +877,17 @@ in `src/utils/recallCards.ts`.
 - A message does not say who has done something. On a card it waits until an own write and
   the read after it are through, or the own click would first look like that of somebody
   else.
+- Cards that have been put together are one question (`shown_on`, see below), and a text
+  that is on several of them stands there once. What the user has done with it on any of
+  them counts (`ownTexts`). The list needs only the messages for that, a card has to read
+  again: they do not bring the texts of a card that this one has been put to, nor what the
+  user has done with those that come (`hasMoved`). Until then it shows what it had.
+- The address stays the one of the card that was opened, and so does what is written there:
+  it goes with that card when they are taken apart. So nobody who is typing is sent
+  elsewhere, and old links work. `loadRecallCard` finds out which card shows the texts.
+- A read tells when it was asked for, and counts more than a message from before. Otherwise
+  a text that has left a card while the connection was gone would never go away: the read
+  of the card does not bring it any more.
 - When the connection is lost the page opens a new channel after 5 to 10 seconds. The
   library (realtime-js 2.11.10) connects again but does not join again, and its
   `removeChannel` forgets all other channels as well.
@@ -892,6 +903,15 @@ in `src/utils/recallCards.ts`.
   texts of the room, so it looks itself (`src/utils/similarRecallCards.ts`) and asks the
   database nothing. It knows compounds, typing errors and Latin spellings, but no synonyms:
   "Myokardinfarkt" does not find "Herzinfarkt".
+- The list marks questions that are maybe there twice ("Vielleicht doppelt",
+  `cardsWithDouble`): the keywords of one are all in those of the other, unless their
+  wordings are about something else, or the wordings are nearly the same. It is stricter
+  than "Meinst du diese?", because everybody sees it. After somebody has taken two apart
+  they can be marked again: nothing stores that they are not the same.
+- A question can be put together with any other one (`MergeRecallCards.tsx`, below all of
+  its texts, and at the top for those who come from the marked list), and what has been put
+  to it can be taken off there (`RecallTogether.tsx`). To look for the other one takes all
+  texts of the room, so a card reads them only when somebody asks for it.
 - An exam on the dashboard leads to its room from the day the room opens
   (`RecallRoomLink.tsx`). They belong together when the exam is linked to the question set
   of the room and its date is in the same semester (`src/utils/recallRooms.ts`): April to
@@ -905,14 +925,14 @@ in `src/utils/recallCards.ts`.
   elsewhere today.
 - `e2e/recall-room.spec.ts` covers the page in CI, `e2e/recall-live.spec.ts` the live view
   against a stand-in for Realtime, `e2e/recall-hide.spec.ts` what an admin
-  hides, `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
+  hides, `e2e/recall-merge.spec.ts` two questions that are put together,
+  `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
   `e2e/testproject/` has two accounts write in the same room of a real database, with the
   real Realtime.
 
 **Writing down an exam together: putting two cards together.** Two people sometimes start
 a card for the same question. `api.merge_recall_cards` puts one to the other, and
-`api.split_recall_card` takes it off again. The database can do it, no page has a button
-for it yet.
+`api.split_recall_card` takes it off again. How the page does it is above.
 
 - Nothing moves. A card remembers which one it was put to (`recall_cards.merged_into`), and
   every text, confirmation and vote stays with the card it was made on. What a page shows is
@@ -921,9 +941,8 @@ for it yet.
   there, together with what has been written on that card since. A text typed again meanwhile
   counts for the entry that shows it.
 - A page therefore asks for `shown_on`, not `card_id`, and leaves out what has a `same_as`.
-  The page of today does neither. It would go on showing two cards, a text typed on one that
-  is already on the other would not appear, and one hidden on one card only would still be
-  there on the other.
+  One that did not would go on showing two cards, a text typed on one that is already on the
+  other would not appear, and one hidden on one card only would still be there on the other.
 - `confirmed_by` and `votes` of an entry include those of the entries that are the same as it,
   everybody once. Taking back takes back on every card. Whoever had voted for different
   answers on two cards counts for both until the next vote.

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { RecallEntry, RecallKind } from '@/types/RecallRoom';
-import { cardTitle, currentTexts, groupRecallCards, mostConfirmed } from './recallCards';
+import type { OwnRecallEntry, RecallEntry, RecallKind } from '@/types/RecallRoom';
+import {
+  cardsPutHere,
+  cardTitle,
+  currentTexts,
+  groupRecallCards,
+  hasMoved,
+  mostConfirmed,
+  ownTexts,
+  textsOnCard,
+  type SentRecallEntry,
+} from './recallCards';
 
 const START = Date.parse('2027-02-15T12:00:00Z');
 let made = 0;
@@ -13,6 +23,8 @@ const text = (
 ): RecallEntry => ({
   id: `e${(made += 1)}`,
   cardId,
+  shownOn: cardId,
+  sameAs: null,
   kind,
   body,
   confirmedBy: 1,
@@ -62,6 +74,123 @@ describe('currentTexts', () => {
       read,
       { ...after, isMine: false },
     ]);
+  });
+});
+
+describe('a card that is put to another one', () => {
+  const own = (entry: RecallEntry, did: Partial<OwnRecallEntry> = {}): OwnRecallEntry => ({
+    ...entry,
+    isAuthor: false,
+    isConfirmed: false,
+    isVotedFor: false,
+    ...did,
+  });
+  const ASKED = 100;
+  const read = (shownOn: string, ...entries: OwnRecallEntry[]) => ({
+    askedAt: ASKED,
+    shownOn,
+    entries,
+  });
+  /** What Realtime sends a second after the text was as `entry` says. */
+  const sent = (entry: RecallEntry, changes: Partial<RecallEntry>, receivedAt = ASKED + 1) => {
+    const { id, cardId, shownOn, sameAs, kind, body, confirmedBy, votes, createdAt } = entry;
+    const updatedAt = new Date(Date.parse(entry.updatedAt) + 1000).toISOString();
+    const plain = { id, cardId, shownOn, sameAs, kind, body, confirmedBy, votes, createdAt };
+    return { ...plain, updatedAt, receivedAt, ...changes };
+  };
+  const all = (...entries: SentRecallEntry[]) => new Map(entries.map((entry) => [entry.id, entry]));
+
+  const here = own(text('a', 'topic', 'Herztöne'), { isVotedFor: true });
+  const there = own(text('b', 'topic', 'Aorta'));
+
+  it('has to be read again when a text comes, goes or stands for another one', () => {
+    const card = read('a', here);
+    expect(hasMoved(card, all(sent(there, { shownOn: 'a' })))).toBe(true);
+    expect(hasMoved(card, all(sent(here, { shownOn: 'b' })))).toBe(true);
+    expect(hasMoved(card, all(sent(here, { sameAs: there.id })))).toBe(true);
+  });
+
+  it('has not to be read again for anything else', () => {
+    const card = read('a', here);
+    expect(hasMoved(card, all())).toBe(false);
+    expect(hasMoved(card, all(sent(here, { votes: 3 }), sent(there, {})))).toBe(false);
+    expect(hasMoved(card, all(sent(text('a', 'answer', 'Neu'), {})))).toBe(false);
+    // Older than what was read: two messages about the same text can cross a read.
+    const old = { shownOn: 'b', updatedAt: here.createdAt };
+    expect(hasMoved(card, all(sent(here, old)))).toBe(false);
+  });
+
+  it('believes a read more than what was sent before it, or it would read for ever', () => {
+    const before = all(
+      sent(here, { shownOn: 'b' }, ASKED),
+      sent(there, { shownOn: 'a' }, ASKED - 1),
+    );
+    expect(hasMoved(read('a', here), before)).toBe(false);
+    // Taken off again, which nobody has told this page.
+    expect(textsOnCard(read('a', here), all(sent(there, { shownOn: 'a' }, ASKED)))).toEqual([here]);
+  });
+
+  it('shows what was sent for this card, and keeps what only the read knows', () => {
+    const answer = text('a', 'answer', 'Neu');
+    const texts = textsOnCard(
+      read('a', here),
+      all(sent(here, { votes: 3 }), sent(answer, {}), sent(there, {})),
+    );
+    expect(texts).toMatchObject([
+      { id: here.id, votes: 3, isVotedFor: true },
+      { id: answer.id, isVotedFor: false, isAuthor: false },
+    ]);
+  });
+
+  it('shows a text of two cards once, with what the user has done on either', () => {
+    const shown = own(text('a', 'answer', 'Alpha', { confirmedBy: 3 }), { isVotedFor: true });
+    const same = own(text('b', 'answer', 'alpha', { shownOn: 'a', sameAs: shown.id }), {
+      isAuthor: true,
+      isConfirmed: true,
+    });
+    const other = own(text('b', 'answer', 'Beta', { shownOn: 'a' }));
+    expect(ownTexts([shown, same, other])).toEqual([
+      { ...shown, isAuthor: true, isConfirmed: true },
+      other,
+    ]);
+  });
+
+  it('is named by what was written on it, also if the other one has all of that', () => {
+    const topic = text('a', 'topic', 'Herztöne');
+    const moved = [
+      text('b', 'topic', 'herztöne', { shownOn: 'a', sameAs: topic.id }),
+      text('c', 'question', 'Was hört man?', { shownOn: 'a' }),
+    ];
+    expect(cardsPutHere([topic, ...moved])).toEqual([
+      { id: 'b', title: 'herztöne' },
+      { id: 'c', title: 'Was hört man?' },
+    ]);
+    expect(cardsPutHere([topic])).toEqual([]);
+    // Opened by its old link the other one is the one that stays.
+    expect(cardsPutHere([text('b', 'topic', 'x', { shownOn: 'a' }), topic])).toEqual([
+      { id: 'b', title: 'x' },
+    ]);
+  });
+
+  it('is one question in the list, and each text counts once', () => {
+    const topic = text('a', 'topic', 'Herztöne');
+    const alpha = text('a', 'answer', 'Alpha');
+    const cards = groupRecallCards(
+      [
+        topic,
+        alpha,
+        text('b', 'topic', 'herztöne', { shownOn: 'a', sameAs: topic.id }),
+        text('b', 'answer', 'Alpha', { shownOn: 'a', sameAs: alpha.id }),
+        text('b', 'answer', 'Beta', { shownOn: 'a' }),
+        text('c', 'topic', 'Andere'),
+      ],
+      later,
+    );
+    expect(cards).toMatchObject([
+      { id: 'c', size: 1 },
+      { id: 'a', size: 2, title: 'Herztöne' },
+    ]);
+    expect(cards[1].gaps).toContain('2 von 5 Antworten');
   });
 });
 

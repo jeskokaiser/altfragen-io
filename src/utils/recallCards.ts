@@ -1,4 +1,4 @@
-import type { RecallEntry, RecallKind } from '@/types/RecallRoom';
+import type { OwnRecallEntry, RecallEntry, RecallKind } from '@/types/RecallRoom';
 
 /** An exam question here has five options, A to E. */
 export const ANSWERS_PER_QUESTION = 5;
@@ -15,9 +15,28 @@ export interface RecallCard {
   gaps: string[];
   isBeingWritten: boolean;
   createdAt: string;
+  /** How many cards have been put together here, itself included. */
+  size: number;
+}
+
+/** What Realtime has sent, and when: on the clock of `ReadRecallCard.askedAt`. */
+export interface SentRecallEntry extends RecallEntry {
+  receivedAt: number;
+}
+
+/** What a read of one card has brought. */
+export interface ReadRecallCard {
+  /** Before the read went out, so it knows everything that was sent before. */
+  askedAt: number;
+  /** The card that shows the texts, see `loadRecallCard`. */
+  shownOn: string;
+  entries: OwnRecallEntry[];
 }
 
 const byAge = (a: RecallEntry, b: RecallEntry) => Date.parse(a.createdAt) - Date.parse(b.createdAt);
+
+const isNewer = (a: RecallEntry, b: RecallEntry) =>
+  Date.parse(a.updatedAt) > Date.parse(b.updatedAt);
 
 /**
  * The texts as they are now, oldest first: what was read, brought up to date with what
@@ -33,14 +52,66 @@ export const currentTexts = <Entry extends RecallEntry>(
   return [
     ...read.map((entry) => {
       const now = sent.get(entry.id);
-      const isNewer = now && Date.parse(now.updatedAt) > Date.parse(entry.updatedAt);
-      return isNewer ? { ...entry, ...now } : entry;
+      return now && isNewer(now, entry) ? { ...entry, ...now } : entry;
     }),
     ...[...sent.values()].filter(({ id }) => !readIds.has(id)).map(asOwn),
   ]
     .filter(({ body }) => body !== '')
     .sort((a, b) => byAge(a, b) || (a.id < b.id ? -1 : 1));
 };
+
+/**
+ * Whether cards have been put together or taken apart since a card was read, so that it
+ * has other texts by now. Who has done what is not sent, and nor are the texts of a card
+ * that this one has been put to: only another read knows how the card looks.
+ */
+export const hasMoved = (
+  { askedAt, shownOn, entries }: ReadRecallCard,
+  sent: ReadonlyMap<string, SentRecallEntry>,
+) => {
+  const read = new Map(entries.map((entry) => [entry.id, entry]));
+  return [...sent.values()].some((now) => {
+    if (now.receivedAt <= askedAt) return false;
+    const before = read.get(now.id);
+    if (!before) return now.shownOn === shownOn && now.cardId !== shownOn;
+    const isElsewhere = now.shownOn !== before.shownOn || now.sameAs !== before.sameAs;
+    return isElsewhere && isNewer(now, before);
+  });
+};
+
+/**
+ * All texts on the card that was read as they are now, also those that another one shows.
+ * Not for a card that `hasMoved`.
+ */
+export const textsOnCard = (
+  { askedAt, shownOn, entries }: ReadRecallCard,
+  sent: ReadonlyMap<string, SentRecallEntry>,
+): OwnRecallEntry[] => {
+  const read = new Set(entries.map(({ id }) => id));
+  const onCard = [...sent].filter(
+    // One the read has not brought although it was sent before is on another card by now.
+    ([id, now]) => read.has(id) || (now.shownOn === shownOn && now.receivedAt > askedAt),
+  );
+  const nothingOwn = { isAuthor: false, isConfirmed: false, isVotedFor: false };
+  return currentTexts(entries, new Map(onCard), (entry) => ({ ...entry, ...nothingOwn }));
+};
+
+/**
+ * Each text of a card once. What the user has done with it on any of the cards that have
+ * been put together counts, as it does in the numbers.
+ */
+export const ownTexts = (entries: OwnRecallEntry[]): OwnRecallEntry[] =>
+  entries
+    .filter((entry) => !entry.sameAs)
+    .map((entry) => {
+      const all = [entry, ...entries.filter(({ sameAs }) => sameAs === entry.id)];
+      return {
+        ...entry,
+        isAuthor: all.some(({ isAuthor }) => isAuthor),
+        isConfirmed: all.some(({ isConfirmed }) => isConfirmed),
+        isVotedFor: all.some(({ isVotedFor }) => isVotedFor),
+      };
+    });
 
 /** The texts of a kind, the one most people confirm first, then the older one. */
 export const mostConfirmed = <Entry extends RecallEntry>(
@@ -68,13 +139,33 @@ const gapsOf = (entries: RecallEntry[]): string[] => {
   ].filter((gap): gap is string => Boolean(gap));
 };
 
+const groupBy = (entries: RecallEntry[], key: (entry: RecallEntry) => string) => {
+  const groups = new Map<string, RecallEntry[]>();
+  for (const entry of entries) {
+    const group = groups.get(key(entry));
+    if (group) group.push(entry);
+    else groups.set(key(entry), [entry]);
+  }
+  return groups;
+};
+
+/** What each card of a room shows: every text once, on the card it is shown on. */
+export const textsByCard = (entries: RecallEntry[]) =>
+  groupBy(
+    entries.filter(({ sameAs }) => !sameAs),
+    ({ shownOn }) => shownOn,
+  );
+
+/** The cards that have been put to the one these texts are on, with what each is called. */
+export const cardsPutHere = (entries: RecallEntry[]) =>
+  [...groupBy(entries, ({ cardId }) => cardId)]
+    .filter(([id, [{ shownOn }]]) => id !== shownOn)
+    .map(([id, texts]) => ({ id, title: cardTitle(texts) }));
+
 /** The cards of a room from all its texts, the newest first. */
 export const groupRecallCards = (entries: RecallEntry[], now: number): RecallCard[] => {
-  const byCard = new Map<string, RecallEntry[]>();
-  for (const entry of entries) {
-    byCard.set(entry.cardId, [...(byCard.get(entry.cardId) ?? []), entry]);
-  }
-  return [...byCard]
+  const all = groupBy(entries, ({ shownOn }) => shownOn);
+  return [...textsByCard(entries)]
     .map(([id, texts]) => {
       const [{ createdAt }] = [...texts].sort(byAge);
       return {
@@ -86,6 +177,7 @@ export const groupRecallCards = (entries: RecallEntry[], now: number): RecallCar
           texts.every((entry) => entry.kind === 'topic') &&
           now - Date.parse(createdAt) < BEING_WRITTEN_MS,
         createdAt,
+        size: new Set([id, ...all.get(id)!.map(({ cardId }) => cardId)]).size,
       };
     })
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id));

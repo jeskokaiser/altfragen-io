@@ -12,8 +12,13 @@ import {
   saveRecallRoom,
   watchRecallEntries,
 } from '@/services/recallRooms';
-import type { RecallEntry } from '@/types/RecallRoom';
-import { currentTexts } from '@/utils/recallCards';
+import {
+  currentTexts,
+  hasMoved,
+  ownTexts,
+  textsOnCard,
+  type SentRecallEntry,
+} from '@/utils/recallCards';
 
 /**
  * Others write at the same time. What they do is sent to the page (`useRecallLive`).
@@ -72,7 +77,7 @@ export const useSaveRecallRoom = () => {
 };
 
 /** What has been sent since the page is open: the newest state of each text, by its id. */
-type Sent = ReadonlyMap<string, RecallEntry>;
+type Sent = ReadonlyMap<string, SentRecallEntry>;
 
 export interface RecallLive {
   /** Whether changes are being sent at the moment. */
@@ -90,7 +95,10 @@ export const useRecallLive = (roomId: string): RecallLive => {
     if (!userId) return;
     const stop = watchRecallEntries(
       roomId,
-      (entry) => setSent((before) => new Map(before).set(entry.id, entry)),
+      (entry) => {
+        const receivedAt = performance.now();
+        setSent((before) => new Map(before).set(entry.id, { ...entry, receivedAt }));
+      },
       (isLiveNow) => {
         setIsLive(isLiveNow);
         // Nobody has told what happened until now.
@@ -106,13 +114,19 @@ export const useRecallLive = (roomId: string): RecallLive => {
   return { isLive, sent };
 };
 
-/** The texts of a room, without those that have been taken back. */
-export const useRecallEntries = (roomId: string, { isLive, sent }: RecallLive) => {
+/**
+ * The texts of a room, without those that have been taken back. A text that is on two
+ * cards put together is in it twice, see `RecallEntry.sameAs`.
+ *
+ * With `reads` false it gives what another view has read, brought up to date, or nothing.
+ * It is much to read, so a view that can do without it does not ask.
+ */
+export const useRecallEntries = (roomId: string, { isLive, sent }: RecallLive, reads = true) => {
   const { user } = useAuth();
   const { data, dataUpdatedAt, isError, refetch } = useQuery({
     queryKey: [...roomKey(user?.id, roomId), 'entries'],
     queryFn: () => loadRecallEntries(roomId),
-    enabled: !!user,
+    enabled: !!user && reads,
     ...live(isLive ? LIVE_EVERY_MS : ROOM_EVERY_MS),
   });
   const entries = useMemo(() => data && currentTexts(data, sent, (entry) => entry), [data, sent]);
@@ -120,14 +134,19 @@ export const useRecallEntries = (roomId: string, { isLive, sent }: RecallLive) =
 };
 
 const writeKey = (cardId: string) => ['recall-write', cardId];
-const NOT_MINE = { isAuthor: false, isConfirmed: false, isVotedFor: false };
 
-/** The same for one card, with what this user has done. */
+/**
+ * What one card shows, with what this user has done. If the card has been put to another
+ * one it is what that one shows.
+ */
 export const useRecallCard = (roomId: string, cardId: string, { isLive, sent }: RecallLive) => {
   const { user } = useAuth();
   const { data, isError, isFetching, refetch } = useQuery({
     queryKey: [...roomKey(user?.id, roomId), 'card', cardId],
-    queryFn: () => loadRecallCard(roomId, cardId, user!.id),
+    queryFn: async () => {
+      const askedAt = performance.now();
+      return { askedAt, ...(await loadRecallCard(roomId, cardId, user!.id)) };
+    },
     enabled: !!user,
     ...live(isLive ? LIVE_EVERY_MS : CARD_EVERY_MS),
   });
@@ -137,13 +156,29 @@ export const useRecallCard = (roomId: string, cardId: string, { isLive, sent }: 
   const [isWaiting, setIsWaiting] = useState(false);
   if (isWriting && !isWaiting) setIsWaiting(true);
   if (isWaiting && !isWriting && !isFetching) setIsWaiting(false);
+  // Somebody has put cards together or taken them apart. Then it goes on showing what it
+  // has read until it has read again, and asks for that once after every read.
+  const mustRead = useMemo(() => !!data && hasMoved(data, sent), [data, sent]);
+  const askedAt = data?.askedAt;
+  useEffect(() => {
+    // One that is on its way already is enough. If it was too early this comes again.
+    if (mustRead) void refetch({ cancelRefetch: false });
+  }, [mustRead, askedAt, refetch]);
   const [shown, setShown] = useState(sent);
-  if (shown !== sent && !isWaiting && !isWriting) setShown(sent);
-  const entries = useMemo(() => {
-    const ofCard = new Map([...shown].filter(([, entry]) => entry.cardId === cardId));
-    return data && currentTexts(data, ofCard, (entry) => ({ ...entry, ...NOT_MINE }));
-  }, [data, shown, cardId]);
-  return { entries, isError, refetch };
+  if (shown !== sent && !isWaiting && !isWriting && !mustRead) setShown(sent);
+  return useMemo(() => {
+    // Read before this view was opened, and nothing shown yet that it could go on showing.
+    const texts = data && !hasMoved(data, shown) ? textsOnCard(data, shown) : undefined;
+    return {
+      /** Each text once, oldest first. */
+      entries: texts && ownTexts(texts),
+      /** The same, but every text of each of the cards that have been put together. */
+      allEntries: texts,
+      shownOn: data?.shownOn ?? cardId,
+      isError,
+      refetch,
+    };
+  }, [data, shown, cardId, isError, refetch]);
 };
 
 /** What is hidden in a room. Only an admin gets anything, so ask for nobody else. */
@@ -211,7 +246,8 @@ export const recallErrorText = (
     case '23505':
       return 'Diesen Text hat ein Admin ausgeblendet.';
     case 'PT429':
-      return 'Das waren sehr viele Änderungen auf einmal. Warte kurz und versuche es noch einmal.';
+      // Whoever has taken many questions apart waits up to half an hour.
+      return 'Das waren sehr viele Änderungen auf einmal. Warte ein paar Minuten und versuche es noch einmal. Wenn du viele Fragen getrennt hast, kann es länger dauern.';
     default:
       // It may be stored all the same, when only the reply got lost.
       return 'Das hat nicht geklappt. Prüfe deine Verbindung und versuche es noch einmal.';

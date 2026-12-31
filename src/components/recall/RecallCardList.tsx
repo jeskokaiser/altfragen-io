@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronRight, NotebookPen } from 'lucide-react';
 import { PageHeader } from '@/components/ds/PageHeader';
@@ -20,15 +20,19 @@ import { addRecallCard } from '@/services/recallRooms';
 import type { RecallRoom } from '@/types/RecallRoom';
 import { groupRecallCards, type RecallCard } from '@/utils/recallCards';
 import { roomTitle } from '@/utils/recallRooms';
+import { cardsWithDouble } from '@/utils/similarRecallCards';
 
 function CardRows({
   roomId,
   title,
   cards,
+  doubles,
 }: {
   roomId: string;
   title: string;
   cards: RecallCard[];
+  /** The ids of those that somebody has maybe entered twice. */
+  doubles: ReadonlySet<string>;
 }) {
   if (cards.length === 0) return null;
   return (
@@ -48,6 +52,7 @@ function CardRows({
                   <p className="line-clamp-2 break-words font-semibold">{card.title}</p>
                   <div className="flex flex-wrap gap-1.5 empty:hidden">
                     {card.number && <Badge variant="secondary">Nr. {card.number}</Badge>}
+                    {doubles.has(card.id) && <Badge variant="info">Vielleicht doppelt</Badge>}
                     {card.isBeingWritten ? (
                       <Badge variant="info">Wird gerade eingetragen</Badge>
                     ) : (
@@ -104,6 +109,8 @@ export function RecallCardList({
   };
 
   const cards = groupRecallCards(entries ?? [], dataUpdatedAt);
+  // In a closed room nobody can put them together.
+  const doubles = useMemo(() => cardsWithDouble((isOpen && entries) || []), [entries, isOpen]);
   return (
     <div ref={viewRef} className="space-y-8">
       <PageHeader
@@ -155,11 +162,13 @@ export function RecallCardList({
       <CardRows
         roomId={room.id}
         title="Hier fehlt noch etwas"
+        doubles={doubles}
         cards={cards.filter((card) => card.gaps.length > 0)}
       />
       <CardRows
         roomId={room.id}
         title="Vollständig"
+        doubles={doubles}
         cards={cards.filter((card) => card.gaps.length === 0)}
       />
       {isAdmin && entries && <RecallHiddenTexts roomId={room.id} entries={entries} />}

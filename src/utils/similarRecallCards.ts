@@ -1,5 +1,11 @@
 import type { RecallEntry } from '@/types/RecallRoom';
-import { cardTitle, mostConfirmed } from '@/utils/recallCards';
+import {
+  cardTitle,
+  groupRecallCards,
+  mostConfirmed,
+  textsByCard,
+  type RecallCard,
+} from '@/utils/recallCards';
 
 /** A question of the room that could be the one somebody is about to enter. */
 export interface SimilarRecallCard {
@@ -106,6 +112,21 @@ const likeness = (a: string, b: string): number => {
 const bestLikeness = (word: string, others: string[]) =>
   others.reduce((best, other) => Math.max(best, likeness(word, other)), 0);
 
+/** What each card of a room is about. */
+const cardsOf = (entries: RecallEntry[]) =>
+  [...textsByCard(entries)].map(([id, texts]) => {
+    const title = cardTitle(texts);
+    const question = mostConfirmed(texts, 'question')[0]?.body;
+    const topics = mostConfirmed(texts, 'topic');
+    return {
+      shown: { id, title, question: question === title ? undefined : question },
+      keys: topics.map(({ body }) => keyOf(body)),
+      topics: topics.map(({ body }) => wordsOf(body)),
+      wording: wordsOf(question ?? ''),
+      since: Math.min(...texts.map(({ createdAt }) => Date.parse(createdAt))),
+    };
+  });
+
 /** A keyword says what a question is about, its wording says much else. */
 const IN_WORDING = 0.75;
 
@@ -115,23 +136,9 @@ const IN_WORDING = 0.75;
  * says for whatever is typed which cards are most like it.
  */
 export const similarCardFinder = (entries: RecallEntry[]) => {
-  const byCard = new Map<string, RecallEntry[]>();
-  for (const entry of entries) {
-    byCard.set(entry.cardId, [...(byCard.get(entry.cardId) ?? []), entry]);
-  }
-  const cards = [...byCard].map(([id, texts]) => {
-    const title = cardTitle(texts);
-    const question = mostConfirmed(texts, 'question')[0]?.body;
-    const topics = mostConfirmed(texts, 'topic').map(({ body }) => wordsOf(body));
+  const cards = cardsOf(entries).map(({ topics, wording, ...card }) => {
     const keywords = topics.flat();
-    return {
-      shown: { id, title, question: question === title ? undefined : question },
-      keys: texts.filter(({ kind }) => kind === 'topic').map(({ body }) => keyOf(body)),
-      topics,
-      keywords,
-      words: [...keywords, ...wordsOf(question ?? '')],
-      since: Math.min(...texts.map(({ createdAt }) => Date.parse(createdAt))),
-    };
+    return { ...card, topics, keywords, words: [...keywords, ...wording] };
   });
 
   const weights = new Map<string, number>();
@@ -181,4 +188,104 @@ export const similarCardFinder = (entries: RecallEntry[]) => {
         .map(({ shown }) => shown)
     );
   };
+};
+
+/** From 0 to 1: how much of what one of the two says the other one says, too. */
+const overlap = (a: string[], b: string[]) => {
+  const share = (words: string[], others: string[]) =>
+    words.filter((word) => bestLikeness(word, others) > 0).length / (words.length || 1);
+  return Math.max(share(a, b), share(b, a));
+};
+
+/** So much two wordings have in common when the keywords agree already. */
+const ALIKE = 0.35;
+/** And so much, and so many words, when they do not. */
+const NEARLY_THE_SAME = 0.7;
+const FEWEST_WORDS = 3;
+
+/** What is compared of a card to find another one about the same question. */
+const comparable = (entries: RecallEntry[]) =>
+  cardsOf(entries).map((card) => ({
+    ...card,
+    inWording: new Set(card.wording),
+    // One that says nothing by itself, "Therapie", is only like the very same one.
+    telling: card.topics.filter((words) => words.some((word) => !isCommon(word))),
+  }));
+type ComparableCard = ReturnType<typeof comparable>[number];
+
+const areAllIn = (words: string[], others: string[]) =>
+  words.every((word) => bestLikeness(word, others) > 0);
+
+/** "Aortenstenose" and "Aortenstenose, Therapie", but not the latter and "…, Ursache". */
+const agree = (a: ComparableCard, b: ComparableCard) =>
+  a.keys.some((key) => key !== '' && b.keys.includes(key)) ||
+  a.telling.some((one) => b.telling.some((other) => areAllIn(one, other) || areAllIn(other, one)));
+
+/**
+ * Whether both could be about the same question. Everybody is told, so it is stricter than
+ * what is offered to somebody who is typing: an exam has many questions about one thing.
+ */
+const areMaybeDouble = (a: ComparableCard, b: ComparableCard) => {
+  const isWorded = a.wording.length > 0 && b.wording.length > 0;
+  if (agree(a, b)) return !isWorded || overlap(a.wording, b.wording) >= ALIKE;
+  // Quick, because most have no word in common.
+  const inBoth = a.wording.filter((word) => b.inWording.has(word)).length;
+  return inBoth >= FEWEST_WORDS && overlap(a.wording, b.wording) >= NEARLY_THE_SAME;
+};
+
+/** The cards of a room that could be about the same question as this one, the oldest first. */
+export const doublesOfCard = (entries: RecallEntry[], cardId: string): SimilarRecallCard[] => {
+  const cards = comparable(entries);
+  const card = cards.find(({ shown }) => shown.id === cardId);
+  if (!card) return [];
+  return cards
+    .filter((other) => other !== card && areMaybeDouble(card, other))
+    .sort((a, b) => a.since - b.since)
+    .map(({ shown }) => shown);
+};
+
+/** The ids of all cards of a room that have such a double. */
+export const cardsWithDouble = (entries: RecallEntry[]): ReadonlySet<string> => {
+  const found = new Set<string>();
+  const cards = comparable(entries);
+  // Each pair once: this runs again with every text that somebody writes.
+  cards.forEach((card, n) => {
+    for (const other of cards.slice(n + 1)) {
+      if (areMaybeDouble(card, other)) found.add(card.shown.id).add(other.shown.id);
+    }
+  });
+  return found;
+};
+
+/** A question that another one can be put together with. */
+export interface OtherRecallCard extends Pick<RecallCard, 'id' | 'title' | 'number' | 'size'> {
+  question?: string;
+  answers: string[];
+  isMaybeDouble: boolean;
+}
+
+/** All other questions of a room, those first that are most likely the same one. */
+export const otherRecallCards = (entries: RecallEntry[], cardId: string): OtherRecallCard[] => {
+  const cards = groupRecallCards(entries, 0);
+  const texts = textsByCard(entries);
+  const doubles = doublesOfCard(entries, cardId).map(({ id }) => id);
+  const title = cards.find(({ id }) => id === cardId)?.title ?? '';
+  const first = [...doubles, ...similarCardFinder(entries)(title).map(({ id }) => id)];
+  const place = (id: string) => (first.includes(id) ? first.indexOf(id) : first.length);
+  return cards
+    .filter(({ id }) => id !== cardId)
+    .sort((a, b) => place(a.id) - place(b.id))
+    .map(({ id, title, number, size }) => {
+      const onCard = texts.get(id) ?? [];
+      const question = mostConfirmed(onCard, 'question')[0]?.body;
+      return {
+        id,
+        title,
+        number,
+        size,
+        question: question === title ? undefined : question,
+        answers: onCard.filter(({ kind }) => kind === 'answer').map(({ body }) => body),
+        isMaybeDouble: doubles.includes(id),
+      };
+    });
 };

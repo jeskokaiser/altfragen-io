@@ -23,11 +23,14 @@ const timeout = () => AbortSignal.timeout(TIMEOUT_MS);
 /** What Postgres says to a mistyped link. */
 const NOT_A_UUID = '22P02';
 
-const ENTRY = 'id, card_id, kind, body, confirmed_by, votes, created_at, updated_at';
+const ENTRY =
+  'id, card_id, shown_on, same_as, kind, body, confirmed_by, votes, created_at, updated_at';
 
 interface EntryRow {
   id: string;
   card_id: string;
+  shown_on: string;
+  same_as: string | null;
   kind: string;
   body: string | null;
   confirmed_by: number;
@@ -39,6 +42,8 @@ interface EntryRow {
 const toEntry = (row: EntryRow): RecallEntry => ({
   id: row.id,
   cardId: row.card_id,
+  shownOn: row.shown_on,
+  sameAs: row.same_as,
   kind: row.kind as RecallKind,
   body: row.body ?? '',
   confirmedBy: row.confirmed_by,
@@ -106,9 +111,10 @@ export const loadRecallEntries = async (roomId: string): Promise<RecallEntry[]> 
   return rows.map(toEntry);
 };
 
-/** The texts of one card, the empty ones as well, with what this user has done. */
-export const loadRecallCard = async (
+/** The texts written on a card, or shown on it, with what this user has done. */
+const loadCardTexts = async (
   roomId: string,
+  column: 'card_id' | 'shown_on',
   cardId: string,
   userId: string,
 ): Promise<OwnRecallEntry[]> => {
@@ -116,7 +122,7 @@ export const loadRecallCard = async (
     .from('recall_entries')
     .select(`${ENTRY}, recall_confirmations(is_author, confirmed), recall_votes(id)`)
     .eq('room_id', roomId)
-    .eq('card_id', cardId)
+    .eq(column, cardId)
     // The rules of these two show nobody else's rows anyway.
     .eq('recall_confirmations.user_id', userId)
     .eq('recall_votes.user_id', userId)
@@ -130,6 +136,27 @@ export const loadRecallCard = async (
     isConfirmed: own?.confirmed ?? false,
     isVotedFor: votes.length > 0,
   }));
+};
+
+/**
+ * What a card shows, the empty texts as well. If it has been put to another one that is
+ * what the other one shows, so its link goes on working. `shownOn` says which one it is.
+ */
+export const loadRecallCard = async (
+  roomId: string,
+  cardId: string,
+  userId: string,
+): Promise<{ shownOn: string; entries: OwnRecallEntry[] }> => {
+  const entries = await loadCardTexts(roomId, 'shown_on', cardId, userId);
+  if (entries.some(({ body }) => body !== '')) return { shownOn: cardId, entries };
+
+  // Its own texts know where they are, but for those that have been taken back: nobody
+  // stands behind them, and they stay where they were.
+  const written = await loadCardTexts(roomId, 'card_id', cardId, userId);
+  const moved = written.find(
+    ({ shownOn, confirmedBy, votes }) => shownOn !== cardId && confirmedBy + votes > 0,
+  );
+  return moved ? loadRecallCard(roomId, moved.shownOn, userId) : { shownOn: cardId, entries };
 };
 
 /**
@@ -212,8 +239,10 @@ export const watchRecallEntries = (
 export const loadHiddenRecallTexts = async (roomId: string): Promise<HiddenRecallText[]> => {
   const { data, error } = await supabase
     .from('recall_hidden_texts')
-    .select('entry_id, body, recall_entries!inner(card_id, kind)')
+    .select('entry_id, body, recall_entries!inner(shown_on, kind)')
     .eq('recall_entries.room_id', roomId)
+    // Hidden on several cards that have been put together it is still one text.
+    .is('recall_entries.same_as', null)
     .order('hidden_at', { ascending: false })
     .order('entry_id')
     .abortSignal(timeout());
@@ -221,7 +250,7 @@ export const loadHiddenRecallTexts = async (roomId: string): Promise<HiddenRecal
 
   return data.map(({ entry_id, body, recall_entries: entry }) => ({
     entryId: entry_id,
-    cardId: entry.card_id,
+    cardId: entry.shown_on,
     kind: entry.kind as RecallKind,
     body,
   }));
@@ -299,5 +328,27 @@ export const hideRecallEntry = async (entryId: string, hide: boolean) =>
     await supabase
       .schema('api')
       .rpc('hide_recall_entry', { p_entry_id: entryId, p_hide: hide })
+      .abortSignal(timeout()),
+  );
+
+/** Puts a card to another one about the same question. Together already: nothing happens. */
+export const mergeRecallCards = async (cards: { cardId: string; intoCardId: string }) => {
+  const { data, error } = await supabase
+    .schema('api')
+    .rpc('merge_recall_cards', { p_card_id: cards.cardId, p_into_card_id: cards.intoCardId })
+    .abortSignal(timeout());
+  if (error) throw error;
+  // The card to take off again, or null if they were together already.
+  if (typeof data !== 'string' && data !== null) {
+    throw new Error('recall: not the reply of the function');
+  }
+};
+
+/** Takes a card off the one it has been put to, with all that was written on it. */
+export const splitRecallCard = async (cardId: string) =>
+  expectNothing(
+    await supabase
+      .schema('api')
+      .rpc('split_recall_card', { p_card_id: cardId })
       .abortSignal(timeout()),
   );

@@ -151,6 +151,7 @@ export function RecallSection({
               <RecallEntryItem
                 key={entry.id}
                 roomId={roomId}
+                cardId={cardId}
                 entry={entry}
                 confirmLabel={copy.confirm}
                 votesOnCard={votesOnCard}

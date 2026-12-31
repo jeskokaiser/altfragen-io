@@ -18,7 +18,12 @@ export type RecallKind = 'topic' | 'question' | 'answer' | 'number';
 /** One text somebody remembers. */
 export interface RecallEntry {
   id: string;
+  /** The card it was written on. */
   cardId: string;
+  /** The card that shows it: another one while its own has been put to that. */
+  shownOn: string;
+  /** The entry that shows this text already, when cards put together both have it. */
+  sameAs: string | null;
   kind: RecallKind;
   /** Empty once it has been taken back or hidden. */
   body: string;
@@ -34,6 +39,7 @@ export interface RecallEntry {
 /** A text an admin has hidden. Nobody else can read it. */
 export interface HiddenRecallText {
   entryId: string;
+  /** The card it would be shown on. */
   cardId: string;
   kind: RecallKind;
   body: string;

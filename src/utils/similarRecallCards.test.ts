@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { RecallEntry, RecallKind } from '@/types/RecallRoom';
-import { similarCardFinder } from './similarRecallCards';
+import {
+  cardsWithDouble,
+  doublesOfCard,
+  otherRecallCards,
+  similarCardFinder,
+} from './similarRecallCards';
 
 const START = Date.parse('2027-02-15T12:00:00Z');
 let made = 0;
@@ -9,6 +14,7 @@ const text = (cardId: string, kind: RecallKind, body: string, confirmedBy = 1) =
   ({
     id: `e${(made += 1)}`,
     cardId,
+    shownOn: cardId,
     kind,
     body,
     confirmedBy,
@@ -159,5 +165,102 @@ describe('similarCardFinder', () => {
   it('counts a word that many cards have less than one that few have', () => {
     const entries = roomOf('EKG, Kammerflimmern', 'EKG, Hypokaliämie', 'EKG, AV-Block', 'Herztod');
     expect(suggested(entries, 'EKG bei Kammerflimmern')).toEqual(['EKG, Kammerflimmern']);
+  });
+});
+
+describe('questions that are maybe there twice', () => {
+  /** Two cards by keyword and wording, and whether each is found to be the other one. */
+  const areDouble = (a: [string, string?], b: [string, string?]) => {
+    const card = (id: string, [topic, question]: [string, string?]) => [
+      text(id, 'topic', topic),
+      ...(question ? [text(id, 'question', question)] : []),
+    ];
+    const entries = [...card('a', a), ...card('b', b)];
+    const isMarked = cardsWithDouble(entries).size === 2;
+    // The list and each of the two say the same, or people would wonder.
+    const found = ['a', 'b'].map((id) => doublesOfCard(entries, id).length === 1);
+    expect(found).toEqual([isMarked, isMarked]);
+    return isMarked;
+  };
+
+  it.each<[string, [string, string?], [string, string?]]>([
+    ['the same keyword', ['Aortenstenose'], ['aortenstenose']],
+    ['the same keyword, though it could stand on any card', ['Therapie'], ['Therapie']],
+    ['one says more', ['Aortenstenose'], ['Aortenstenose, Auskultation']],
+    ['another spelling', ['Colonkarzinom'], ['Kolonkarzinom, Staging']],
+    ['only one has its wording', ['Pankreatitis'], ['Pankreatitis', 'Welcher Wert ist erhöht?']],
+    [
+      'the wordings agree roughly',
+      ['Aortenstenose', 'Was hört man bei der Auskultation der Aortenstenose?'],
+      ['Aortenstenose, Geräusch', 'Welcher Befund bei Auskultation passt zur Aortenstenose?'],
+    ],
+    [
+      'other keywords, but nearly the same wording',
+      ['Herzinfarkt', 'Welches Enzym steigt bei Thoraxschmerz zuerst an?'],
+      ['Myokardinfarkt', 'Thoraxschmerz seit einer Stunde, welches Enzym steigt als erstes an?'],
+    ],
+  ])('says so: %s', (_, a, b) => {
+    expect(areDouble(a, b)).toBe(true);
+  });
+
+  it.each<[string, [string, string?], [string, string?]]>([
+    ['each says something else', ['Aortenstenose, Therapie'], ['Aortenstenose, Ursache']],
+    ['one letter tells them apart', ['Hepatitis B'], ['Hepatitis C']],
+    ['only a common word in common', ['Therapie'], ['Asthma Therapie']],
+    ['opposites', ['Hyperkaliämie'], ['Hypokaliämie']],
+    [
+      'the same keyword, but another question',
+      ['Diabetes', 'Welches Medikament senkt das Gewicht?'],
+      ['Diabetes', 'Welche Antikörper findet man beim Typ 1?'],
+    ],
+    [
+      'the wordings share only the frame of a question',
+      ['Gicht', 'Ein 50-jähriger Patient kommt mit Schmerzen im Zeh in die Notaufnahme.'],
+      ['Appendizitis', 'Eine 20-jährige Patientin kommt mit Schmerzen im Unterbauch.'],
+    ],
+    ['no keyword on either', ['', 'Was?'], ['', 'Wer?']],
+  ])('does not say so: %s', (_, a, b) => {
+    expect(areDouble(a, b)).toBe(false);
+  });
+
+  it('knows cards that are together already as one', () => {
+    const entries = [
+      text('a', 'topic', 'Aortenstenose'),
+      { ...text('b', 'topic', 'Aortenstenose'), shownOn: 'a', sameAs: 'e' },
+    ];
+    expect(doublesOfCard(entries, 'a')).toEqual([]);
+    expect(doublesOfCard(entries, 'b')).toEqual([]);
+    expect(cardsWithDouble(entries).size).toBe(0);
+  });
+});
+
+describe('otherRecallCards', () => {
+  it('has all others with their texts, the most likely ones first', () => {
+    const others = otherRecallCards(
+      [
+        text('a', 'topic', 'Aortenstenose, Therapie'),
+        text('b', 'topic', 'Masern'),
+        text('c', 'topic', 'Aortenstenose, Ursache'),
+        text('d', 'topic', 'Aortenstenose'),
+        text('d', 'question', 'Was tut man?'),
+        text('d', 'answer', 'TAVI'),
+        text('d', 'number', '12'),
+        text('e', 'topic', 'Gicht'),
+      ],
+      'a',
+    );
+    expect(others.map(({ id, isMaybeDouble }) => [id, isMaybeDouble])).toEqual([
+      ['d', true],
+      ['c', false],
+      ['e', false],
+      ['b', false],
+    ]);
+    expect(others[0]).toMatchObject({
+      title: 'Aortenstenose',
+      question: 'Was tut man?',
+      answers: ['TAVI'],
+      number: '12',
+      size: 1,
+    });
   });
 });
