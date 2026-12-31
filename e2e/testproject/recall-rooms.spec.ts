@@ -6,6 +6,7 @@ import {
   anonymous,
   as,
   login as logIn,
+  pace,
   range,
   SPECIAL,
   UNI_A,
@@ -778,11 +779,17 @@ test('in the app: what one writes the other one sees at once', async ({ page: an
   expect(problems.flat()).toEqual([]);
 });
 
+test.afterAll(() => {
+  // The next test is the last one here, but another file can follow in the same process.
+  pace.isWaitedFor = true;
+});
+
 // The last one, because Dora has to wait after it. See supabase/README.md.
 test('whoever writes too fast has to wait, but takes back at any time, and nobody else waits', async () => {
   test.setTimeout(90_000);
   const card = await newCard('ben');
   const entry = await ok(add('ben', card, 'answer', 'Rechter Vorhof'));
+  pace.isWaitedFor = false;
   let code: string | undefined;
   let confirmed = 0;
   const start = Date.now();
@@ -796,7 +803,7 @@ test('whoever writes too fast has to wait, but takes back at any time, and nobod
   }
   expect(code).toBe('PT429');
   // 120 at once and one more every two seconds, less what she has done before, here and in
-  // recall-merge.spec.ts. How much of that is left depends on how fast the tests are.
+  // recall-merge.spec.ts and recall-comments.spec.ts. How much of that is left depends on how fast the tests are.
   expect(confirmed).toBeGreaterThan(40);
   expect(confirmed).toBeLessThanOrEqual(120 + Math.ceil((Date.now() - start) / 2_000));
 

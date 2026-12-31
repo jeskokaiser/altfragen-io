@@ -227,16 +227,17 @@ them; a query the screen makes per question belongs in there. Everything still r
 the old tables: do not read the new ones yet, see "Answers move to one table" in
 `docs/modernisation.md`.
 
-**Writing down an exam together** (`recall_rooms`, `recall_cards`, `recall_entries`; the
+**Writing down an exam together** (`recall_rooms`, `recall_cards`, `recall_entries`, `recall_comments`; the
 page is `/recall/:roomId`; an exam on the dashboard links to it, see `roomsForExam`) is written to only through the
 functions in `api`, by `src/services/recallRooms.ts`. A room changes while somebody types
 in it, so what is typed lives in `useRecallDraft`, not in a component. Everybody in the
-university reads these three, so nothing in them may say who wrote it: persons are only in
-`recall_confirmations` and `recall_votes`, which never go to Realtime or to other users.
-`recall_entries` is the one table Realtime publishes: every change of it goes to everybody
+university reads these four, so nothing in them may say who wrote it: persons are only in
+`recall_confirmations`, `recall_votes` and `recall_comment_authors`, which never go to Realtime or to other users.
+`recall_entries` and `recall_comments` are the two tables Realtime publishes: every change of them goes to everybody
 in the room (`useRecallLive`), so the database limits how fast one person writes there.
 A text is taken back by emptying it, never by deleting the row. One that an admin hides is
-empty as well and moves to `recall_hidden_texts`, which only admins read.
+empty as well and moves to `recall_hidden_texts` (a comment to `recall_hidden_comments`), which only admins read.
+No page shows comments yet.
 Two cards about the same question can be put together: a text is shown on `shown_on`, not on
 its `card_id`, and not at all when it has a `same_as`. `src/utils/recallCards.ts` does so for
 the page. An image is an entry too (`question_image`, `solution_image`), whose `body` names its
