@@ -8,7 +8,12 @@ import { RecallCardList } from '@/components/recall/RecallCardList';
 import { RecallCardView } from '@/components/recall/RecallCardView';
 import { Button } from '@/components/ui/button';
 import { useAdminRole } from '@/hooks/useAdminRole';
-import { useHasCome, useRecallLive, useRecallRoom } from '@/hooks/useRecallRoom';
+import {
+  useHasCome,
+  useRecallLive,
+  useRecallRoom,
+  useRemoveLeftRecallImages,
+} from '@/hooks/useRecallRoom';
 import type { RecallRoom } from '@/types/RecallRoom';
 
 function OpenOrClosed({ room, cardId }: { room: RecallRoom; cardId?: string }) {
@@ -17,6 +22,7 @@ function OpenOrClosed({ room, cardId }: { room: RecallRoom; cardId?: string }) {
   const { isAdmin } = useAdminRole();
   // Here and not in the two views, so that it goes on while somebody moves between them.
   const live = useRecallLive(room.id);
+  useRemoveLeftRecallImages();
   return (
     <>
       {!isOpen && (

@@ -13,9 +13,14 @@ export interface RecallRoom extends Semester {
 }
 
 /** What a text on a card is: a keyword, the wording, one option, or the place in the exam. */
-export type RecallKind = 'topic' | 'question' | 'answer' | 'number';
+export type RecallTextKind = 'topic' | 'question' | 'answer' | 'number';
 
-/** One text somebody remembers. */
+/** An image belongs to the question, or explains the right answer and is for after it. */
+export type RecallImageKind = 'question_image' | 'solution_image';
+
+export type RecallKind = RecallTextKind | RecallImageKind;
+
+/** One text somebody remembers, or an image: then `body` is the name of its file. */
 export interface RecallEntry {
   id: string;
   /** The card it was written on. */
@@ -36,7 +41,7 @@ export interface RecallEntry {
   updatedAt: string;
 }
 
-/** A text an admin has hidden. Nobody else can read it. */
+/** A text or an image an admin has hidden. Nobody else can see it. */
 export interface HiddenRecallText {
   entryId: string;
   /** The card it would be shown on. */

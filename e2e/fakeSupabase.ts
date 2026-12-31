@@ -213,6 +213,39 @@ const placeRecallEntries = (tables: Tables, card: unknown) => {
   }
 };
 
+/** The files of images on cards, in `exam-images`: each with its `name` and `content`. */
+export const recallFiles = (tables: Tables) => (tables.recall_files ??= []);
+
+/** The storage as far as images on a card need it. The rules are in recall-images.spec.ts
+ * of e2e/testproject. */
+const answerForFile = (tables: Tables, request: Request) => {
+  const files = recallFiles(tables);
+  const name = new URL(request.url()).pathname.replace('/storage/v1/object/exam-images', '');
+  const known = files.find((row) => `/${row.name}` === name);
+  if (request.method() === 'POST') {
+    if (known) return { status: 400, json: { statusCode: '409', error: 'Duplicate' } };
+    // The body is a form with the file in it.
+    const form = request.postDataBuffer()!;
+    const start = form.indexOf(Buffer.from([0xff, 0xd8, 0xff]));
+    const content = form.subarray(start, form.lastIndexOf('\r\n--'));
+    files.push({ name: name.slice(1), content });
+    return { json: { Key: `exam-images${name}` } };
+  }
+  if (request.method() === 'DELETE') {
+    const isFree = (file: Row) =>
+      !tables.recall_entries.some(
+        ({ id, confirmed_by }) => file.name === `recall-${id}` && Number(confirmed_by) > 0,
+      );
+    const { prefixes } = request.postDataJSON();
+    const gone = files.filter((file) => prefixes.includes(file.name) && isFree(file));
+    tables.recall_files = files.filter((file) => !gone.includes(file));
+    return { json: gone.map((file) => ({ name: file.name })) };
+  }
+  return known
+    ? { body: known.content as Buffer, contentType: 'image/jpeg' }
+    : { status: 400, json: { statusCode: '404', error: 'not_found' } };
+};
+
 /**
  * The functions for writing down an exam together, in short. `tables.recall_entries`
  * holds the numbers, and with each text what the logged-in user has done, as the page
@@ -267,6 +300,36 @@ const recallFunctions: Record<string, (tables: Tables, call: Row) => unknown> = 
       recall_votes: [],
     });
     return id;
+  },
+  add_recall_image: (tables, { p_id, p_card_id, p_kind }) => {
+    const name = `recall-${p_id}`;
+    let entry = tables.recall_entries.find((row) => row.id === p_id);
+    if (!entry) {
+      const on = tables.recall_entries.find((row) => row.card_id === p_card_id);
+      const announcedAt = new Date().toISOString();
+      entry = {
+        id: p_id,
+        room_id: on?.room_id,
+        card_id: p_card_id,
+        shown_on: on ? shownOn(on) : p_card_id,
+        kind: p_kind,
+        body: null,
+        confirmed_by: 0,
+        votes: 0,
+        created_at: announcedAt,
+        recall_confirmations: [{ is_author: true, confirmed: false }],
+        recall_votes: [],
+      };
+      tables.recall_entries.push(entry);
+    }
+    if (entry.body !== null) return true;
+    if (!recallFiles(tables).some((row) => row.name === name)) return false;
+    Object.assign(entry, {
+      body: name,
+      confirmed_by: 1,
+      recall_confirmations: [{ is_author: true, confirmed: true }],
+    });
+    return true;
   },
   confirm_recall_entry: (tables, { p_entry_id, p_confirm }) => {
     const entry = tables.recall_entries.find((row) => row.id === p_entry_id)!;
@@ -437,13 +500,20 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
       if (recall) {
         if (request.headers()['content-profile'] !== 'api') return json(route, 404, {});
         const returned = recall(tables, request.postDataJSON());
-        return returned
+        return returned !== undefined
           ? json(route, 200, returned)
           : route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
       }
 
       if (url.pathname === '/rest/v1/rpc/list_question_exam_names') {
         return json(route, 200, [...new Set(tables.questions.map((row) => row.exam_name))]);
+      }
+
+      if (/^\/storage\/v1\/object\/exam-images(\/recall-|$)/.test(url.pathname)) {
+        return route.fulfill({
+          ...answerForFile(tables, request),
+          headers: { 'access-control-allow-origin': '*' },
+        });
       }
 
       const table = url.pathname.match(/^\/rest\/v1\/(\w+)$/)?.[1];

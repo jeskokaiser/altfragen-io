@@ -3,6 +3,7 @@ import { useLocation, useNavigationType } from 'react-router-dom';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { retryUnlessRefused } from '@/hooks/useTrainingSessions';
+import { reportError } from '@/lib/errorReporting';
 import {
   loadHiddenRecallTexts,
   loadRecallCard,
@@ -12,6 +13,11 @@ import {
   saveRecallRoom,
   watchRecallEntries,
 } from '@/services/recallRooms';
+import {
+  loadRecallImage,
+  removeLeftRecallImages,
+  removeRecallImages,
+} from '@/services/recallImages';
 import {
   currentTexts,
   hasMoved,
@@ -192,6 +198,39 @@ export const useHiddenRecallTexts = (roomId: string) => {
   });
 };
 
+/**
+ * The file of an image, by the `body` of its entry. It never changes, so unlike the rest
+ * of a room it is read only once.
+ */
+export const useRecallImage = (name: string) => {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['recall-image', user?.id, name],
+    queryFn: () => loadRecallImage(name),
+    enabled: !!user,
+    staleTime: Infinity,
+    networkMode: 'always',
+  });
+};
+
+/** For an image the user has just taken back, whether or not others still confirm it. */
+export const useRemoveRecallImage = () =>
+  useMutation({
+    mutationFn: (entryId: string) => removeRecallImages([entryId]),
+    retry: 2,
+    networkMode: 'always',
+  });
+
+/** Deletes at every visit what could not be deleted at an earlier one. */
+export const useRemoveLeftRecallImages = () => {
+  const userId = useAuth().user?.id;
+  useEffect(() => {
+    // Nothing to tell the user if it fails. The next visit tries again.
+    if (!userId) return;
+    removeLeftRecallImages(userId).catch((error) => reportError(error, 'remove-left-images'));
+  }, [userId]);
+};
+
 /** How long a button waits for the page to show what it has done. */
 const LONGEST_WAIT_MS = 3_000;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -231,12 +270,13 @@ export const ONLY_ADMINS = 'Das können nur Admins. Vielleicht bist du nicht meh
 
 /**
  * Why a write failed, for the user. `invalid`: what it means that the text itself was
- * refused. `refused`: that this user may not do it.
+ * refused. `refused`: that this user may not do it. `hidden`: that it was there before.
  */
 export const recallErrorText = (
   error: unknown,
   invalid: string,
   refused = 'Der Raum ist gerade geschlossen, oder du bist nicht mehr angemeldet.',
+  hidden = 'Diesen Text hat ein Admin ausgeblendet.',
 ) => {
   switch ((error as { code?: string } | null)?.code) {
     case '42501':
@@ -244,7 +284,7 @@ export const recallErrorText = (
     case '22023':
       return invalid;
     case '23505':
-      return 'Diesen Text hat ein Admin ausgeblendet.';
+      return hidden;
     case 'PT429':
       // Seconds for whoever types, up to half an hour after taking many questions apart.
       return 'Das waren sehr viele Änderungen auf einmal. Warte kurz und versuche es noch einmal. Nach dem Trennen von Fragen kann es länger dauern.';

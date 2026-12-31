@@ -19,6 +19,18 @@ export const useRecallDraft = (place: string) => {
   };
 };
 
+/**
+ * The first of these cards for which the user has picked an image and not added it yet, or
+ * else the first one. As with a text, maybe no link leads to that card any more.
+ */
+export const useCardWithImage = (roomId: string, cardIds: string[]) => {
+  const userId = useAuth().user?.id;
+  return useSyncExternalStore(
+    subscribeToDrafts,
+    () => cardIds.find((id) => readDraft(`${userId}/${roomId}/${id}/image`).image) ?? cardIds[0],
+  );
+};
+
 /** What the user has typed at any of these places, by the place. */
 export const useRecallDrafts = (places: string[]): Map<string, string> => {
   const userId = useAuth().user?.id;

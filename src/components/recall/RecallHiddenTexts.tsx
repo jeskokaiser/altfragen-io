@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { RecallImage } from '@/components/recall/RecallImage';
 import {
   ONLY_ADMINS,
   recallErrorText,
@@ -11,13 +12,15 @@ import {
 import { cn } from '@/lib/utils';
 import { hideRecallEntry } from '@/services/recallRooms';
 import type { HiddenRecallText, RecallEntry, RecallKind } from '@/types/RecallRoom';
-import { cardTitle } from '@/utils/recallCards';
+import { cardTitle, isRecallImage } from '@/utils/recallCards';
 
 const KIND = {
   topic: 'Stichwort',
   question: 'Fragetext',
   answer: 'Antwort',
   number: 'Nummer',
+  question_image: 'Bild',
+  solution_image: 'Bild',
 } satisfies Record<RecallKind, string>;
 
 function HiddenText({
@@ -41,9 +44,7 @@ function HiddenText({
       await show.mutateAsync(undefined);
       onShown();
     } catch (error) {
-      toast.error(
-        recallErrorText(error, 'Dieser Text lässt sich nicht wieder einblenden.', ONLY_ADMINS),
-      );
+      toast.error(recallErrorText(error, 'Das lässt sich nicht wieder einblenden.', ONLY_ADMINS));
     }
   };
 
@@ -54,7 +55,11 @@ function HiddenText({
           {KIND[text.kind]}
           {title && ` zu „${title}“`}
         </p>
-        <p className="whitespace-pre-wrap break-words">{text.body}</p>
+        {isRecallImage(text.kind) ? (
+          <RecallImage kind={text.kind} name={text.body} />
+        ) : (
+          <p className="whitespace-pre-wrap break-words">{text.body}</p>
+        )}
       </div>
       <Button type="button" size="sm" variant="outline" onClick={showAgain}>
         Wieder einblenden
@@ -108,7 +113,7 @@ export function RecallHiddenTexts({
           )}
         </h2>
         <p className="text-sm text-muted-foreground">
-          {hasFailed ? 'Lassen sich gerade nicht laden.' : 'Diese Texte sehen nur Admins.'}
+          {hasFailed ? 'Lassen sich gerade nicht laden.' : 'Das sehen nur Admins.'}
         </p>
       </div>
       {texts && texts.length > 0 && (

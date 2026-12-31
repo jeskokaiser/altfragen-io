@@ -873,6 +873,20 @@ in `src/utils/recallCards.ts`.
   stays as well while the focus is in it.
 - An admin finds "Ausblenden" at every text but an own one that can simply be deleted, and
   below the list of the room what is hidden (`RecallHiddenTexts.tsx`).
+- Images have a section of their own on a card (`RecallImages.tsx`, `src/services/recallImages.ts`).
+  A picked one is drawn anew in the browser (`src/utils/drawAnew.ts`): at most 1,600 pixels, always a
+  JPEG, and nothing of what the camera had written into the file. The preview shows exactly what
+  will be sent. It is kept like what is typed, but in memory only. A question it has been put
+  together with shows it as well, ready to be added.
+- After every try to send the file the page asks whether the image is shown, instead of sending
+  the file again on its own: the reply may have got lost. A call that shows the image waits for the
+  other writes to the card, the file itself does not, or a slow connection would hold up every click.
+  Without an answer for a minute it gives up. The next try gets another id then, because the first
+  file may still arrive.
+- Whoever takes an image back also asks the storage to delete the file, each time: only the
+  storage knows whether they were the last one. What fails then is made up for when somebody
+  who had confirmed it opens a room again. That also deletes what they have sent and never shown, an
+  hour later, because until then it may be on its way in another tab.
 - What others do is sent to the page (`watchRecallEntries`, `useRecallLive`): one channel
   for the room, which stays while somebody moves between the list and a question. Nothing
   is sent twice, so the page reads the room anew whenever the channel stands. That is
@@ -935,7 +949,7 @@ in `src/utils/recallCards.ts`.
 - `e2e/recall-room.spec.ts` covers the page in CI, `e2e/recall-live.spec.ts` the live view
   against a stand-in for Realtime, `e2e/recall-hide.spec.ts` what an admin
   hides, `e2e/recall-merge.spec.ts` two questions that are put together,
-  `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
+  `e2e/recall-images.spec.ts` images, `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
   `e2e/testproject/` has two accounts write in the same room of a real database, with the
   real Realtime.
 
@@ -1001,8 +1015,7 @@ a card for the same question. `api.merge_recall_cards` puts one to the other, an
 
 **Writing down an exam together: images.** People can add images to a card. Of each they say
 whether it belongs to the question (`question_image`) or explains the right answer and is for
-after it (`solution_image`). No page of a room shows or sends one yet; what becomes of them on a
-question is there, see the end of this list.
+after it (`solution_image`). How the page does it is above, in the section on the page.
 
 - An image is an entry like any text, and its `body` names the file. So it is confirmed, taken
   back, hidden, put together with its card and sent to a live view by what was there already.
@@ -1034,7 +1047,8 @@ question is there, see the end of this list.
   not, or once a question has it.
 - An image that is only announced makes its card wait anew before it becomes a question, as every new
   text does.
-- Files nobody needs any more are left when the page does not get to delete them. To find them:
+- Files nobody needs any more are left when the page does not get to delete them. The next visit of
+  somebody who had confirmed the image does (`removeLeftRecallImages`), but maybe there is none. To find them:
   `select o.name from storage.objects as o where o.bucket_id = 'exam-images' and o.name like 'recall-%'
 and o.created_at < now() - interval '1 day'
 and not exists (select 1 from public.questions as q where o.name in (q.image_key, q.solution_image_key))
@@ -1047,8 +1061,8 @@ and not exists (select 1 from public.recall_entries as e where o.name = 'recall-
   or no image of any question loads any more.
 - For the page: draw the image anew before sending it, smaller and without what a camera writes into
   a file (place, device), or it says who sent it. Nor send any `metadata` with it: everybody can read
-  that. Load it with `download()`: `QuestionImage` asks for a link. Whoever has loaded a file can get it
-  again for up to an hour, even if it is hidden meanwhile. What `RecallHiddenTexts.tsx` lists can be an
+  that. Load it with `download()`: `QuestionImage` asks for a link. Send it with `cacheControl: '0'`, or
+  whoever has loaded it can get it again for up to an hour, even if it is hidden meanwhile. What `RecallHiddenTexts.tsx` lists can be an
   image then. Never send a file twice at the same moment, and offer to take back an image whose file
   does not load.
 - **When the card becomes a question** (migration `recall_images_on_questions`), it takes along at most

@@ -5,6 +5,7 @@ import { Callout } from '@/components/ds/Callout';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ds/States';
 import { MergeRecallCards } from '@/components/recall/MergeRecallCards';
 import { NextRecallQuestion } from '@/components/recall/NextRecallQuestion';
+import { RecallImages } from '@/components/recall/RecallImages';
 import { RecallSection } from '@/components/recall/RecallSection';
 import { RecallTogether } from '@/components/recall/RecallTogether';
 import { Button } from '@/components/ui/button';
@@ -16,12 +17,10 @@ import {
   useRecallEntries,
   type RecallLive,
 } from '@/hooks/useRecallRoom';
-import type { RecallKind, RecallRoom } from '@/types/RecallRoom';
+import type { RecallRoom, RecallTextKind } from '@/types/RecallRoom';
 import { cardsPutHere, cardTitle } from '@/utils/recallCards';
 import { roomTitle } from '@/utils/recallRooms';
 import { doublesOfCard } from '@/utils/similarRecallCards';
-
-const SECTIONS: RecallKind[] = ['question', 'answer', 'topic', 'number'];
 
 /** One question of the exam: read, confirm, vote, add what is missing. */
 export function RecallCardView({
@@ -94,6 +93,17 @@ export function RecallCardView({
 
   const putHere = cardsPutHere(allEntries);
   const cardsHere = [...new Set([cardId, shownOn, ...putHere.map(({ id }) => id)])];
+  const section = (kind: RecallTextKind) => (
+    <RecallSection
+      roomId={room.id}
+      cardId={cardId}
+      cardsHere={cardsHere}
+      kind={kind}
+      entries={entries}
+      isOpen={isOpen}
+      isAdmin={isAdmin}
+    />
+  );
   const mergeButton = (label: string) => (
     <Button
       type="button"
@@ -144,7 +154,7 @@ export function RecallCardView({
       {isGone ? (
         <EmptyState
           title="Hier steht nichts mehr"
-          description="Alle Texte zu dieser Frage wurden zurückgenommen oder ausgeblendet, oder der Link ist unvollständig."
+          description="Alles zu dieser Frage wurde zurückgenommen oder ausgeblendet, oder der Link ist unvollständig."
         />
       ) : (
         <>
@@ -162,18 +172,18 @@ export function RecallCardView({
               </span>
             </Callout>
           )}
-          {SECTIONS.map((kind) => (
-            <RecallSection
-              key={kind}
-              roomId={room.id}
-              cardId={cardId}
-              cardsHere={cardsHere}
-              kind={kind}
-              entries={entries}
-              isOpen={isOpen}
-              isAdmin={isAdmin}
-            />
-          ))}
+          {section('question')}
+          {section('answer')}
+          <RecallImages
+            roomId={room.id}
+            cardId={cardId}
+            cardsHere={cardsHere}
+            entries={entries}
+            isOpen={isOpen}
+            isAdmin={isAdmin}
+          />
+          {section('topic')}
+          {section('number')}
           {isOpen && (
             <RecallTogether
               roomId={room.id}

@@ -1,4 +1,10 @@
-import type { OwnRecallEntry, RecallEntry, RecallKind, ShownRecallText } from '@/types/RecallRoom';
+import type {
+  OwnRecallEntry,
+  RecallEntry,
+  RecallImageKind,
+  RecallKind,
+  ShownRecallText,
+} from '@/types/RecallRoom';
 
 /** An exam question here has five options, A to E. */
 export const ANSWERS_PER_QUESTION = 5;
@@ -34,6 +40,11 @@ export interface ReadRecallCard {
   shownOn: string;
   entries: OwnRecallEntry[];
 }
+
+export const RECALL_IMAGE_KINDS: RecallImageKind[] = ['question_image', 'solution_image'];
+
+export const isRecallImage = (kind: RecallKind) =>
+  RECALL_IMAGE_KINDS.some((imageKind) => imageKind === kind);
 
 const byAge = (a: RecallEntry, b: RecallEntry) => Date.parse(a.createdAt) - Date.parse(b.createdAt);
 

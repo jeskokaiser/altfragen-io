@@ -240,8 +240,9 @@ empty as well and moves to `recall_hidden_texts`, which only admins read.
 Two cards about the same question can be put together: a text is shown on `shown_on`, not on
 its `card_id`, and not at all when it has a `same_as`. `src/utils/recallCards.ts` does so for
 the page. An image is an entry too (`question_image`, `solution_image`), whose `body` names its
-file. No page of a room knows images yet, see "Writing down an exam together: images" in
-`docs/modernisation.md`.
+file. It is added and deleted only through `src/services/recallImages.ts`, and drawn anew before
+that (`drawAnew`), because everybody could read who sent it in what a camera writes into the file. See
+"Writing down an exam together: images" in `docs/modernisation.md`.
 
 **AI commentary** is a batch pipeline, not a request/response call: questions
 are queued (`ai_commentary_job_queue`), dispatched to providers in batches
