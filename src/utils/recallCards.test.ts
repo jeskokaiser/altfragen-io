@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { OwnRecallEntry, RecallEntry, RecallKind } from '@/types/RecallRoom';
+import type { OwnRecallComment, OwnRecallEntry, RecallEntry, RecallKind } from '@/types/RecallRoom';
 import {
   cardsPutHere,
   cardTitle,
+  commentsOnCard,
   currentTexts,
   groupRecallCards,
   hasMoved,
@@ -161,6 +162,67 @@ describe('a card that is put to another one', () => {
       { ...shown, ids: [shown.id, same.id], isAuthor: true, isConfirmed: true },
       { ...other, ids: [other.id] },
     ]);
+  });
+
+  describe('its comments', () => {
+    const comment = (cardId: string, body: string, isOwn = false): OwnRecallComment => {
+      const { id, createdAt, updatedAt } = text(cardId, 'answer', body);
+      return { id, cardId, body, createdAt, updatedAt, isOwn };
+    };
+    const sentComment = (
+      { isOwn: _, ...said }: OwnRecallComment,
+      body = said.body,
+      receivedAt = ASKED + 1,
+    ) => {
+      const updatedAt = new Date(Date.parse(said.updatedAt) + 1000).toISOString();
+      return { ...said, body, updatedAt, receivedAt };
+    };
+    // The one that is open has been put to `a`, and so has `b`.
+    const card = (...comments: OwnRecallComment[]) => ({
+      ...read('a', here, own(text('b', 'answer', 'Alpha', { shownOn: 'a' }))),
+      cardId: 'c',
+      comments,
+    });
+    const bodies = (comments: OwnRecallComment[], ...sentOnes: ReturnType<typeof sentComment>[]) =>
+      commentsOnCard(card(...comments), new Map(sentOnes.map((one) => [one.id, one]))).map(
+        ({ body, isOwn }) => [body, isOwn],
+      );
+
+    it('are those of all cards that are together, in the order of writing', () => {
+      const [first, second, third, elsewhere] = [
+        comment('b', 'B?'),
+        comment('a', 'Eher die Aorta', true),
+        comment('c', 'Laut Skript nicht'),
+        comment('x', 'Fremd'),
+      ];
+      expect(
+        bodies([second], sentComment(third), sentComment(first), sentComment(elsewhere)),
+      ).toEqual([
+        ['B?', false],
+        ['Eher die Aorta', true],
+        ['Laut Skript nicht', false],
+      ]);
+    });
+
+    it('are not those of a card that was taken off and has left an empty text here', () => {
+      const left = own(text('d', 'answer', '', { shownOn: 'a' }));
+      const read = { ...card(), entries: [here, left] };
+      const elsewhere = sentComment(comment('d', 'Zu einer anderen Frage'));
+      expect(commentsOnCard(read, new Map([[elsewhere.id, elsewhere]]))).toEqual([]);
+    });
+
+    it('go away when they are taken back, and come again when an admin shows them', () => {
+      const said = comment('a', 'Unsinn', true);
+      expect(bodies([said], sentComment(said, ''))).toEqual([]);
+      expect(bodies([{ ...said, body: '' }], sentComment(said))).toEqual([['Unsinn', true]]);
+      expect(bodies([{ ...said, body: '' }])).toEqual([]);
+    });
+
+    it('do not stay after their card was taken off, which a later read knows', () => {
+      const left = comment('b', 'Zu einer anderen Frage');
+      expect(bodies([], sentComment(left, left.body, ASKED))).toEqual([]);
+      expect(bodies([], sentComment(left))).toHaveLength(1);
+    });
   });
 
   it('is named by what was written on it, also if the other one has all of that', () => {

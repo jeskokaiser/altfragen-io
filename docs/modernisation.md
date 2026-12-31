@@ -769,6 +769,15 @@ card: what the question was about, its wording, an answer, or its number.
   `alter publication supabase_realtime set (publish = 'delete')`, and the trigger with
   `alter table public.recall_entries disable trigger recall_entries_pace`. An open page
   then believes it is still live and asks every minute only.
+- ANALYZE keeps no samples of what people write: `body` and `text_key` have
+  `set statistics 0` in all four tables that hold texts (migration
+  `recall_texts_without_statistics`). It would store the most common ones next to the
+  tables, where taking a text back or hiding it does not reach them, and what has been
+  sampled once stays there: so never set it back once there are texts. No query got
+  slower without it, also not with 18,000 texts in six rooms: they find a text by its card,
+  its room or its id, and an image by the index on its name. A new column for a text needs
+  the same before the first one is written. `supabase/check-recall-cards.sql` looks at the
+  columns with these two names, and at `user_id`, in every table called `recall_...`.
 - The numbers next to an entry are counted anew with every write, while the card is
   locked. So they stay right when many people click at once, and one row carries
   everything a live view has to show.
@@ -900,8 +909,20 @@ in `src/utils/recallCards.ts`.
   storage knows whether they were the last one. What fails then is made up for when somebody
   who had confirmed it opens a room again. That also deletes what they have sent and never shown, an
   hour later, because until then it may be on its way in another tab.
-- What others do is sent to the page (`watchRecallEntries`, `useRecallLive`): one channel
-  for the room, which stays while somebody moves between the list and a question. Nothing
+- Comments have a section of their own on a card (`RecallComments.tsx`), oldest first, with
+  "Von dir" at the own ones and nothing at the others. Whoever wrote one deletes it there, an
+  admin hides it and finds it below the list of the room. They come with the same read as the
+  texts, so that nothing below them moves when they arrive.
+- The field for a comment asks people to name an answer in words, because letters are drawn
+  only when the card becomes a question. The page checks nothing: "B?" is sent as it is.
+- The id of a comment is kept with the draft (`sentAs`), as that of a new question: sent again
+  after a lost reply it stays the same comment, and with another text it is another one. One
+  that was begun on a card that has been put to this one since is offered in the field right
+  away, but only when the page opens, and goes with that card.
+- A question whose texts are all gone still shows its comments, to take back or to hide, but
+  no field for more. The list of the room does not lead there any more.
+- What others do is sent to the page (`watchRecallRoom`, `useRecallLive`): one channel
+  for the room, for texts and comments, which stays while somebody moves between the list and a question. Nothing
   is sent twice, so the page reads the room anew whenever the channel stands. That is
   when the database says so (`system`), seconds after `SUBSCRIBED`.
 - What was sent lies over what was read, and per text the later `updated_at` counts
@@ -915,11 +936,16 @@ in `src/utils/recallCards.ts`.
   them counts (`ownTexts`). The list needs only the messages for that, a card has to read
   again: they do not bring the texts of a card that this one has been put to, nor what the
   user has done with those that come (`hasMoved`). Until then it shows what it had.
+- A comment that is sent says on which card it was written, not which one shows it. The page
+  takes it for the open card if it knows that card from its texts or comments
+  (`commentsOnCard`). One on a card that has neither comes with the next read, and so do those
+  of a card that is put to this one at the very moment the two are read.
 - The address stays the one of the card that was opened, and so does what is written there:
   it goes with that card when they are taken apart. So nobody who is typing is sent
   elsewhere, and old links work. `loadRecallCard` finds out which card shows the texts. The
   list leads to that one only, so what somebody has typed for one of the others is offered
   there ("Weiterschreiben"). It never appears in a field by itself: somebody may be typing.
+  Only a begun comment is in its field at once when the page opens.
 - A read tells when it was asked for, and counts more than a message from before. Otherwise
   a text that has left a card while the connection was gone would never go away: the read
   of the card does not bring it any more.
@@ -962,7 +988,8 @@ in `src/utils/recallCards.ts`.
 - `e2e/recall-room.spec.ts` covers the page in CI, `e2e/recall-live.spec.ts` the live view
   against a stand-in for Realtime, `e2e/recall-hide.spec.ts` what an admin
   hides, `e2e/recall-merge.spec.ts` two questions that are put together,
-  `e2e/recall-images.spec.ts` images, `e2e/recall-question.spec.ts` cards that have become questions,
+  `e2e/recall-images.spec.ts` images, `e2e/recall-comments.spec.ts` comments,
+  `e2e/recall-question.spec.ts` cards that have become questions,
   `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
   `e2e/testproject/` has two accounts write in the same room of a real database, with the
   real Realtime.
@@ -1116,8 +1143,8 @@ and not exists (select 1 from public.recall_entries as e where o.name = 'recall-
   bucket takes with 3,000 of these files.
 
 **Writing down an exam together: comments.** People can comment on a card, to discuss which
-answer is right (migration `recall_comments`). This is the database for it. No page shows
-comments yet, and training does not either.
+answer is right (migration `recall_comments`). How the page does it is above, in the section
+on the page. Training does not show them yet.
 
 - A comment is not a kind of entry, as an image is. There the same text again is a confirmation, so
   "B!" as a reply to "B?" would vanish, and an author could not take a text back that somebody else
@@ -1129,7 +1156,7 @@ comments yet, and training does not either.
   column lists.
 - `user_id` has `set statistics 0` in `recall_comment_authors`, `recall_confirmations` and `recall_votes`, so
   that nothing about a person is kept outside the rows themselves. A new table that names persons in a
-  room needs the same from the start.
+  room needs the same from the start. So do the texts, see "the database" above.
 - The client makes the id (`api.add_recall_comment`), so a comment sent twice is there once. Sent again
   after it was taken back or hidden, it stays that way.
 - Its author takes a comment back at any time (`api.take_back_recall_comment`), also in a closed room
@@ -1145,7 +1172,7 @@ comments yet, and training does not either.
   the room for good. A discussion that changes minds changes votes, and those do. Comments are still
   possible after that, as long as the room is open.
 - A comment has up to 1,000 characters and at least one letter or digit: "?!" or only an emoji is refused
-  (`22023`), which the page has to say. One person writes up to 20 on a card and 300 in a room, those
+  (`22023`), and the page says so. One person writes up to 20 on a card and 300 in a room, those
   taken back included, 24 at once and then one every ten seconds. It is the same account as for texts
   (`private.recall_pace`).
 - An account that is deleted leaves its comments, without the person. Then only an admin can hide them.
@@ -1155,15 +1182,13 @@ comments yet, and training does not either.
   `revoke execute on function api.add_recall_comment(uuid, uuid, text) from authenticated` stops writing, and
   `alter policy recall_comments_select on public.recall_comments using (false)` stops reading and the live
   messages. Taking back goes on. Not with the publication: that would switch off the live view of the texts.
-- For the page: a card shows no letters, and those of the question are drawn when it is made. So "B is
-  right" would point to the wrong answer in training. The page has to ask people to name the answer in
-  words. The privacy policy has to name comments before the first room opens, section 3 and 9: they can
-  be read in training later, admins still read what they have hidden, who wrote one is stored until the
-  account is deleted, and the comment stays after that. Keep the card a comment was written
-  on with the draft: sent again for another card, after two have been put together, the same id is refused
-  (`23505`). `body` can be null, which the generated types do not say. A table that has just been published
-  can take a moment until Realtime sends from it, so read anew when the channel stands and once a minute,
-  as for texts.
+- **To do before the first room opens:** the privacy policy has to name comments, section 3 and 9: they
+  can be read in training later, admins still read what they have hidden, who wrote one is stored until the
+  account is deleted, and the comment stays after that. The owner decides on the wording.
+- A comment is tied to its card: sent again for another one, the same id is refused (`23505`). `body` can
+  be null, which the generated types do not say. A table that has just been published can take a moment
+  until Realtime sends from it, so the page reads anew when the channel stands and once a minute, as for
+  texts.
 - For training: join `recall_cards.question_id` to `recall_comments`, and do not copy them. So what is
   taken back or hidden is gone there as well. Show them only after the answer. A card that was put to one that
   is a question already has no `question_id` of its own. One that was taken off after it had become a

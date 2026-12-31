@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { expect, test } from '@playwright/test';
-import { ACCOUNTS, SPECIAL, anonymous, as, range, type Login } from './project';
+import { ACCOUNTS, SPECIAL, anonymous, as, login, range, type Login } from './project';
 
 // Writing down an exam together: comments on a card. As in recall-rooms.spec.ts nobody may
 // delete a room, so all runs share these, and the SQL in supabase/README.md removes them.
@@ -299,4 +299,41 @@ test('nobody can listen to who wrote a comment, or to what is hidden', async () 
   for (const table of ['recall_comment_authors', 'recall_hidden_comments']) {
     expect(await listen('dora', table), table).toBeNull();
   }
+});
+
+test('two people discuss on the page, live, and an admin hides a comment there', async ({
+  page,
+}) => {
+  const card = await newCard('dora');
+  await comment('ben', card, 'Ist es nicht eher das Diastolikum?');
+  const problems = await login(page, 'dora');
+  await page.goto(`/recall/${ROOM}/${card}`);
+  const comments = page.getByRole('region', { name: 'Kommentare' }).getByRole('listitem');
+  await expect(comments).toHaveCount(1);
+  await page.getByLabel('Kommentar schreiben').fill('Laut Skript das Systolikum.\nSeite 112');
+  await page.getByRole('button', { name: 'Kommentar senden' }).click();
+  await expect(comments.last()).toContainText('Von dir');
+
+  // Far below the minute after which the page would ask by itself, once Realtime sends.
+  await expect(async () => {
+    const id = await comment('ben', card, 'Stimmt, danke.');
+    await expect(comments.filter({ hasText: 'Stimmt, danke.' })).toHaveCount(1, { timeout: 3_000 });
+    await ok(takeBack('ben', id));
+    await expect(comments).toHaveCount(2, { timeout: 3_000 });
+  }).toPass({ timeout: 40_000 });
+
+  await comments.first().getByRole('button', { name: 'Ausblenden' }).click();
+  await expect(comments).toHaveCount(1);
+  expect(await read('anna', card)).toContainEqual([null, false]);
+  await page.getByRole('link', { name: 'Alle Fragen' }).click();
+  const hiddenOne = page.getByRole('listitem').filter({ hasText: 'eher das Diastolikum?' });
+  await hiddenOne.first().getByRole('button', { name: 'Wieder einblenden' }).click();
+  await expect(page.getByText('Wieder eingeblendet.')).toBeVisible();
+
+  await page.goto(`/recall/${ROOM}/${card}`);
+  await expect(comments).toHaveCount(2);
+  await comments.last().getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.getByText('Gelöscht.')).toBeVisible();
+  await expect(comments).toHaveText(['Ist es nicht eher das Diastolikum?Ausblenden']);
+  expect(problems).toEqual([]);
 });

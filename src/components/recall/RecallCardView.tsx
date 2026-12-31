@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/ds/States';
 import { MergeRecallCards } from '@/components/recall/MergeRecallCards';
 import { NextRecallQuestion } from '@/components/recall/NextRecallQuestion';
 import { RecallAsQuestion } from '@/components/recall/RecallAsQuestion';
+import { RecallComments } from '@/components/recall/RecallComments';
 import { RecallImages } from '@/components/recall/RecallImages';
 import { RecallSection } from '@/components/recall/RecallSection';
 import { RecallTogether } from '@/components/recall/RecallTogether';
@@ -38,7 +39,11 @@ export function RecallCardView({
   isOpen: boolean;
   isAdmin: boolean;
 }) {
-  const { entries, allEntries, shownOn, isError, refetch } = useRecallCard(room.id, cardId, live);
+  const { entries, allEntries, comments, shownOn, isError, refetch } = useRecallCard(
+    room.id,
+    cardId,
+    live,
+  );
   const { takenOver, isWaiting } = useTakenOverCards(room.id, live);
   const arrive = useArrival();
   const titleRef = useRef<HTMLHeadingElement | null>(null);
@@ -84,7 +89,7 @@ export function RecallCardView({
     </Button>
   );
 
-  if (!entries || !allEntries || isWaiting) {
+  if (!entries || !allEntries || !comments || isWaiting) {
     return (
       <>
         {back}
@@ -107,6 +112,17 @@ export function RecallCardView({
       kind={kind}
       entries={entries}
       mayBeQuestion={mayBeQuestion}
+      isOpen={isOpen}
+      isAdmin={isAdmin}
+    />
+  );
+  const commentsHere = (
+    <RecallComments
+      roomId={room.id}
+      cardId={cardId}
+      cardsHere={cardsHere}
+      comments={comments}
+      isGone={isGone}
       isOpen={isOpen}
       isAdmin={isAdmin}
     />
@@ -166,10 +182,14 @@ export function RecallCardView({
         />
       )}
       {isGone ? (
-        <EmptyState
-          title="Hier steht nichts mehr"
-          description="Alles zu dieser Frage wurde zurückgenommen oder ausgeblendet, oder der Link ist unvollständig."
-        />
+        <>
+          <EmptyState
+            title="Hier steht nichts mehr"
+            description="Alles zu dieser Frage wurde zurückgenommen oder ausgeblendet, oder der Link ist unvollständig."
+          />
+          {/* Somebody may want to take theirs back, or an admin to hide one. */}
+          {commentsHere}
+        </>
       ) : (
         <>
           {isOpen && hint.length > 0 && (
@@ -197,6 +217,7 @@ export function RecallCardView({
             isOpen={isOpen}
             isAdmin={isAdmin}
           />
+          {commentsHere}
           {section('topic')}
           {section('number')}
           {isOpen && (

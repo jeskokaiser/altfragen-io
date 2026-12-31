@@ -249,8 +249,8 @@ const answerForFile = (tables: Tables, request: Request) => {
 /**
  * The functions for writing down an exam together, in short. `tables.recall_entries`
  * holds the numbers, and with each text what the logged-in user has done, as the page
- * reads it. The rest of the rules need the real functions, see
- * e2e/testproject/recall-rooms.spec.ts.
+ * reads it, and `tables.recall_comments` whether the user wrote it (`is_own`). The rest of
+ * the rules need the real functions, see e2e/testproject/recall-rooms.spec.ts.
  */
 const recallFunctions: Record<string, (tables: Tables, call: Row) => unknown> = {
   save_recall_room: (tables, call) => {
@@ -368,10 +368,50 @@ const recallFunctions: Record<string, (tables: Tables, call: Row) => unknown> = 
     const hidden = (tables.recall_hidden_texts ??= []);
     const known = hidden.findIndex((row) => row.entry_id === p_entry_id);
     if (p_hide && entry.body !== null) {
-      hidden.push({ entry_id: p_entry_id, body: entry.body, recall_entries: entry });
+      const hidden_at = new Date().toISOString();
+      hidden.push({ entry_id: p_entry_id, body: entry.body, hidden_at, recall_entries: entry });
       entry.body = null;
     } else if (!p_hide && known >= 0) {
       entry.body = hidden.splice(known, 1)[0].body;
+    }
+  },
+  load_recall_comments: (tables, { p_card_id }) => {
+    const topOf = (id: unknown): unknown => {
+      const into = (tables.recall_cards ?? []).find((row) => row.id === id)?.merged_into;
+      return into ? topOf(into) : id;
+    };
+    return (tables.recall_comments ?? [])
+      .filter((row) => topOf(row.card_id) === topOf(p_card_id))
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  },
+  add_recall_comment: (tables, { p_id, p_card_id, p_body }) => {
+    const comments = (tables.recall_comments ??= []);
+    if (comments.some((row) => row.id === p_id)) return;
+    const now = new Date().toISOString();
+    comments.push({
+      id: p_id,
+      room_id: tables.recall_cards.find((row) => row.id === p_card_id)?.room_id,
+      card_id: p_card_id,
+      body: p_body,
+      is_own: true,
+      created_at: now,
+      updated_at: now,
+    });
+  },
+  take_back_recall_comment: (tables, { p_comment_id }) => {
+    tables.recall_comments.find((row) => row.id === p_comment_id)!.body = null;
+  },
+  hide_recall_comment: (tables, { p_comment_id, p_hide }) => {
+    const comment = tables.recall_comments.find((row) => row.id === p_comment_id)!;
+    const hidden = (tables.recall_hidden_comments ??= []);
+    const known = hidden.findIndex((row) => row.comment_id === p_comment_id);
+    if (p_hide && comment.body !== null) {
+      const hidden_at = new Date().toISOString();
+      const { body } = comment;
+      hidden.push({ comment_id: p_comment_id, body, hidden_at, recall_comments: comment });
+      comment.body = null;
+    } else if (!p_hide && known >= 0) {
+      comment.body = hidden.splice(known, 1)[0].body;
     }
   },
   merge_recall_cards: (tables, { p_card_id, p_into_card_id }) => {
@@ -599,14 +639,14 @@ export const login = async (page: Page, tables: Tables) => {
 };
 
 /**
- * Realtime as far as the app uses it: changes of one table, for whoever has joined with a
- * filter `column=eq.value` that fits. Call it after `login` and before the page that
+ * Realtime as far as the app uses it: changes of tables, for whoever has joined for them with
+ * a filter `column=eq.value` that fits. Call it after `login` and before the page that
  * listens is loaded.
  */
 export const fakeRealtime = async (page: Page) => {
   const sockets = new Set<WebSocketRoute>();
   /** By their topic, which the app never uses twice. */
-  const channels = new Map<string, { socket: WebSocketRoute; filter: string }>();
+  const channels = new Map<string, { socket: WebSocketRoute; changes: Row[] }>();
   let joined = 0;
   let isReachable = true;
 
@@ -622,10 +662,13 @@ export const fakeRealtime = async (page: Page) => {
         const reply = (response: object) => send('phx_reply', { status: 'ok', response }, ref);
 
         if (event === 'phx_join') {
-          const [change] = payload.config.postgres_changes;
-          channels.set(topic, { socket, filter: change.filter });
+          const changes = payload.config.postgres_changes.map((change: Row, n: number) => ({
+            id: n + 1,
+            ...change,
+          }));
+          channels.set(topic, { socket, changes });
           joined += 1;
-          reply({ postgres_changes: [{ id: 1, ...change }] });
+          reply({ postgres_changes: changes });
           send('system', { extension: 'postgres_changes', status: 'ok' });
         } else if (event === 'phx_leave') {
           channels.delete(topic);
@@ -642,12 +685,20 @@ export const fakeRealtime = async (page: Page) => {
     joined: () => joined,
     listening: () => channels.size,
     /** Send the row as it is now to everybody whose filter it fits. */
-    send: (table: string, { recall_confirmations: _, recall_votes: __, ...row }: Row) => {
+    send: (
+      table: string,
+      { recall_confirmations: _, recall_votes: __, is_own: ___, ...row }: Row,
+    ) => {
       const placed = table === 'recall_entries' ? withPlace(row) : row;
       const record = { ...placed, updated_at: new Date().toISOString() };
-      for (const [topic, { socket, filter }] of channels) {
-        const [column, value] = filter.split('=eq.');
-        if (String(row[column]) !== value) continue;
+      for (const [topic, { socket, changes }] of channels) {
+        const ids = changes
+          .filter((change) => {
+            const [column, value] = String(change.filter).split('=eq.');
+            return change.table === table && String(row[column]) === value;
+          })
+          .map(({ id }) => id);
+        if (ids.length === 0) continue;
         const data = {
           schema: 'public',
           table,
@@ -656,7 +707,7 @@ export const fakeRealtime = async (page: Page) => {
           record,
           old_record: { id: row.id },
         };
-        const payload = { ids: [1], data };
+        const payload = { ids, data };
         socket.send(JSON.stringify({ topic, event: 'postgres_changes', payload, ref: null }));
       }
     },

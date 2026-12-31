@@ -112,11 +112,11 @@ export function RecallCardList({
   const addCard = async (topic: string) => {
     // Sent again it must stay the same card, because maybe only the reply got lost.
     // Another keyword is another question.
-    const card = draft.sentAs?.topic === topic ? draft.sentAs : { id: crypto.randomUUID(), topic };
-    change({ sentAs: card });
-    await add.mutateAsync({ ...card, roomId: room.id });
+    const { id } = draft.sentAs?.text === topic ? draft.sentAs : { id: crypto.randomUUID() };
+    change({ sentAs: { id, text: topic } });
+    await add.mutateAsync({ id, topic, roomId: room.id });
     // Whoever has moved on meanwhile stays where they are.
-    if (viewRef.current) navigate(`/recall/${room.id}/${card.id}`);
+    if (viewRef.current) navigate(`/recall/${room.id}/${id}`);
   };
 
   const cards = groupRecallCards(entries ?? [], dataUpdatedAt);

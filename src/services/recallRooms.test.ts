@@ -7,11 +7,15 @@ vi.mock('@/integrations/supabase/client', async () => ({
 
 import {
   addRecallCard,
+  addRecallComment,
   addRecallEntry,
   confirmRecallEntry,
+  hideRecallComment,
   hideRecallEntry,
+  loadHiddenRecallComments,
   loadHiddenRecallTexts,
   loadRecallCard,
+  loadRecallComments,
   loadRecallEntries,
   loadRecallRoom,
   loadRecallRooms,
@@ -19,6 +23,7 @@ import {
   mergeRecallCards,
   saveRecallRoom,
   splitRecallCard,
+  takeBackRecallComment,
   voteRecallEntry,
 } from './recallRooms';
 
@@ -28,6 +33,7 @@ const filtersOf = (table: string, n = 0) => {
   return ops.filter(({ method }) => ['eq', 'is', 'not'].includes(method)).map(({ args }) => args);
 };
 
+const AT = '2027-02-15T13:00:00Z';
 const row = {
   id: 'e1',
   card_id: 'c1',
@@ -215,11 +221,16 @@ describe('loadHiddenRecallTexts', () => {
   it('reads those of one room, with the question each belongs to', async () => {
     queueResponse('recall_hidden_texts', {
       data: [
-        { entry_id: 'e1', body: 'Unsinn', recall_entries: { shown_on: 'c1', kind: 'answer' } },
+        {
+          entry_id: 'e1',
+          body: 'Unsinn',
+          hidden_at: AT,
+          recall_entries: { shown_on: 'c1', kind: 'answer' },
+        },
       ],
     });
     expect(await loadHiddenRecallTexts('r1')).toEqual([
-      { entryId: 'e1', cardId: 'c1', kind: 'answer', body: 'Unsinn' },
+      { id: 'e1', cardId: 'c1', kind: 'answer', body: 'Unsinn', hiddenAt: AT },
     ]);
     expect(filtersOf('recall_hidden_texts')).toEqual([
       ['recall_entries.room_id', 'r1'],
@@ -234,6 +245,71 @@ describe('loadHiddenRecallTexts', () => {
   it('throws when the read fails', async () => {
     queueResponse('recall_hidden_texts', { error: { message: 'boom' } });
     await expect(loadHiddenRecallTexts('r1')).rejects.toEqual({ message: 'boom' });
+  });
+});
+
+describe('comments', () => {
+  const comment = {
+    id: 'k1',
+    card_id: 'c2',
+    body: 'Laut Skript nicht.',
+    created_at: '2027-02-15T12:00:00Z',
+    updated_at: '2027-02-15T12:05:00Z',
+  };
+
+  it('reads those of a card, and tells the own ones and which have been taken back', async () => {
+    const back = { ...comment, id: 'k2', body: null, is_own: true };
+    queueResponse('load_recall_comments', { data: [{ ...comment, is_own: false }, back] });
+    const read = {
+      id: 'k1',
+      cardId: 'c2',
+      body: 'Laut Skript nicht.',
+      createdAt: '2027-02-15T12:00:00Z',
+      updatedAt: '2027-02-15T12:05:00Z',
+      isOwn: false,
+    };
+    expect(await loadRecallComments('c1')).toEqual([
+      read,
+      { ...read, id: 'k2', body: '', isOwn: true },
+    ]);
+    expect(argsOf('load_recall_comments')).toEqual([{ p_card_id: 'c1' }]);
+  });
+
+  it('finds none with a mistyped link, and throws when the read fails', async () => {
+    queueResponse('load_recall_comments', { error: { code: '22P02' } });
+    expect(await loadRecallComments('kaputt')).toEqual([]);
+    queueResponse('load_recall_comments', { error: { message: 'boom' } });
+    await expect(loadRecallComments('c1')).rejects.toEqual({ message: 'boom' });
+  });
+
+  it('reads the hidden ones of one room, with the card each was written on', async () => {
+    queueResponse('recall_hidden_comments', {
+      data: [
+        { comment_id: 'k1', body: 'Unsinn', hidden_at: AT, recall_comments: { card_id: 'c2' } },
+      ],
+    });
+    expect(await loadHiddenRecallComments('r1')).toEqual([
+      { id: 'k1', cardId: 'c2', kind: 'comment', body: 'Unsinn', hiddenAt: AT },
+    ]);
+    expect(filtersOf('recall_hidden_comments')).toEqual([['recall_comments.room_id', 'r1']]);
+    const [{ args }] = queriesFor('recall_hidden_comments')[0].ops;
+    expect(args[0]).toContain('recall_comments!inner(');
+    queueResponse('recall_hidden_comments', { error: { message: 'boom' } });
+    await expect(loadHiddenRecallComments('r1')).rejects.toEqual({ message: 'boom' });
+  });
+
+  it('passes on what is said, taken back and hidden', async () => {
+    queueResponse('add_recall_comment', { status: 204 });
+    queueResponse('take_back_recall_comment', { status: 204 });
+    queueResponse('hide_recall_comment', { status: 204 });
+    await addRecallComment({ id: 'k1', cardId: 'c1', body: 'Eher die Aorta' });
+    await takeBackRecallComment('k1');
+    await hideRecallComment('k1', true);
+    expect(argsOf('add_recall_comment')).toEqual([
+      { p_id: 'k1', p_card_id: 'c1', p_body: 'Eher die Aorta' },
+    ]);
+    expect(argsOf('take_back_recall_comment')).toEqual([{ p_comment_id: 'k1' }]);
+    expect(argsOf('hide_recall_comment')).toEqual([{ p_comment_id: 'k1', p_hide: true }]);
   });
 });
 

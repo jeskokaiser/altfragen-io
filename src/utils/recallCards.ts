@@ -1,5 +1,7 @@
 import type {
+  OwnRecallComment,
   OwnRecallEntry,
+  RecallComment,
   RecallEntry,
   RecallImageKind,
   RecallKind,
@@ -31,6 +33,11 @@ export interface SentRecallEntry extends RecallEntry {
   receivedAt: number;
 }
 
+/** The same for a comment. */
+export interface SentRecallComment extends RecallComment {
+  receivedAt: number;
+}
+
 /** What a read of one card has brought. */
 export interface ReadRecallCard {
   /** Before the read went out, so it knows everything that was sent before. */
@@ -42,26 +49,33 @@ export interface ReadRecallCard {
   entries: OwnRecallEntry[];
 }
 
+/** The comments it has brought with it. */
+export interface ReadRecallComments extends ReadRecallCard {
+  comments: OwnRecallComment[];
+}
+
 export const RECALL_IMAGE_KINDS: RecallImageKind[] = ['question_image', 'solution_image'];
 
-export const isRecallImage = (kind: RecallKind) =>
+export const isRecallImage = (kind: string): kind is RecallImageKind =>
   RECALL_IMAGE_KINDS.some((imageKind) => imageKind === kind);
 
-const byAge = (a: RecallEntry, b: RecallEntry) => Date.parse(a.createdAt) - Date.parse(b.createdAt);
+/** An entry or a comment. */
+type RecallText = Pick<RecallEntry, 'id' | 'body' | 'createdAt' | 'updatedAt'>;
 
-const isNewer = (a: RecallEntry, b: RecallEntry) =>
-  Date.parse(a.updatedAt) > Date.parse(b.updatedAt);
+const byAge = (a: RecallText, b: RecallText) => Date.parse(a.createdAt) - Date.parse(b.createdAt);
+
+const isNewer = (a: RecallText, b: RecallText) => Date.parse(a.updatedAt) > Date.parse(b.updatedAt);
 
 /**
  * The texts as they are now, oldest first: what was read, brought up to date with what
  * was `sent` since. A read can be the newer one of the two, when it was asked for later.
  * `asOwn` says what this user has done with a text that no read has brought yet.
  */
-export const currentTexts = <Entry extends RecallEntry>(
-  read: Entry[],
-  sent: ReadonlyMap<string, RecallEntry>,
-  asOwn: (entry: RecallEntry) => Entry,
-): Entry[] => {
+export const currentTexts = <Own extends RecallText, Sent extends RecallText>(
+  read: Own[],
+  sent: ReadonlyMap<string, Sent>,
+  asOwn: (text: Sent) => Own,
+): Own[] => {
   const readIds = new Set(read.map(({ id }) => id));
   return [
     ...read.map((entry) => {
@@ -110,6 +124,26 @@ export const textsOnCard = (
   );
   const nothingOwn = { isAuthor: false, isConfirmed: false, isVotedFor: false };
   return currentTexts(entries, new Map(onCard), (entry) => ({ ...entry, ...nothingOwn }));
+};
+
+/**
+ * The comments on the card that was read, and on all put together with it, as they are now.
+ * Not for a card that `hasMoved`.
+ */
+export const commentsOnCard = (
+  { askedAt, cardId, shownOn, entries, comments }: ReadRecallComments,
+  sent: ReadonlyMap<string, SentRecallComment>,
+): OwnRecallComment[] => {
+  const read = new Set(comments.map(({ id }) => id));
+  // Unlike a text, a comment does not say which card shows it. An empty text does not help:
+  // it stays here when its card is taken off. What is said on a card with nothing else on
+  // it comes with the next read.
+  const texts = entries.filter(({ body }) => body !== '');
+  const cards = new Set([cardId, shownOn, ...[...texts, ...comments].map((one) => one.cardId)]);
+  const onCard = [...sent].filter(
+    ([id, now]) => read.has(id) || (cards.has(now.cardId) && now.receivedAt > askedAt),
+  );
+  return currentTexts(comments, new Map(onCard), (comment) => ({ ...comment, isOwn: false }));
 };
 
 /**

@@ -3,7 +3,9 @@ import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/services/fetchAllRows';
 import type {
   HiddenRecallText,
+  OwnRecallComment,
   OwnRecallEntry,
+  RecallComment,
   RecallEntry,
   RecallKind,
   RecallRoom,
@@ -50,6 +52,22 @@ const toEntry = (row: EntryRow): RecallEntry => ({
   body: row.body ?? '',
   confirmedBy: row.confirmed_by,
   votes: row.votes,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+interface CommentRow {
+  id: string;
+  card_id: string;
+  body: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const toComment = (row: CommentRow): RecallComment => ({
+  id: row.id,
+  cardId: row.card_id,
+  body: row.body ?? '',
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -169,6 +187,21 @@ export const loadRecallCard = async (
   return other ? loadRecallCard(roomId, other, userId) : { shownOn: cardId, entries };
 };
 
+/**
+ * What people say about a card and all that are put together with it, the oldest first, also
+ * the empty ones that have been taken back.
+ */
+export const loadRecallComments = async (cardId: string): Promise<OwnRecallComment[]> => {
+  const { data, error } = await supabase
+    .schema('api')
+    .rpc('load_recall_comments', { p_card_id: cardId })
+    .abortSignal(timeout());
+  if (error?.code === NOT_A_UUID) return [];
+  if (error) throw error;
+
+  return data.map((row) => ({ ...toComment(row), isOwn: row.is_own }));
+};
+
 /** The cards of a room that have become questions, the oldest question first. */
 export const loadTakenOverCards = async (roomId: string): Promise<TakenOverRecallCard[]> => {
   const { data, error } = await supabase
@@ -191,15 +224,24 @@ export const loadTakenOverCards = async (roomId: string): Promise<TakenOverRecal
 const RECONNECT_MS = 5_000;
 
 /**
- * Tells of every change to a text of the room, whoever makes it, until the returned
- * function is called. `onLive` says whether it can at the moment. Nothing is sent again:
- * what has happened before `onLive(true)` only a read finds out.
+ * Tells of every change to a text or a comment of the room, whoever makes it, until the
+ * returned function is called. `onLive` says whether it can at the moment. Nothing is sent
+ * again: what has happened before `onLive(true)` only a read finds out.
  */
-export const watchRecallEntries = (
+export const watchRecallRoom = (
   roomId: string,
-  onEntry: (entry: RecallEntry) => void,
-  onLive: (isLive: boolean) => void,
+  {
+    onEntry,
+    onComment,
+    onLive,
+  }: {
+    onEntry: (entry: RecallEntry) => void;
+    onComment: (comment: RecallComment) => void;
+    onLive: (isLive: boolean) => void;
+  },
 ): (() => void) => {
+  const changesOf = (table: string) =>
+    ({ event: '*', schema: 'public', table, filter: `room_id=eq.${roomId}` }) as const;
   let current: RealtimeChannel | null = null;
   let reconnecting: ReturnType<typeof setTimeout> | undefined;
   let hasStopped = false;
@@ -223,19 +265,13 @@ export const watchRecallEntries = (
     const channel = supabase.channel(`recall/${roomId}/${crypto.randomUUID()}`);
     current = channel;
     channel
-      .on<EntryRow>(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'recall_entries',
-          filter: `room_id=eq.${roomId}`,
-        },
-        // Without a text in it: a row deleted by hand, or one too large to send.
-        ({ new: row }) => {
-          if (channel === current && 'body' in row) onEntry(toEntry(row));
-        },
-      )
+      // Without a text in it: a row deleted by hand, or one too large to send.
+      .on<EntryRow>('postgres_changes', changesOf('recall_entries'), ({ new: row }) => {
+        if (channel === current && 'body' in row) onEntry(toEntry(row));
+      })
+      .on<CommentRow>('postgres_changes', changesOf('recall_comments'), ({ new: row }) => {
+        if (channel === current && 'body' in row) onComment(toComment(row));
+      })
       // "SUBSCRIBED" comes seconds before the database really sends anything.
       .on('system', {}, ({ extension, status }) => {
         if (channel === current && extension === 'postgres_changes') onLive(status === 'ok');
@@ -260,24 +296,41 @@ export const watchRecallEntries = (
   };
 };
 
-/** What an admin has hidden in this room, the newest first. For everybody else nothing. */
+/** The texts an admin has hidden in this room. For everybody else nothing. */
 export const loadHiddenRecallTexts = async (roomId: string): Promise<HiddenRecallText[]> => {
   const { data, error } = await supabase
     .from('recall_hidden_texts')
-    .select('entry_id, body, recall_entries!inner(shown_on, kind)')
+    .select('entry_id, body, hidden_at, recall_entries!inner(shown_on, kind)')
     .eq('recall_entries.room_id', roomId)
     // Hidden on several cards that have been put together it is still one text.
     .is('recall_entries.same_as', null)
-    .order('hidden_at', { ascending: false })
-    .order('entry_id')
     .abortSignal(timeout());
   if (error) throw error;
 
-  return data.map(({ entry_id, body, recall_entries: entry }) => ({
-    entryId: entry_id,
+  return data.map(({ entry_id, body, hidden_at, recall_entries: entry }) => ({
+    id: entry_id,
     cardId: entry.shown_on,
     kind: entry.kind as RecallKind,
     body,
+    hiddenAt: hidden_at,
+  }));
+};
+
+/** The same for comments. */
+export const loadHiddenRecallComments = async (roomId: string): Promise<HiddenRecallText[]> => {
+  const { data, error } = await supabase
+    .from('recall_hidden_comments')
+    .select('comment_id, body, hidden_at, recall_comments!inner(card_id)')
+    .eq('recall_comments.room_id', roomId)
+    .abortSignal(timeout());
+  if (error) throw error;
+
+  return data.map(({ comment_id, body, hidden_at, recall_comments: comment }) => ({
+    id: comment_id,
+    cardId: comment.card_id,
+    kind: 'comment',
+    body,
+    hiddenAt: hidden_at,
   }));
 };
 
@@ -353,6 +406,37 @@ export const hideRecallEntry = async (entryId: string, hide: boolean) =>
     await supabase
       .schema('api')
       .rpc('hide_recall_entry', { p_entry_id: entryId, p_hide: hide })
+      .abortSignal(timeout()),
+  );
+
+/** Says something about a card. The caller makes the id. */
+export const addRecallComment = async (comment: { id: string; cardId: string; body: string }) =>
+  expectNothing(
+    await supabase
+      .schema('api')
+      .rpc('add_recall_comment', {
+        p_id: comment.id,
+        p_card_id: comment.cardId,
+        p_body: comment.body,
+      })
+      .abortSignal(timeout()),
+  );
+
+/** Deletes an own comment for good. */
+export const takeBackRecallComment = async (commentId: string) =>
+  expectNothing(
+    await supabase
+      .schema('api')
+      .rpc('take_back_recall_comment', { p_comment_id: commentId })
+      .abortSignal(timeout()),
+  );
+
+/** Hides a comment from everybody but the admins, or shows it again. Only for an admin. */
+export const hideRecallComment = async (commentId: string, hide: boolean) =>
+  expectNothing(
+    await supabase
+      .schema('api')
+      .rpc('hide_recall_comment', { p_comment_id: commentId, p_hide: hide })
       .abortSignal(timeout()),
   );
 

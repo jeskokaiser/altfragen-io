@@ -21,6 +21,8 @@ interface RecallEntryFormProps {
   hint?: string;
   submitLabel: string;
   maxLength: number;
+  /** What it means that the database refuses the text itself. */
+  invalid?: string;
   /** One line sends with Enter. */
   field: 'line' | 'text' | 'number';
   autoFocus?: boolean;
@@ -42,6 +44,7 @@ export function RecallEntryForm({
   hint,
   submitLabel,
   maxLength,
+  invalid = 'Dieser Text lässt sich so nicht speichern.',
   field,
   autoFocus,
   isOpen,
@@ -54,6 +57,7 @@ export function RecallEntryForm({
   const { draft, change, clear } = useRecallDraft(place);
   const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const areaRef = useRef<HTMLTextAreaElement>(null);
   const text = draft.text.trim();
 
   const submit = async (event: FormEvent) => {
@@ -71,12 +75,12 @@ export function RecallEntryForm({
       await onSubmit(text);
       // Not when somebody types elsewhere by now.
       if (formRef.current?.contains(document.activeElement)) {
-        (focusAfter ?? inputRef).current?.focus();
+        (focusAfter ?? (field === 'text' ? areaRef : inputRef)).current?.focus();
       }
       clear();
       onStored?.();
     } catch (failure) {
-      const error = recallErrorText(failure, 'Dieser Text lässt sich so nicht speichern.');
+      const error = recallErrorText(failure, invalid);
       change({ isSaving: false, error });
       if (!formRef.current) {
         const start = text.length > 40 ? `${text.slice(0, 40)}…` : text;
@@ -103,7 +107,13 @@ export function RecallEntryForm({
       <Label htmlFor={id}>{label}</Label>
       {field === 'text' ? (
         // Below 16 px an iPhone zooms into the page.
-        <Textarea {...shared} rows={3} className="text-base md:text-sm" onChange={type} />
+        <Textarea
+          {...shared}
+          ref={areaRef}
+          rows={3}
+          className="text-base md:text-sm"
+          onChange={type}
+        />
       ) : (
         <Input
           {...shared}

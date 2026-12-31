@@ -827,14 +827,16 @@ begin
   end if;
   reset role;
 
-  -- Nothing about persons outside the rows themselves, see docs/modernisation.md.
+  -- Nothing about persons and nothing they have written outside the rows themselves, see
+  -- docs/modernisation.md. Any table of a room, so that a new one is noticed as well.
   v_checks := v_checks + 1;
-  if (
-    select count(*) from pg_catalog.pg_attribute as a
-    where a.attrelid in ('public.recall_comment_authors'::regclass, 'public.recall_confirmations'::regclass, 'public.recall_votes'::regclass)
-      and a.attname = 'user_id' and a.attstattarget = 0
-  ) <> 3 then
-    v_wrong := v_wrong || 'statistics about persons'::text;
+  select string_agg(format('%s.%s', a.attrelid::regclass, a.attname), ' ') into v_got
+  from pg_catalog.pg_attribute as a
+  join pg_catalog.pg_class as c on c.oid = a.attrelid
+  where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'recall\_%'
+    and a.attname in ('user_id', 'body', 'text_key') and a.attstattarget is distinct from 0;
+  if v_got is not null then
+    v_wrong := v_wrong || format('statistics about persons or texts: %s', v_got);
   end if;
 
   -- Otherwise Realtime leaves them out of long texts.

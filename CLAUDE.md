@@ -237,7 +237,8 @@ university reads these four, so nothing in them may say who wrote it: persons ar
 in the room (`useRecallLive`), so the database limits how fast one person writes there.
 A text is taken back by emptying it, never by deleting the row. One that an admin hides is
 empty as well and moves to `recall_hidden_texts` (a comment to `recall_hidden_comments`), which only admins read.
-No page shows comments yet.
+Comments are shown on their card (`RecallComments.tsx`), not in training yet. A new column for a
+text or a person needs `set statistics 0` before the first row is written.
 Two cards about the same question can be put together: a text is shown on `shown_on`, not on
 its `card_id`, and not at all when it has a `same_as`. `src/utils/recallCards.ts` does so for
 the page. An image is an entry too (`question_image`, `solution_image`), whose `body` names its

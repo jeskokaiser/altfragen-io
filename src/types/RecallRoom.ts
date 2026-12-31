@@ -41,13 +41,33 @@ export interface RecallEntry {
   updatedAt: string;
 }
 
-/** A text or an image an admin has hidden. Nobody else can see it. */
-export interface HiddenRecallText {
-  entryId: string;
-  /** The card it would be shown on. */
+/** What somebody says about a card, to find out which answer is right. Nobody learns who. */
+export interface RecallComment {
+  /** Made by whoever writes it. */
+  id: string;
+  /** The card it was written on. It is shown on that one and on all put together with it. */
   cardId: string;
-  kind: RecallKind;
+  /** Empty once it has been taken back or hidden. */
   body: string;
+  createdAt: string;
+  /** As for an entry. */
+  updatedAt: string;
+}
+
+/** A comment, and whether this user wrote it. */
+export interface OwnRecallComment extends RecallComment {
+  isOwn: boolean;
+}
+
+/** A text, an image or a comment an admin has hidden. Nobody else can see it. */
+export interface HiddenRecallText {
+  /** Of the entry or the comment. */
+  id: string;
+  /** The card it would be shown on. For a comment the one it was written on. */
+  cardId: string;
+  kind: RecallKind | 'comment';
+  body: string;
+  hiddenAt: string;
 }
 
 /** A card that has become a question of the university. That happens once, by itself. */

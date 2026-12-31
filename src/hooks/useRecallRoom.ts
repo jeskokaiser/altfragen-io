@@ -5,14 +5,16 @@ import { useAuth } from '@/contexts/AuthContext';
 import { retryUnlessRefused } from '@/hooks/useTrainingSessions';
 import { reportError } from '@/lib/errorReporting';
 import {
+  loadHiddenRecallComments,
   loadHiddenRecallTexts,
   loadRecallCard,
+  loadRecallComments,
   loadRecallEntries,
   loadRecallRoom,
   loadRecallRooms,
   loadTakenOverCards,
   saveRecallRoom,
-  watchRecallEntries,
+  watchRecallRoom,
 } from '@/services/recallRooms';
 import {
   loadRecallImage,
@@ -20,10 +22,12 @@ import {
   removeRecallImages,
 } from '@/services/recallImages';
 import {
+  commentsOnCard,
   currentTexts,
   hasMoved,
   ownTexts,
   textsOnCard,
+  type SentRecallComment,
   type SentRecallEntry,
 } from '@/utils/recallCards';
 
@@ -85,40 +89,48 @@ export const useSaveRecallRoom = () => {
 
 /** What has been sent since the page is open: the newest state of each text, by its id. */
 type Sent = ReadonlyMap<string, SentRecallEntry>;
+type SentComments = ReadonlyMap<string, SentRecallComment>;
 
 export interface RecallLive {
   /** Whether changes are being sent at the moment. */
   isLive: boolean;
   sent: Sent;
+  /** The same for comments. */
+  sentComments: SentComments;
 }
 
-/** What everybody in the room writes, confirms and votes for, as soon as it happens. */
+/** What everybody in the room writes, says, confirms and votes for, as soon as it happens. */
 export const useRecallLive = (roomId: string): RecallLive => {
   const userId = useAuth().user?.id;
   const queryClient = useQueryClient();
   const [isLive, setIsLive] = useState(false);
   const [sent, setSent] = useState<Sent>(new Map());
+  const [sentComments, setSentComments] = useState<SentComments>(new Map());
   useEffect(() => {
     if (!userId) return;
-    const stop = watchRecallEntries(
-      roomId,
-      (entry) => {
+    const stop = watchRecallRoom(roomId, {
+      onEntry: (entry) => {
         const receivedAt = performance.now();
         setSent((before) => new Map(before).set(entry.id, { ...entry, receivedAt }));
       },
-      (isLiveNow) => {
+      onComment: (comment) => {
+        const receivedAt = performance.now();
+        setSentComments((before) => new Map(before).set(comment.id, { ...comment, receivedAt }));
+      },
+      onLive: (isLiveNow) => {
         setIsLive(isLiveNow);
         // Nobody has told what happened until now.
         if (isLiveNow) void queryClient.invalidateQueries({ queryKey: roomKey(userId, roomId) });
       },
-    );
+    });
     return () => {
       stop();
       setIsLive(false);
       setSent(new Map());
+      setSentComments(new Map());
     };
   }, [userId, roomId, queryClient]);
-  return { isLive, sent };
+  return { isLive, sent, sentComments };
 };
 
 /**
@@ -167,13 +179,22 @@ const writeKey = (cardId: string) => ['recall-write', cardId];
  * What one card shows, with what this user has done. If the card has been put to another
  * one it is what that one shows.
  */
-export const useRecallCard = (roomId: string, cardId: string, { isLive, sent }: RecallLive) => {
+export const useRecallCard = (
+  roomId: string,
+  cardId: string,
+  { isLive, sent, sentComments }: RecallLive,
+) => {
   const { user } = useAuth();
   const { data, isError, isFetching, refetch } = useQuery({
     queryKey: [...roomKey(user?.id, roomId), 'card', cardId],
     queryFn: async () => {
       const askedAt = performance.now();
-      return { askedAt, cardId, ...(await loadRecallCard(roomId, cardId, user!.id)) };
+      // In one read, so that nothing below the comments moves when they arrive.
+      const [card, comments] = await Promise.all([
+        loadRecallCard(roomId, cardId, user!.id),
+        loadRecallComments(cardId),
+      ]);
+      return { askedAt, cardId, ...card, comments };
     },
     enabled: !!user,
     ...live(isLive ? LIVE_EVERY_MS : CARD_EVERY_MS),
@@ -192,16 +213,20 @@ export const useRecallCard = (roomId: string, cardId: string, { isLive, sent }: 
     // One that is on its way already is enough. If it was too early this comes again.
     if (mustRead) void refetch({ cancelRefetch: false });
   }, [mustRead, askedAt, refetch]);
-  const [shown, setShown] = useState(sent);
-  if (shown !== sent && !isWaiting && !isWriting && !mustRead) setShown(sent);
+  const [shown, setShown] = useState({ sent, sentComments });
+  const isBehind = shown.sent !== sent || shown.sentComments !== sentComments;
+  if (isBehind && !isWaiting && !isWriting && !mustRead) setShown({ sent, sentComments });
   return useMemo(() => {
     // Read before this view was opened, and nothing shown yet that it could go on showing.
-    const texts = data && !hasMoved(data, shown) ? textsOnCard(data, shown) : undefined;
+    const isCurrent = data && !hasMoved(data, shown.sent);
+    const texts = isCurrent ? textsOnCard(data, shown.sent) : undefined;
     return {
       /** Each text once, oldest first. */
       entries: texts && ownTexts(texts),
       /** The same, but every text of each of the cards that have been put together. */
       allEntries: texts,
+      /** What people say about it, and about each of those cards, oldest first. */
+      comments: isCurrent ? commentsOnCard(data, shown.sentComments) : undefined,
       shownOn: data?.shownOn ?? cardId,
       isError,
       refetch,
@@ -209,12 +234,23 @@ export const useRecallCard = (roomId: string, cardId: string, { isLive, sent }: 
   }, [data, shown, cardId, isError, refetch]);
 };
 
-/** What is hidden in a room. Only an admin gets anything, so ask for nobody else. */
+/**
+ * What is hidden in a room, the last one first. Only an admin gets anything, so ask for
+ * nobody else.
+ */
 export const useHiddenRecallTexts = (roomId: string) => {
   const { user } = useAuth();
   return useQuery({
     queryKey: [...roomKey(user?.id, roomId), 'hidden'],
-    queryFn: () => loadHiddenRecallTexts(roomId),
+    queryFn: async () => {
+      const hidden = await Promise.all([
+        loadHiddenRecallTexts(roomId),
+        loadHiddenRecallComments(roomId),
+      ]);
+      return hidden
+        .flat()
+        .sort((a, b) => Date.parse(b.hiddenAt) - Date.parse(a.hiddenAt) || (a.id < b.id ? -1 : 1));
+    },
     enabled: !!user,
     ...live(ROOM_EVERY_MS),
   });
