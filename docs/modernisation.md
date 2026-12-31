@@ -1087,9 +1087,7 @@ and not exists (select 1 from public.recall_entries as e where o.name = 'recall-
   has hidden there. It takes the owner off no file called `recall-...`: one that has been replaced would
   be there to see again.
 - Once it is on a question, taking the image back or hiding it on the card no longer reaches it there, as
-  with a text. So a room must not open before its page shows images and lets people take them back and
-  hide them: one person is enough to put one on a question. The privacy
-  policy has to say so by then as well. Taken
+  with a text. One person is enough to put one there, which the privacy policy says as well (section 3). Taken
   off the question it can still be on a copy somebody has made, and no admin can delete the file. To
   remove one for good, delete it from `exam-images` in the dashboard and empty the field on every
   question that has it.
