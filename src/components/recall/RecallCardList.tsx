@@ -118,7 +118,7 @@ export function RecallCardList({
         className="mb-0 md:mb-0"
         eyebrow="Gedächtnisprotokoll"
         title={roomTitle(room)}
-        description="Schreibt gemeinsam auf, was ihr noch wisst. Auch Bruchstücke helfen. Andere sehen nicht, von wem ein Text ist."
+        description="Schreibt gemeinsam auf, was ihr noch wisst. Auch Bruchstücke helfen. Andere sehen nicht, wer was eingetragen hat."
       />
       {entries && isError && <RecallOffline />}
       {(isOpen || draft.text) && (

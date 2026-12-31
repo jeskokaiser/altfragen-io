@@ -70,10 +70,14 @@ const Privacy = () => {
                   sie bestätigt oder für eine Lösung gestimmt haben. Wer das war und von wem ein
                   Text stammt, wird ihnen nicht angezeigt. Wir speichern diese Zuordnung, damit jede
                   Person nur einmal zählt, damit Sie Ihre Einträge zurücknehmen können und um
-                  Missbrauch zu begrenzen. Aus bestätigten Texten können Fragen im gemeinsamen
-                  Fragenbestand Ihrer Universität werden. Blendet ein Admin Ihrer Universität einen
-                  Text aus, können ihn nur noch Admins lesen. Wir löschen ihn, sobald ihn niemand
-                  mehr bestätigt und niemand mehr für ihn stimmt.
+                  Missbrauch zu begrenzen. Für Bilder, die Sie zu einer Frage hochladen, gilt
+                  dasselbe. Ihr Browser verkleinert sie vorher und entfernt dabei Angaben der Kamera
+                  wie Aufnahmeort und Gerät. Hat eine zweite Person den Text einer Frage bestätigt,
+                  kann daraus automatisch eine Frage im gemeinsamen Fragenbestand Ihrer Universität
+                  werden. Die Antworten und Bilder dazu gehen mit, auch wenn sie sonst niemand
+                  bestätigt hat. Blendet ein Admin Ihrer Universität einen Text oder ein Bild aus,
+                  können das nur noch Admins sehen. Wir löschen es, sobald es niemand mehr bestätigt
+                  und niemand mehr dafür stimmt.
                 </li>
                 <li>
                   <strong>Nutzungsdaten:</strong> Trainings-Sessions, Ihre Antworten, Ihre
@@ -291,15 +295,16 @@ const Privacy = () => {
                   (Nutzungsbedingungen, Abschnitt 6.3).
                 </li>
                 <li>
-                  Dasselbe gilt für Ihre Texte, Bestätigungen und Stimmen in gemeinsamen
+                  Dasselbe gilt für Ihre Texte, Bilder, Bestätigungen und Stimmen in gemeinsamen
                   Gedächtnisprotokollen: Nach der Kontolöschung bleiben sie ohne Zuordnung zu Ihnen
                   erhalten.
                 </li>
                 <li>
-                  Nehmen Sie in einem Gedächtnisprotokoll einen Text zurück, löschen wir ihn, sobald
-                  ihn niemand mehr bestätigt und niemand mehr für ihn stimmt. Dass Sie dort einen
-                  Text eingetragen oder bestätigt hatten, speichern wir bis zur Löschung Ihres
-                  Kontos, um Missbrauch zu begrenzen. Zurückgenommene Stimmen löschen wir sofort.
+                  Nehmen Sie in einem Gedächtnisprotokoll einen Text oder ein Bild zurück, löschen
+                  wir es, sobald es niemand mehr bestätigt und niemand mehr dafür stimmt. Ist daraus
+                  schon eine Frage geworden, bleibt es dort erhalten. Dass Sie dort etwas
+                  eingetragen oder bestätigt hatten, speichern wir bis zur Löschung Ihres Kontos, um
+                  Missbrauch zu begrenzen. Zurückgenommene Stimmen löschen wir sofort.
                 </li>
                 <li>
                   Laufende Abonnements werden mit der Kontolöschung beendet (AGB § 5). Ihr

@@ -1,18 +1,32 @@
 import type { ReactNode } from 'react';
 import { Check, EyeOff, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { RecallImage } from '@/components/recall/RecallImage';
 import { Button } from '@/components/ui/button';
-import { ONLY_ADMINS, recallErrorText, useRecallWrite } from '@/hooks/useRecallRoom';
+import {
+  ONLY_ADMINS,
+  recallErrorText,
+  useRecallWrite,
+  useRemoveRecallImage,
+} from '@/hooks/useRecallRoom';
 import { cn } from '@/lib/utils';
 import { confirmRecallEntry, hideRecallEntry, voteRecallEntry } from '@/services/recallRooms';
 import type { OwnRecallEntry } from '@/types/RecallRoom';
+import { isRecallImage } from '@/utils/recallCards';
 
 /** The one who typed it counts as well, so it does not say "confirmed". */
-const remembered = ({ confirmedBy }: OwnRecallEntry) =>
+const remembered = (confirmedBy: number) =>
   confirmedBy === 1 ? '1 Person erinnert sich so' : `${confirmedBy} Personen erinnern sich so`;
 
-const ownOnly = ({ isAuthor }: OwnRecallEntry) =>
+const ownOnly = (isAuthor: boolean) =>
   isAuthor ? 'Von dir eingetragen, noch nicht bestätigt' : 'Nur du erinnerst dich noch so';
+
+/** Nobody remembers an image: it is one that is like it, or a drawing. */
+const found = (confirmedBy: number) =>
+  confirmedBy === 1 ? '1 Person findet das passend' : `${confirmedBy} Personen finden das passend`;
+
+const ownImageOnly = (isAuthor: boolean) =>
+  isAuthor ? 'Von dir hinzugefügt, noch nicht bestätigt' : 'Nur du findest das noch passend';
 
 function ToggleButton({
   pressed,
@@ -41,7 +55,7 @@ function ToggleButton({
   );
 }
 
-/** One text with what others say about it, and what one can do with it. */
+/** One text or image with what others say about it, and what one can do with it. */
 export function RecallEntryItem({
   roomId,
   cardId,
@@ -70,6 +84,8 @@ export function RecallEntryItem({
     { roomId, cardId, untilShown: true },
     (change: () => Promise<void>) => change(),
   );
+  const removeImage = useRemoveRecallImage();
+  const isImage = isRecallImage(entry.kind);
   /** Says whether it was stored. */
   const run = async (change: () => Promise<void>, refused?: string) => {
     if (write.isPending) return false;
@@ -78,12 +94,20 @@ export function RecallEntryItem({
       return true;
     } catch (error) {
       // Also when the user has gone on to another question.
-      toast.error(recallErrorText(error, 'Dieser Text wurde gerade zurückgenommen.', refused));
+      const isGone = `${isImage ? 'Dieses Bild' : 'Dieser Text'} wurde gerade zurückgenommen.`;
+      toast.error(recallErrorText(error, isGone, refused));
       return false;
     }
   };
+  const takeBack = () =>
+    run(async () => {
+      await confirmRecallEntry(entry.id, false);
+      // At once, before the page is closed. Always, because only the storage knows whether
+      // anybody else still stands behind it.
+      if (isImage) removeImage.mutate(entry.id);
+    });
   const remove = async () => {
-    if (await run(() => confirmRecallEntry(entry.id, false))) onLeaving(false);
+    if (await takeBack()) onLeaving(false);
   };
   const hide = async () => {
     if (await run(() => hideRecallEntry(entry.id, true), ONLY_ADMINS)) onLeaving(true);
@@ -95,7 +119,11 @@ export function RecallEntryItem({
 
   return (
     <li className={cn('space-y-3 p-4 transition-opacity', write.isPending && 'opacity-60')}>
-      <p className="whitespace-pre-wrap break-words text-base leading-relaxed">{entry.body}</p>
+      {isImage ? (
+        <RecallImage kind={entry.kind} name={entry.body} />
+      ) : (
+        <p className="whitespace-pre-wrap break-words text-base leading-relaxed">{entry.body}</p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {isLastBehindIt ? (
           <Button type="button" size="sm" variant="outline" onClick={remove}>
@@ -107,7 +135,9 @@ export function RecallEntryItem({
             pressed={entry.isConfirmed}
             // Taking back works in a closed room, too.
             disabled={!isOpen && !entry.isConfirmed}
-            onClick={() => run(() => confirmRecallEntry(entry.id, !entry.isConfirmed))}
+            onClick={() =>
+              entry.isConfirmed ? takeBack() : run(() => confirmRecallEntry(entry.id, true))
+            }
           >
             {confirmLabel}
           </ToggleButton>
@@ -121,7 +151,7 @@ export function RecallEntryItem({
             Halte ich für richtig
           </ToggleButton>
         )}
-        {/* An own text that nobody else has confirmed can be deleted instead. */}
+        {/* An own one that nobody else has confirmed can be deleted instead. */}
         {isAdmin && !isLastBehindIt && (
           <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={hide}>
             <EyeOff aria-hidden="true" />
@@ -131,7 +161,9 @@ export function RecallEntryItem({
       </div>
       <p className="text-sm text-muted-foreground">
         {[
-          isLastBehindIt ? ownOnly(entry) : remembered(entry),
+          isLastBehindIt
+            ? (isImage ? ownImageOnly : ownOnly)(entry.isAuthor)
+            : (isImage ? found : remembered)(entry.confirmedBy),
           entry.votes > 0 && `${entry.votes} von ${votesOnCard} halten das für richtig`,
         ]
           .filter(Boolean)

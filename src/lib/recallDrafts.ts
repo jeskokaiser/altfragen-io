@@ -1,6 +1,19 @@
+import type { RecallImageKind } from '@/types/RecallRoom';
+
+/** An image somebody is about to add to a card. */
+export interface PickedRecallImage {
+  /** Good for this image as one of this kind. Another kind is another image. */
+  id: string;
+  kind: RecallImageKind;
+  /** As it will be sent, see `drawAnew`. */
+  file: Blob;
+}
+
 /** What somebody has typed into one field of an exam room and nobody has stored yet. */
 export interface RecallDraft {
   text: string;
+  /** Instead of a text. Only in memory, so it is gone when the page is loaded anew. */
+  image?: PickedRecallImage;
   isSaving?: boolean;
   error?: string;
   /** For a new question: the card it was last sent as. */
@@ -59,7 +72,7 @@ export const subscribeToDrafts = (listener: () => void) => {
 export const readDraft = (key: string): RecallDraft => drafts.get(key) ?? NO_DRAFT;
 
 export const hasDraft = (keyStart: string) =>
-  [...drafts].some(([key, { text }]) => key.startsWith(keyStart) && text !== '');
+  [...drafts].some(([key, { text, image }]) => key.startsWith(keyStart) && (text !== '' || image));
 
 export const writeDraft = (key: string, draft: RecallDraft | null) => {
   if (draft) drafts.set(key, draft);

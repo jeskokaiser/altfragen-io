@@ -1,15 +1,16 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { RecallEntryForm } from '@/components/recall/RecallEntryForm';
 import { RecallEntryItem } from '@/components/recall/RecallEntryItem';
 import { Callout } from '@/components/ds/Callout';
+import { useLeavingEntry } from '@/hooks/useLeavingEntry';
 import { useRecallDraft, useRecallDrafts } from '@/hooks/useRecallDraft';
 import { useRecallWrite } from '@/hooks/useRecallRoom';
 import { useSteadyOrder } from '@/hooks/useSteadyOrder';
 import { addRecallEntry } from '@/services/recallRooms';
-import type { RecallKind, ShownRecallText } from '@/types/RecallRoom';
+import type { RecallTextKind, ShownRecallText } from '@/types/RecallRoom';
 import { ANSWERS_PER_QUESTION, mostConfirmed } from '@/utils/recallCards';
 
 const COPY = {
@@ -53,7 +54,7 @@ const COPY = {
     maxLength: 3,
     field: 'number',
   },
-} as const satisfies Record<RecallKind, unknown>;
+} as const satisfies Record<RecallTextKind, unknown>;
 
 /** All texts of one kind on a card, and the field for one more. */
 export function RecallSection({
@@ -69,7 +70,7 @@ export function RecallSection({
   cardId: string;
   /** All cards that are together here, first the one that is open. */
   cardsHere: string[];
-  kind: RecallKind;
+  kind: RecallTextKind;
   /** All texts of the card, oldest first. */
   entries: ShownRecallText[];
   isOpen: boolean;
@@ -80,9 +81,12 @@ export function RecallSection({
   const [wantsAnother, setWantsAnother] = useState(false);
   // Only after a click, or after the text before. Never because a field appears by itself.
   const [takesFocus, setTakesFocus] = useState(false);
-  const [leaving, setLeaving] = useState<{ id: string; isHidden: boolean } | null>(null);
-  const [message, setMessage] = useState('');
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const { message, setMessage, isLeaving, leave } = useLeavingEntry(
+    entries,
+    headingRef,
+    'Ausgeblendet. Unter „Alle Fragen“ ganz unten lässt sich der Text wieder einblenden.',
+  );
   const add = useRecallWrite({ roomId, cardId }, addRecallEntry);
   // The card the field writes on. Another one only if somebody goes on with what they had
   // begun there, and until that is stored: by itself a field never gets another text, which
@@ -131,26 +135,9 @@ export function RecallSection({
     else setTakesFocus(true);
   };
 
-  // Only what the database says counts: somebody else may have confirmed the text
-  // meanwhile, and then it stays.
-  useEffect(() => {
-    if (!leaving) return;
-    const entry = entries.find(({ id }) => id === leaving.id);
-    if (entry && (leaving.isHidden || entry.isConfirmed)) return; // not read again yet
-    setLeaving(null);
-    if (entry) return;
-    setMessage(
-      leaving.isHidden
-        ? 'Ausgeblendet. Unter „Alle Fragen“ ganz unten lässt sich der Text wieder einblenden.'
-        : 'Gelöscht.',
-    );
-    // The button is gone, and the focus with it.
-    if (document.activeElement === document.body) headingRef.current?.focus();
-  }, [leaving, entries]);
-
   // Nothing there and nothing to do: a closed room. Not before it has said what became of the last text.
   const isEmpty = texts.length === 0 && begun.size === 0 && !showsForm;
-  if (isEmpty && !isOpen && !leaving && !message) return null;
+  if (isEmpty && !isOpen && !isLeaving && !message) return null;
 
   return (
     <section aria-labelledby={headingId} className="space-y-3">
@@ -188,11 +175,7 @@ export function RecallSection({
                 votesOnCard={votesOnCard}
                 isOpen={isOpen}
                 isAdmin={isAdmin}
-                onLeaving={(isHidden) => {
-                  // Emptied first: the same words twice would not be read out again.
-                  setMessage('');
-                  setLeaving({ id: entry.id, isHidden });
-                }}
+                onLeaving={(isHidden) => leave(entry.id, isHidden)}
               />
             ))}
           </ul>

@@ -7,6 +7,7 @@ import type {
   RecallEntry,
   RecallKind,
   RecallRoom,
+  RecallTextKind,
 } from '@/types/RecallRoom';
 
 /**
@@ -300,7 +301,7 @@ export const addRecallCard = async (card: { id: string; roomId: string; topic: s
 /** Adds a text and returns its id. If it is there already, that confirms it. */
 export const addRecallEntry = async (entry: {
   cardId: string;
-  kind: RecallKind;
+  kind: RecallTextKind;
   body: string;
 }): Promise<string> => {
   const { data, error } = await supabase

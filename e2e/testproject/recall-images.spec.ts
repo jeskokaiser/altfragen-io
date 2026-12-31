@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { anonymous, as, questionId, SUPABASE_KEY, SUPABASE_URL, type Login } from './project';
+import {
+  anonymous,
+  as,
+  login,
+  questionId,
+  SUPABASE_KEY,
+  SUPABASE_URL,
+  type Login,
+} from './project';
 
 // Writing down an exam together: images on a card, with the real storage. As in
 // recall-rooms.spec.ts nobody may delete a room, so all runs share this one. Its files are
@@ -238,4 +246,67 @@ test('only for members, in an open room, and only as one of the two kinds', asyn
   // And not past the function.
   const text = { p_card_id: card, p_kind: 'question_image', p_body: nameOf(randomUUID()) };
   await refused('22023', (await api('ben')).rpc('add_recall_entry', text));
+});
+
+/** One dot, which a browser can open. */
+const DOT =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+test('the page adds an image, and at the next visit deletes a file that was left', async ({
+  page,
+}) => {
+  const card = await newCard('ben', 'Seite');
+  const problems = await login(page, 'ben');
+  await page.goto(`/recall/${ROOM}/${card}`);
+  await page
+    .getByLabel('Bild auswählen')
+    .setInputFiles({ name: 'EKG.png', mimeType: 'image/png', buffer: Buffer.from(DOT, 'base64') });
+  await page.getByRole('radio', { name: 'Erst nach der Antwort' }).click();
+  await page.getByRole('button', { name: 'Bild hinzufügen' }).click();
+  await expect(page.getByAltText('Bild zur Lösung')).toBeVisible();
+
+  const onCard = (await as('anna')).from('recall_entries').select('id, kind').eq('card_id', card);
+  const [image] = (await ok(onCard)).filter(({ kind }) => kind === 'solution_image');
+  // Everybody gets a JPEG, whatever was picked.
+  expect(await seenBy('anna', image.id)).toContain('JFIF');
+
+  // Others confirm it, so taking it back does not take it away from them.
+  await confirm('dora', image.id, true);
+  const item = page.getByRole('listitem').filter({ hasText: 'Zur Lösung' });
+  await expect(item).toContainText('2 Personen finden das passend');
+  await item.getByRole('button', { name: 'Passt dazu' }).click();
+  await expect(item).toContainText('1 Person findet das passend');
+  expect(await seenBy('anna', image.id)).toContain('JFIF');
+
+  // The last one is gone before the file is deleted. Ben had confirmed it as well.
+  await page.goto('/dashboard');
+  await confirm('dora', image.id, false);
+  const deleted = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'DELETE' && response.url().endsWith(`/object/${BUCKET}`),
+  );
+  await page.goto(`/recall/${ROOM}`);
+  const names = ((await (await deleted).json()) as { name: string }[]).map(({ name }) => name);
+  expect(names).toContain(nameOf(image.id));
+  expect(problems).toEqual([]);
+});
+
+test('the page deletes the file with the image', async ({ page }) => {
+  const card = await newCard('dora', 'Seite, zurückgenommen');
+  const image = await newImage('dora', card);
+  const problems = await login(page, 'dora');
+  await page.goto(`/recall/${ROOM}/${card}`);
+  const deleted = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'DELETE' &&
+      (response.request().postData() ?? '').includes(nameOf(image)),
+  );
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'Zur Frage' })
+    .getByRole('button', { name: 'Löschen' })
+    .click();
+  expect(await (await deleted).json()).toMatchObject([{ name: nameOf(image) }]);
+  await expect(page.getByText('Gelöscht.')).toBeVisible();
+  expect(problems).toEqual([]);
 });

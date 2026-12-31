@@ -63,7 +63,7 @@ subjects comes with each job. It will move to `question_sets` and
 5. `reconcile-stuck-ai-commentary-jobs` returns jobs whose lease expired.
 
 **Writing down an exam together** (in the making). An admin of a university
-creates a room for an exam (`recall_rooms`) in the admin panel, and the exam on the dashboard leads to it. Its members add cards, confirm each other's
+creates a room for an exam (`recall_rooms`) in the admin panel, and the exam on the dashboard leads to it. Its members add cards and images, confirm each other's
 texts, vote for the right answer and put together what is there twice on `/recall/:roomId`, all through `api.*_recall_*`. Supabase Realtime tells everybody in the room of every
 change to `recall_entries`, the only use of it. An admin can hide a text (`recall_hidden_texts`). Once an hour pg_cron makes
 questions of the university of the cards whose wording is confirmed (`private.take_over_recall_cards`). See "Writing down an
