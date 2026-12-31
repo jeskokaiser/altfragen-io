@@ -28,6 +28,8 @@ export interface SentRecallEntry extends RecallEntry {
 export interface ReadRecallCard {
   /** Before the read went out, so it knows everything that was sent before. */
   askedAt: number;
+  /** The card that was asked for. */
+  cardId: string;
   /** The card that shows the texts, see `loadRecallCard`. */
   shownOn: string;
   entries: OwnRecallEntry[];
@@ -66,16 +68,18 @@ export const currentTexts = <Entry extends RecallEntry>(
  * that this one has been put to: only another read knows how the card looks.
  */
 export const hasMoved = (
-  { askedAt, shownOn, entries }: ReadRecallCard,
+  { askedAt, cardId, shownOn, entries }: ReadRecallCard,
   sent: ReadonlyMap<string, SentRecallEntry>,
 ) => {
   const read = new Map(entries.map((entry) => [entry.id, entry]));
   return [...sent.values()].some((now) => {
-    if (now.receivedAt <= askedAt) return false;
     const before = read.get(now.id);
-    if (!before) return now.shownOn === shownOn && now.cardId !== shownOn;
-    const isElsewhere = now.shownOn !== before.shownOn || now.sameAs !== before.sameAs;
-    return isElsewhere && isNewer(now, before);
+    if (now.receivedAt <= askedAt || (before && !isNewer(now, before))) return false;
+    // Taken apart while the read was on its way from this card to the one that shows it.
+    if (now.cardId === cardId && now.shownOn !== shownOn) return true;
+    return before
+      ? now.shownOn !== before.shownOn || now.sameAs !== before.sameAs
+      : now.shownOn === shownOn && now.cardId !== shownOn;
   });
 };
 

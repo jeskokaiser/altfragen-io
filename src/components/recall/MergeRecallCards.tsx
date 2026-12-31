@@ -112,11 +112,11 @@ function ChooseOther({
 
   // Not before somebody asks for it: these are all texts of the room.
   const { entries, isError, refetch } = useRecallEntries(roomId, live);
-  const sorted = useMemo(
+  const likeliestFirst = useMemo(
     () => (entries ? otherRecallCards(entries, shownOn) : []),
     [entries, shownOn],
   );
-  const others = useSteadyOrder(sorted, ({ id }) => [id]);
+  const { sorted: others } = useSteadyOrder(likeliestFirst, ({ id }) => [id]);
   const found = others.filter((card) => says(card, search.trim().toLowerCase()));
   // Only one that is on the screen: it can be gone, or not be what is searched for.
   const other = found.find(({ id }) => id === chosen);

@@ -145,7 +145,7 @@ export const useRecallCard = (roomId: string, cardId: string, { isLive, sent }: 
     queryKey: [...roomKey(user?.id, roomId), 'card', cardId],
     queryFn: async () => {
       const askedAt = performance.now();
-      return { askedAt, ...(await loadRecallCard(roomId, cardId, user!.id)) };
+      return { askedAt, cardId, ...(await loadRecallCard(roomId, cardId, user!.id)) };
     },
     enabled: !!user,
     ...live(isLive ? LIVE_EVERY_MS : CARD_EVERY_MS),

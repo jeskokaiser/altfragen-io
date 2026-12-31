@@ -885,8 +885,8 @@ in `src/utils/recallCards.ts`.
 - The address stays the one of the card that was opened, and so does what is written there:
   it goes with that card when they are taken apart. So nobody who is typing is sent
   elsewhere, and old links work. `loadRecallCard` finds out which card shows the texts. The
-  list leads to that one only, so its fields also have what somebody has typed for one of
-  the others (`useDraftPlace`).
+  list leads to that one only, so what somebody has typed for one of the others is offered
+  there ("Weiterschreiben"). It never appears in a field by itself: somebody may be typing.
 - A read tells when it was asked for, and counts more than a message from before. Otherwise
   a text that has left a card while the connection was gone would never go away: the read
   of the card does not bring it any more.

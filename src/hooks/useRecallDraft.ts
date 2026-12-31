@@ -19,12 +19,19 @@ export const useRecallDraft = (place: string) => {
   };
 };
 
-/** The first of these places where the user has typed something, or the first of all. */
-export const useDraftPlace = (places: string[]) => {
+/** What the user has typed at any of these places, by the place. */
+export const useRecallDrafts = (places: string[]): Map<string, string> => {
   const userId = useAuth().user?.id;
-  return useSyncExternalStore(
-    subscribeToDrafts,
-    () => places.find((place) => readDraft(`${userId}/${place}`).text !== '') ?? places[0],
+  const textAt = (place: string) => readDraft(`${userId}/${place}`).text;
+  // One string, because a new array each time would look like a change.
+  const written = useSyncExternalStore(subscribeToDrafts, () =>
+    places.filter((place) => textAt(place) !== '').join('\n'),
+  );
+  return new Map(
+    written
+      .split('\n')
+      .filter(Boolean)
+      .map((place) => [place, textAt(place)]),
   );
 };
 

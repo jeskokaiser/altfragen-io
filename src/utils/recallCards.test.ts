@@ -88,6 +88,7 @@ describe('a card that is put to another one', () => {
   const ASKED = 100;
   const read = (shownOn: string, ...entries: OwnRecallEntry[]) => ({
     askedAt: ASKED,
+    cardId: 'a',
     shownOn,
     entries,
   });
@@ -108,6 +109,12 @@ describe('a card that is put to another one', () => {
     expect(hasMoved(card, all(sent(there, { shownOn: 'a' })))).toBe(true);
     expect(hasMoved(card, all(sent(here, { shownOn: 'b' })))).toBe(true);
     expect(hasMoved(card, all(sent(here, { sameAs: there.id })))).toBe(true);
+  });
+
+  it('has to be read again when it was taken off while the read followed it', () => {
+    const card = read('b', there);
+    expect(hasMoved(card, all(sent(here, {})))).toBe(true);
+    expect(hasMoved(card, all(sent(here, { shownOn: 'b' }, ASKED)))).toBe(false);
   });
 
   it('has not to be read again for anything else', () => {

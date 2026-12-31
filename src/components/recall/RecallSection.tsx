@@ -5,7 +5,7 @@ import { Card } from '@/components/ui/card';
 import { RecallEntryForm } from '@/components/recall/RecallEntryForm';
 import { RecallEntryItem } from '@/components/recall/RecallEntryItem';
 import { Callout } from '@/components/ds/Callout';
-import { useDraftPlace, useRecallDraft } from '@/hooks/useRecallDraft';
+import { useRecallDraft, useRecallDrafts } from '@/hooks/useRecallDraft';
 import { useRecallWrite } from '@/hooks/useRecallRoom';
 import { useSteadyOrder } from '@/hooks/useSteadyOrder';
 import { addRecallEntry } from '@/services/recallRooms';
@@ -82,15 +82,22 @@ export function RecallSection({
   const [message, setMessage] = useState('');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const add = useRecallWrite({ roomId, cardId }, addRecallEntry);
-  // Also what one has typed for a card that somebody has put to this one meanwhile: no link
-  // leads there any more. It is still stored on that card, and goes with it.
-  const draftPlaces = cardsHere.map((id) => `${roomId}/${id}/${kind}`);
-  const draftPlace = useDraftPlace(draftPlaces);
-  const draftCard = cardsHere[draftPlaces.indexOf(draftPlace)];
+  // The card the field writes on. Another one only if somebody goes on with what they had
+  // begun there: by itself a field never gets another text, which would end up in a word
+  // that is just being typed.
+  const [draftCard, setDraftCard] = useState(cardId);
+  const placeOn = (id: string) => `${roomId}/${id}/${kind}`;
+  const draftPlace = placeOn(draftCard);
   const hasDraft = useRecallDraft(draftPlace).draft.text !== '';
+  // Taken apart meanwhile: what is begun is finished, the next text is for this card.
+  if (!hasDraft && !cardsHere.includes(draftCard)) setDraftCard(cardId);
+  // What one has typed for a card that is together with this one now: maybe no link leads
+  // there any more.
+  const others = [...new Set([cardId, ...cardsHere])].filter((id) => id !== draftCard);
+  const begun = useRecallDrafts(others.map(placeOn));
 
   // Only answers do not begin with the favourite.
-  const texts = useSteadyOrder(
+  const { sorted: texts, placeOf } = useSteadyOrder(
     kind === 'answer'
       ? entries.filter((entry) => entry.kind === kind)
       : mostConfirmed(entries, kind),
@@ -106,7 +113,9 @@ export function RecallSection({
     setMessage('');
     const known = texts.map((entry) => entry.id);
     const id = await add.mutateAsync({ cardId: draftCard, kind, body });
-    setMessage(known.includes(id) ? 'Stand schon da, du hast es bestätigt.' : 'Eingetragen.');
+    if (known.includes(id)) setMessage('Stand schon da, du hast es bestätigt.');
+    else if (cardsHere.includes(draftCard)) setMessage('Eingetragen.');
+    else setMessage('Eingetragen bei der Frage, für die du es begonnen hattest.');
   };
 
   // Only what the database says counts: somebody else may have confirmed the text
@@ -127,7 +136,8 @@ export function RecallSection({
   }, [leaving, entries]);
 
   // Nothing there and nothing to do: a closed room. Not before it has said what became of the last text.
-  if (texts.length === 0 && !isOpen && !showsForm && !leaving && !message) return null;
+  const isEmpty = texts.length === 0 && begun.size === 0 && !showsForm;
+  if (isEmpty && !isOpen && !leaving && !message) return null;
 
   return (
     <section aria-labelledby={headingId} className="space-y-3">
@@ -157,7 +167,7 @@ export function RecallSection({
           <ul className="divide-y">
             {texts.map((entry) => (
               <RecallEntryItem
-                key={entry.id}
+                key={placeOf(entry)}
                 roomId={roomId}
                 cardId={cardId}
                 entry={entry}
@@ -180,6 +190,8 @@ export function RecallSection({
         // somebody else was faster.
         <div onFocus={copy.another ? () => setWantsAnother(true) : undefined}>
           <RecallEntryForm
+            // Another card is another field, which takes the focus.
+            key={draftPlace}
             place={draftPlace}
             label={copy.label}
             hint={copy.hint}
@@ -201,6 +213,27 @@ export function RecallSection({
           {copy.another}
         </Button>
       )}
+      {others
+        .filter((id) => begun.has(placeOn(id)))
+        .map((id) => (
+          <div key={id} className="flex items-center justify-between gap-3 rounded-md border p-3">
+            <p className="line-clamp-2 min-w-0 break-words text-sm">
+              <span className="text-muted-foreground">Von dir angefangen:</span>{' '}
+              {begun.get(placeOn(id))}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setDraftCard(id);
+                setWantsAnother(true);
+              }}
+            >
+              Weiterschreiben
+            </Button>
+          </div>
+        ))}
       <p role="status" className="text-sm text-muted-foreground empty:sr-only">
         {message}
       </p>

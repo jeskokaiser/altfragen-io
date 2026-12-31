@@ -312,11 +312,65 @@ test('what one has typed for a question is there when it has been put to another
   // The list leads to one of the two only.
   await expect(link(page, /Aortenstenose/)).toHaveCount(1);
   await link(page, /Aortenstenose/).click();
+  await expect(page.getByText('Von dir angefangen: Was hört man?')).toBeVisible();
+  await button(page, 'Weiterschreiben').click();
+  await expect(question).toBeFocused();
   await expect(question).toHaveValue('Was hört man?');
+  await expect(page.getByText('Von dir angefangen')).toHaveCount(0);
   await button(page, 'Fragetext eintragen').click();
   await expect(item(page, 'Was hört man?')).toBeVisible();
   expect(tables.recall_entries.at(-1)).toMatchObject({ card_id: 'c2', shown_on: 'c1' });
   await expect(question).toHaveCount(0);
+});
+
+test('a field never gets another text by itself, whoever puts together or takes apart', async ({
+  page,
+}) => {
+  const tables = seed();
+  await login(page, tables);
+  const realtime = await fakeRealtime(page);
+  const send = (row: Tables[string][0]) => realtime.send('recall_entries', row);
+  await page.goto('/recall/r1/c2');
+  await expect.poll(realtime.joined).toBe(1);
+  const answer = page.getByLabel('Antwort ergänzen');
+  await page.getByLabel('Wie lautete die Frage?').fill('Was hört man?');
+  await answer.fill('Knarren');
+  await page.getByRole('link', { name: 'Alle Fragen' }).click();
+  await link(page, /Auskultation/).click();
+
+  await answer.pressSequentially('Kop');
+  putC2ToC1(tables, send);
+  await expect(page.getByText('Von dir angefangen: Knarren')).toBeVisible();
+  await expect(page.getByText('Von dir angefangen: Was hört man?')).toBeVisible();
+  await expect(answer).toBeFocused();
+  await page.keyboard.type('lik');
+  await expect(answer).toHaveValue('Koplik');
+  // Emptied, and stored: it is still the field of this question.
+  for (let n = 0; n < 9; n += 1) await page.keyboard.press('Backspace');
+  await expect(answer).toHaveValue('');
+  await page.keyboard.type('Galopp');
+  await page.keyboard.press('Enter');
+  await expect(item(page, 'Galopp')).toBeVisible();
+  await expect(answer).toHaveValue('');
+  expect(tables.recall_entries.at(-1)).toMatchObject({ card_id: 'c1' });
+
+  await page
+    .getByRole('region', { name: 'Antworten' })
+    .getByRole('button', { name: 'Weiterschreiben' })
+    .click();
+  await expect(answer).toBeFocused();
+  await expect(answer).toHaveValue('Knarren');
+  await together(page).getByRole('button', { name: 'Trennen' }).click();
+  await expect(together(page).getByText('Getrennt.')).toBeVisible();
+  await expect(answer).toHaveValue('Knarren');
+  await answer.press('Enter');
+  await expect(page.getByText('Eingetragen bei der Frage, für die')).toBeVisible();
+  await expect(answer).toHaveValue('');
+  expect(tables.recall_entries.at(-1)).toMatchObject({ card_id: 'c2', body: 'Knarren' });
+  await answer.fill('Hier');
+  await answer.press('Enter');
+  await expect(item(page, 'Hier')).toBeVisible();
+  expect(tables.recall_entries.at(-1)).toMatchObject({ card_id: 'c1', body: 'Hier' });
 });
 
 test('a question that was put to another is found although all its texts are gone', async ({
@@ -368,6 +422,24 @@ test('nothing moves away from under the finger when somebody else puts two toget
   await expect(answers).toHaveText([/Systolikum/, /Galopp/, /Diastolikum/]);
   await expect(compare).toBeHidden();
   expect(await top()).toBe(before);
+});
+
+test('a text keeps its place and the focus when that of the other question stands for it', async ({
+  page,
+}) => {
+  const tables = seed();
+  tables.recall_entries.push(text('d1', 'c1', 'answer', 'Galopp'));
+  await login(page, tables);
+  const realtime = await fakeRealtime(page);
+  await page.goto('/recall/r1/c2');
+  await expect.poll(realtime.joined).toBe(1);
+  const answers = page.getByRole('region', { name: 'Antworten' }).getByRole('listitem');
+  await expect(answers).toHaveText([/systolikum/, /Diastolikum/]);
+  const vote = answers.first().getByRole('button', { name: 'Halte ich für richtig' });
+  await vote.focus();
+  putC2ToC1(tables, (row) => realtime.send('recall_entries', row));
+  await expect(answers).toHaveText([/Systolikum/, /Diastolikum/, /Galopp/]);
+  await expect(vote).toBeFocused();
 });
 
 test('in the dialog nothing moves either, and it does not come back by itself', async ({
