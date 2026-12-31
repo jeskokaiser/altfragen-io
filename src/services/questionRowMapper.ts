@@ -31,6 +31,7 @@ export interface QuestionRow {
   exam_year?: string | null;
   image_key?: string | null;
   show_image_after_answer?: boolean | null;
+  solution_image_key?: string | null;
   exam_name?: string | null;
   question_case?: number | null;
   case_text?: string | null;
@@ -93,6 +94,7 @@ export const mapQuestionRow = (row: QuestionRow): Question => ({
   year: row.exam_year ?? null,
   image_key: row.image_key ?? null,
   show_image_after_answer: row.show_image_after_answer ?? false,
+  solution_image_key: row.solution_image_key ?? null,
   exam_name: row.exam_name ?? null,
   question_case: row.question_case ?? null,
   case_text: row.case_text ?? null,

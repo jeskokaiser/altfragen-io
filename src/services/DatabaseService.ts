@@ -394,6 +394,9 @@ export const updateQuestion = async (
   if (updates.subject !== undefined) updateData.subject = updates.subject;
   if (updates.difficulty !== undefined) updateData.difficulty = updates.difficulty;
   if (updates.image_key !== undefined) updateData.image_key = updates.image_key;
+  if (updates.solution_image_key !== undefined) {
+    updateData.solution_image_key = updates.solution_image_key;
+  }
   if (updates.question_case !== undefined) updateData.question_case = updates.question_case;
   if (updates.case_text !== undefined) updateData.case_text = updates.case_text;
   if (updates.semester !== undefined) updateData.exam_semester = updates.semester;

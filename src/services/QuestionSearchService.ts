@@ -52,7 +52,8 @@ export const searchQuestions = async (
     exam_year,
     exam_name,
     image_key,
-    show_image_after_answer
+    show_image_after_answer,
+    solution_image_key
   `;
 
   // Build queries for personal, university, and public questions
@@ -251,6 +252,7 @@ export const searchQuestions = async (
     year: q.exam_year || null,
     image_key: q.image_key || null,
     show_image_after_answer: q.show_image_after_answer || false,
+    solution_image_key: q.solution_image_key || null,
     exam_name: q.exam_name || null,
   }));
 

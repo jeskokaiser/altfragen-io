@@ -856,3 +856,155 @@ test('a select inside a dialog opens above it', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Speichern' }).click();
   await expect.poll(() => tables.questions[0].difficulty).toBe(5);
 });
+
+/**
+ * Storage with one picture in it, whatever its name. As the real one it deletes no file that
+ * a question still has. `asked` and `deleted` are names; a file in `slow` is found only once
+ * its promise resolves.
+ */
+const fakeImages = async (
+  page: Page,
+  tables: Tables,
+  slow: Record<string, Promise<unknown>> = {},
+) => {
+  const [asked, deleted]: string[][] = [[], []];
+  const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+  const picture = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  await page.route('**/storage/v1/object/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace('/storage/v1/object/', '');
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (request.method() === 'DELETE') {
+      const names: string[] = request.postDataJSON().prefixes;
+      const isUsed = (name: string) =>
+        tables.questions.some((q) => [q.image_key, q.solution_image_key].includes(name));
+      deleted.push(...names.filter((name) => !isUsed(name)));
+      return route.fulfill({ json: [], headers });
+    }
+    if (path.startsWith('list/')) {
+      const name: string = request.postDataJSON().search;
+      asked.push(name);
+      await slow[name];
+      return route.fulfill({ json: [{ name }], headers });
+    }
+    if (request.method() === 'POST') {
+      return route.fulfill({ json: { signedURL: `/object/${path}?token=e2e` }, headers });
+    }
+    return route.fulfill({ body: picture, contentType: 'image/png', headers });
+  });
+  return { asked, deleted };
+};
+const image = (page: Page, name: string) => page.locator(`img[src*="/${name}"]`);
+const TWO_IMAGES = {
+  image_key: 'frage.png',
+  show_image_after_answer: false,
+  solution_image_key: 'loesung.png',
+};
+
+for (const [way, button] of [
+  ['the right answer', 'Antwort A: Alpha'],
+  ['asking for the solution', 'Lösung anzeigen'],
+]) {
+  test(`a second image explains the answer, and comes only with ${way}`, async ({ page }) => {
+    const tables = seed();
+    Object.assign(tables.questions[0], TWO_IMAGES);
+    await login(page, tables);
+    const { asked } = await fakeImages(page, tables);
+    await page.goto('/training/session/s1');
+
+    await expect(image(page, 'frage.png')).toBeVisible();
+    // It would give the right answer away, so a wrong one does not bring it either.
+    await page.getByRole('button', { name: 'Antwort B: Beta' }).click();
+    await expect.poll(() => tables.session_question_progress).toHaveLength(1);
+    expect(asked).not.toContain('loesung.png');
+    await page.getByRole('button', { name: button }).click();
+    await expect(image(page, 'loesung.png')).toBeVisible();
+    await expect(image(page, 'frage.png')).toBeVisible();
+  });
+}
+
+for (const { of, images, remove, stored, gone } of [
+  {
+    of: 'the second of two images',
+    images: TWO_IMAGES,
+    remove: 'Bild zur Lösung',
+    stored: { ...TWO_IMAGES, solution_image_key: null },
+    gone: 'loesung.png',
+  },
+  {
+    // The other one takes its place, and still waits for the answer.
+    of: 'the first of two images',
+    images: TWO_IMAGES,
+    remove: 'Bild zur Frage',
+    stored: {
+      image_key: 'loesung.png',
+      show_image_after_answer: true,
+      solution_image_key: null,
+    },
+    gone: 'frage.png',
+  },
+  {
+    of: 'an only image',
+    images: { ...TWO_IMAGES, solution_image_key: null },
+    remove: 'Aktuelles Bild',
+    stored: { ...TWO_IMAGES, image_key: null, solution_image_key: null },
+    gone: 'frage.png',
+  },
+]) {
+  test(`${of} can be taken off a question, after changing one’s mind`, async ({ page }) => {
+    const tables = seed();
+    Object.assign(tables.questions[0], images);
+    await login(page, tables);
+    const { deleted } = await fakeImages(page, tables);
+    await page.goto('/training/session/s1');
+
+    await page.getByRole('button', { name: 'Bearbeiten' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Frage bearbeiten' });
+    const group = dialog.getByRole('group', { name: remove });
+    const takeOff = async () => {
+      await group.getByRole('button', { name: 'Bild entfernen' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Bild entfernen' }).click();
+      await expect(group).toHaveCount(0);
+    };
+    await takeOff();
+    await dialog.getByRole('button', { name: 'Rückgängig' }).click();
+    await expect(group).toBeVisible();
+    expect(tables.questions[0]).toMatchObject(images);
+    await takeOff();
+    await dialog.getByRole('button', { name: 'Speichern' }).click();
+
+    await expect(dialog).toBeHidden();
+    expect(tables.questions[0]).toMatchObject(stored);
+    expect(deleted).toEqual([gone]);
+  });
+}
+
+test('a slow image never takes the place of the one of another question', async ({ page }) => {
+  const tables = seed();
+  const shown = { show_image_after_answer: false };
+  Object.assign(tables.questions[0], { ...shown, image_key: 'eins.png' });
+  Object.assign(tables.questions[1], { ...shown, image_key: 'zwei.png' });
+  await login(page, tables);
+  let arrive = () => {};
+  const { asked } = await fakeImages(page, tables, {
+    'zwei.png': new Promise<void>((resolve) => (arrive = resolve)),
+  });
+  await page.goto('/training/session/s1');
+  await page.getByRole('button', { name: 'Antwort A: Alpha' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByRole('heading', { name: 'Frage 2 von 2' })).toBeVisible();
+  await expect.poll(() => asked).toContain('zwei.png');
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(image(page, 'eins.png')).toBeVisible();
+
+  const link = page.waitForResponse(/object\/sign\/.*zwei\.png/);
+  arrive();
+  await link;
+  // Playwright looks again until it finds what it expects, so give a wrong one time to appear.
+  await page.waitForTimeout(300);
+  await expect(image(page, 'zwei.png')).toHaveCount(0);
+  await expect(image(page, 'eins.png')).toBeVisible();
+});

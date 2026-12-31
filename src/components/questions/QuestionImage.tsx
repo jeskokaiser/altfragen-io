@@ -5,9 +5,10 @@ import { supabase } from '@/integrations/supabase/client';
 
 interface QuestionImageProps {
   imageKey: string | null | undefined;
+  alt?: string;
 }
 
-const QuestionImage: React.FC<QuestionImageProps> = ({ imageKey }) => {
+const QuestionImage: React.FC<QuestionImageProps> = ({ imageKey, alt = 'Frage Abbildung' }) => {
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [imageUrl, setImageUrl] = React.useState<string | null>(null);
@@ -115,7 +116,7 @@ const QuestionImage: React.FC<QuestionImageProps> = ({ imageKey }) => {
           imageUrl && (
             <img
               src={imageUrl}
-              alt="Frage Abbildung"
+              alt={alt}
               className={`w-full object-contain max-h-96 ${isLoading ? 'hidden' : 'block'}`}
               onLoad={handleImageLoad}
               onError={handleImageError}

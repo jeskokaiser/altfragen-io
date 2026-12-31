@@ -30,6 +30,8 @@ export interface Question {
   year?: string | null;
   image_key?: string | null;
   show_image_after_answer?: boolean;
+  /** A second image, never shown before the answer. An only image is in `image_key`. */
+  solution_image_key?: string | null;
   exam_name?: string | null;
   ai_commentary_status?: 'pending' | 'processing' | 'completed' | 'failed';
   ai_commentary_queued_at?: string;

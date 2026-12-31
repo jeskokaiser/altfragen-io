@@ -479,8 +479,9 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
       } else if (method === 'PATCH') {
         const changes = request.postDataJSON();
         // As the trigger `guard_question_image_key` does: only an image that a question has.
-        const { image_key: image } = changes;
-        if (table === 'questions' && image && !rows.some((row) => row.image_key === image)) {
+        const images = (row: Row) => [row.image_key, row.solution_image_key].filter(Boolean);
+        const known = new Set(rows.flatMap(images));
+        if (table === 'questions' && !images(changes).every((image) => known.has(image))) {
           return json(route, 403, {
             code: '42501',
             message: 'A question can only use an image its editor can read',
