@@ -296,6 +296,21 @@ export const fetchQuestionDetails = async (questionIds: string[]) => {
   return allData.map(mapQuestionRowWithStats);
 };
 
+/** One question, or null if there is none the user may see. */
+export const fetchQuestion = async (questionId: string): Promise<Question | null> => {
+  const { data, error } = await supabase
+    .from('questions')
+    .select('*')
+    .eq('id', questionId)
+    .maybeSingle();
+
+  // What Postgres says to a mistyped link: no uuid.
+  if (error?.code === '22P02') return null;
+  if (error) throw error;
+
+  return data && mapQuestionRow(data);
+};
+
 export const fetchQuestionsByFilename = async (
   filename: string,
   userId: string,

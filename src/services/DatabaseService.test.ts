@@ -6,12 +6,33 @@ vi.mock('@/integrations/supabase/client', async () => ({
 }));
 
 import {
+  fetchQuestion,
   fetchQuestionsByFilename,
   fetchSubjectsAndImages,
   updateQuestion,
 } from './DatabaseService';
 
 beforeEach(resetSupabaseDouble);
+
+describe('fetchQuestion', () => {
+  it('returns one question as the app knows it', async () => {
+    queueResponse('questions', { data: { id: 'q1', question: 'Wo?', exam_semester: 'WS' } });
+    expect(await fetchQuestion('q1')).toMatchObject({ id: 'q1', question: 'Wo?', semester: 'WS' });
+    expect(queriesFor('questions')[0].ops).toContainEqual({ method: 'eq', args: ['id', 'q1'] });
+  });
+
+  it('knows none for a link that is wrong or not for this user', async () => {
+    queueResponse('questions', { data: null });
+    expect(await fetchQuestion('q2')).toBeNull();
+    queueResponse('questions', { error: { code: '22P02' } });
+    expect(await fetchQuestion('kaputt')).toBeNull();
+  });
+
+  it('throws when the read fails, so that a question does not look deleted', async () => {
+    queueResponse('questions', { error: { message: 'boom' } });
+    await expect(fetchQuestion('q1')).rejects.toEqual({ message: 'boom' });
+  });
+});
 
 describe('updateQuestion', () => {
   const updatedRow = {

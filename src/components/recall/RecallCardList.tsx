@@ -14,32 +14,41 @@ import {
   useArrival,
   useRecallEntries,
   useRecallWrite,
+  useTakenOverCards,
   type RecallLive,
 } from '@/hooks/useRecallRoom';
 import { addRecallCard } from '@/services/recallRooms';
 import type { RecallRoom } from '@/types/RecallRoom';
-import { groupRecallCards, type RecallCard } from '@/utils/recallCards';
+import { groupRecallCards, questionsOf, type RecallCard } from '@/utils/recallCards';
 import { roomTitle } from '@/utils/recallRooms';
 import { cardsWithDouble } from '@/utils/similarRecallCards';
 
 function CardRows({
   roomId,
   title,
+  description,
   cards,
   doubles,
+  badges,
 }: {
   roomId: string;
   title: string;
+  description?: string;
   cards: RecallCard[];
   /** The ids of those that somebody has maybe entered twice. */
   doubles: ReadonlySet<string>;
+  /** What there is to say about the state of a card. */
+  badges: (card: RecallCard) => string[];
 }) {
   if (cards.length === 0) return null;
   return (
     <section className="space-y-3">
-      <h2 className="text-xl font-semibold">
-        {title} <span className="tabular-nums text-muted-foreground">({cards.length})</span>
-      </h2>
+      <div className="space-y-1">
+        <h2 className="text-xl font-semibold">
+          {title} <span className="tabular-nums text-muted-foreground">({cards.length})</span>
+        </h2>
+        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+      </div>
       <Card>
         <ul className="divide-y">
           {cards.map((card) => (
@@ -56,9 +65,9 @@ function CardRows({
                     {card.isBeingWritten ? (
                       <Badge variant="info">Wird gerade eingetragen</Badge>
                     ) : (
-                      card.gaps.map((gap) => (
-                        <Badge key={gap} variant="outline">
-                          {gap}
+                      badges(card).map((badge) => (
+                        <Badge key={badge} variant="outline">
+                          {badge}
                         </Badge>
                       ))
                     )}
@@ -89,7 +98,9 @@ export function RecallCardList({
   isOpen: boolean;
   isAdmin: boolean;
 }) {
-  const { entries, dataUpdatedAt, isError, refetch } = useRecallEntries(room.id, live);
+  const { entries: loaded, dataUpdatedAt, isError, refetch } = useRecallEntries(room.id, live);
+  const { takenOver, isWaiting } = useTakenOverCards(room.id, live);
+  const entries = isWaiting ? undefined : loaded;
   const navigate = useNavigate();
   const wantsNext = useLocation().state?.next === true;
   const add = useRecallWrite({ roomId: room.id, cardId: 'new' }, addRecallCard);
@@ -111,6 +122,10 @@ export function RecallCardList({
   const cards = groupRecallCards(entries ?? [], dataUpdatedAt);
   // In a closed room nobody can put them together.
   const doubles = useMemo(() => cardsWithDouble((isOpen && entries) || []), [entries, isOpen]);
+  // What is missing on one that is a question already is to be added there, not here.
+  const questionsOn = ({ cardIds }: RecallCard) => questionsOf(cardIds, takenOver);
+  const open = cards.filter((card) => !questionsOn(card));
+  const rows = { roomId: room.id, doubles, badges: ({ gaps }: RecallCard) => gaps };
   return (
     <div ref={viewRef} className="space-y-8">
       <PageHeader
@@ -160,16 +175,21 @@ export function RecallCardList({
         />
       )}
       <CardRows
-        roomId={room.id}
+        {...rows}
         title="Hier fehlt noch etwas"
-        doubles={doubles}
-        cards={cards.filter((card) => card.gaps.length > 0)}
+        cards={open.filter((card) => card.gaps.length > 0)}
       />
       <CardRows
-        roomId={room.id}
+        {...rows}
         title="Vollständig"
-        doubles={doubles}
-        cards={cards.filter((card) => card.gaps.length === 0)}
+        cards={open.filter((card) => card.gaps.length === 0)}
+      />
+      <CardRows
+        {...rows}
+        title="Schon übernommen"
+        description="Daraus sind Fragen im Fragensatz geworden. Was ihr hier noch ändert, kommt dort nicht mehr an."
+        cards={cards.filter(questionsOn)}
+        badges={(card) => (questionsOn(card)?.length ? [] : ['Frage gelöscht'])}
       />
       {isAdmin && entries && <RecallHiddenTexts roomId={room.id} entries={entries} />}
     </div>

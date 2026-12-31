@@ -5,6 +5,7 @@ import { Callout } from '@/components/ds/Callout';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ds/States';
 import { MergeRecallCards } from '@/components/recall/MergeRecallCards';
 import { NextRecallQuestion } from '@/components/recall/NextRecallQuestion';
+import { RecallAsQuestion } from '@/components/recall/RecallAsQuestion';
 import { RecallImages } from '@/components/recall/RecallImages';
 import { RecallSection } from '@/components/recall/RecallSection';
 import { RecallTogether } from '@/components/recall/RecallTogether';
@@ -15,10 +16,11 @@ import {
   useArrival,
   useRecallCard,
   useRecallEntries,
+  useTakenOverCards,
   type RecallLive,
 } from '@/hooks/useRecallRoom';
 import type { RecallRoom, RecallTextKind } from '@/types/RecallRoom';
-import { cardsPutHere, cardTitle } from '@/utils/recallCards';
+import { cardsPutHere, cardTitle, questionsOf } from '@/utils/recallCards';
 import { roomTitle } from '@/utils/recallRooms';
 import { doublesOfCard } from '@/utils/similarRecallCards';
 
@@ -37,6 +39,7 @@ export function RecallCardView({
   isAdmin: boolean;
 }) {
   const { entries, allEntries, shownOn, isError, refetch } = useRecallCard(room.id, cardId, live);
+  const { takenOver, isWaiting } = useTakenOverCards(room.id, live);
   const arrive = useArrival();
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   const [isMerging, setIsMerging] = useState(false);
@@ -81,7 +84,7 @@ export function RecallCardView({
     </Button>
   );
 
-  if (!entries || !allEntries) {
+  if (!entries || !allEntries || isWaiting) {
     return (
       <>
         {back}
@@ -93,6 +96,9 @@ export function RecallCardView({
 
   const putHere = cardsPutHere(allEntries);
   const cardsHere = [...new Set([cardId, shownOn, ...putHere.map(({ id }) => id)])];
+  const questions = questionsOf(cardsHere, takenOver);
+  // An admin is rather told once too often than not at all.
+  const mayBeQuestion = !takenOver || !!questions?.length;
   const section = (kind: RecallTextKind) => (
     <RecallSection
       roomId={room.id}
@@ -100,6 +106,7 @@ export function RecallCardView({
       cardsHere={cardsHere}
       kind={kind}
       entries={entries}
+      mayBeQuestion={mayBeQuestion}
       isOpen={isOpen}
       isAdmin={isAdmin}
     />
@@ -151,6 +158,13 @@ export function RecallCardView({
         </p>
       </div>
       {isError && <RecallOffline />}
+      {questions && (
+        <RecallAsQuestion
+          questionIds={questions}
+          from={`/recall/${room.id}/${cardId}`}
+          isAdmin={isAdmin}
+        />
+      )}
       {isGone ? (
         <EmptyState
           title="Hier steht nichts mehr"
@@ -179,6 +193,7 @@ export function RecallCardView({
             cardId={cardId}
             cardsHere={cardsHere}
             entries={entries}
+            mayBeQuestion={mayBeQuestion}
             isOpen={isOpen}
             isAdmin={isAdmin}
           />

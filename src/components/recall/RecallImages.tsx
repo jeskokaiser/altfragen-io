@@ -14,6 +14,7 @@ export function RecallImages({
   cardId,
   cardsHere,
   entries,
+  mayBeQuestion,
   isOpen,
   isAdmin,
 }: {
@@ -23,6 +24,8 @@ export function RecallImages({
   cardsHere: string[];
   /** Everything on the card, oldest first. */
   entries: ShownRecallText[];
+  /** Whether there is a question made of the card, or the page does not know. */
+  mayBeQuestion: boolean;
   isOpen: boolean;
   isAdmin: boolean;
 }) {
@@ -31,7 +34,9 @@ export function RecallImages({
   const { message, setMessage, isLeaving, leave } = useLeavingEntry(
     entries,
     headingRef,
-    'Ausgeblendet. Unter „Alle Fragen“ ganz unten lässt sich das Bild wieder einblenden.',
+    `Ausgeblendet. Unter „Alle Fragen“ ganz unten lässt sich das Bild wieder einblenden.${
+      mayBeQuestion ? ' An einer Frage, die daraus schon geworden ist, kann es noch hängen.' : ''
+    }`,
   );
   const formCard = useCardWithImage(roomId, cardsHere);
   const place = `${roomId}/${formCard}/image`;

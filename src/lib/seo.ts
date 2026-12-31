@@ -78,6 +78,7 @@ const APP_ROUTE_TITLES: Array<[RegExp, string]> = [
   [/^\/training\/(?:session\/[^/]+|one-off)$/, 'Training – Altfragen.io'],
   [/^\/exam\/[^/]+\/analytics$/, 'Prüfungs-Statistik – Altfragen.io'],
   [/^\/recall\/[^/]+(?:\/[^/]+)?$/, 'Gedächtnisprotokoll – Altfragen.io'],
+  [/^\/question\/[^/]+$/, 'Frage – Altfragen.io'],
   [/^\/search$/, 'Fragen durchsuchen – Altfragen.io'],
   [/^\/subscription$/, 'Premium – Altfragen.io'],
   [/^\/settings$/, 'Einstellungen – Altfragen.io'],

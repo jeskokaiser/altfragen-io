@@ -793,8 +793,7 @@ card: what the question was about, its wording, an answer, or its number.
   the last group has finished. An admin of the university creates the room, and closes it
   again by moving that time. Taking back works in a closed room, too.
 - An account that is deleted leaves its texts and the numbers, without the person.
-- Still to come: a page that shows which cards have become a question. The privacy policy has
-  to name what a room stores before the first one opens.
+- The privacy policy has to name what a room stores before the first one opens.
 - Checked by hand only: the limit of 2,000 texts, deleting an account that has written in
   a room, and the statistics setting of the index, which `schema-fingerprint.sql` does not
   show either.
@@ -844,10 +843,8 @@ room.
   run is through. Which ones is drawn, so that cards that always fail do not keep the others
   from their turn.
 - A new question gets AI commentary, as any other shared one.
-- The page does not say yet that a card has become a question. It can read
-  `recall_cards.taken_over_at` and `question_id`, and has to before the first room opens:
-  otherwise people go on writing on a card nobody reads any more. A text that is taken back or
-  hidden after that stays in the question, so whoever hides one has to look there, too.
+- A text that is taken back or hidden after that stays in the question, so whoever hides one
+  has to look there, too. The page says so, see below.
 - `supabase/check-recall-cards.sql` checks what the functions do. No API call reaches those
   of this step, so it is SQL and runs by hand. Writing, merging and splitting at the same moment was
   tried on a local database.
@@ -875,6 +872,20 @@ in `src/utils/recallCards.ts`.
   stays as well while the focus is in it.
 - An admin finds "Ausblenden" at every text but an own one that can simply be deleted, and
   below the list of the room what is hidden (`RecallHiddenTexts.tsx`).
+- Cards that have become questions stand at the end of the list, without what is missing on
+  them, and lead to the question (`RecallAsQuestion.tsx`). Otherwise people would go on writing
+  where nobody reads it any more. They still can, because votes and texts are also how they agree
+  with each other. The page reads that from `recall_cards` (`loadTakenOverCards`), which
+  Realtime does not send, so it asks once a minute. It tells cards that are shown as one by their
+  texts (`questionsOf`), not by `merged_into`: that would be read at another time. So a card that
+  was put to another one and has no text left is not noticed there. The first time
+  it waits for the answer, or cards would move under a finger, but not longer than one try.
+- `/question/:questionId` shows one question with its solution and images (`src/pages/Question.tsx`),
+  and whoever may change it can do so there. Nothing else opens a single question: the search
+  shows no images and first reads all it can filter by, and a session would count an answer.
+- An admin who hides a text or an image of such a card is told that it can still be in the
+  question, and one who moves the time of an open room into the future that nothing is taken over
+  while it is closed.
 - Images have a section of their own on a card (`RecallImages.tsx`, `src/services/recallImages.ts`).
   A picked one is drawn anew in the browser (`src/utils/drawAnew.ts`): at most 1,600 pixels, always a
   JPEG, and nothing of what the camera had written into the file. The preview shows exactly what
@@ -951,7 +962,8 @@ in `src/utils/recallCards.ts`.
 - `e2e/recall-room.spec.ts` covers the page in CI, `e2e/recall-live.spec.ts` the live view
   against a stand-in for Realtime, `e2e/recall-hide.spec.ts` what an admin
   hides, `e2e/recall-merge.spec.ts` two questions that are put together,
-  `e2e/recall-images.spec.ts` images, `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
+  `e2e/recall-images.spec.ts` images, `e2e/recall-question.spec.ts` cards that have become questions,
+  `e2e/recall-way-in.spec.ts` the way to it, and `recall-rooms.spec.ts` in
   `e2e/testproject/` has two accounts write in the same room of a real database, with the
   real Realtime.
 

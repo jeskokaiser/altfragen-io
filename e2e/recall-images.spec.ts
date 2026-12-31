@@ -322,6 +322,16 @@ test('an admin hides an image, still sees it and shows it again', async ({ page 
   expect(fileNames(tables)).toEqual(['recall-i1']);
 });
 
+test('an admin who hides an image learns that the question can still have it', async ({ page }) => {
+  const tables = withImage(seed(true), 'i1', { confirmed_by: 2 });
+  Object.assign(tables.recall_cards[0], { taken_over_at: LONG_AGO, question_id: 'q1' });
+  await openCard(page, tables);
+  await item(page, 'Zur Frage').getByRole('button', { name: 'Ausblenden' }).click();
+  await expect(
+    page.getByText('An einer Frage, die daraus schon geworden ist, kann es noch hängen.'),
+  ).toBeVisible();
+});
+
 test('an image that cannot be loaded says so and can be taken back', async ({ page }) => {
   const tables = withImage(seed(), 'i1', OWN);
   tables.recall_files = [];

@@ -4,6 +4,7 @@ import type {
   RecallImageKind,
   RecallKind,
   ShownRecallText,
+  TakenOverRecallCard,
 } from '@/types/RecallRoom';
 
 /** An exam question here has five options, A to E. */
@@ -21,8 +22,8 @@ export interface RecallCard {
   gaps: string[];
   isBeingWritten: boolean;
   createdAt: string;
-  /** How many cards have been put together here, itself included. */
-  size: number;
+  /** All cards that have been put together here, itself included. */
+  cardIds: string[];
 }
 
 /** What Realtime has sent, and when: on the clock of `ReadRecallCard.askedAt`. */
@@ -182,6 +183,21 @@ export const cardsPutHere = (entries: RecallEntry[]) => {
     .map(([id, texts]) => ({ id, title: cardTitle(texts.filter((text) => !isHidden(text))) }));
 };
 
+/**
+ * The questions made of these cards, which are shown as one. Undefined: none so far. Empty:
+ * they have been deleted, and they do not come back. Two: the cards were put together only
+ * after they had become questions.
+ *
+ * By the cards whose texts are shown, not by where the database has put them: that would be
+ * read at another time, and the page would say it of the wrong card in between.
+ */
+export const questionsOf = (cardIds: string[], takenOver: TakenOverRecallCard[] = []) => {
+  const here = takenOver.filter(({ id }) => cardIds.includes(id));
+  if (here.length === 0) return undefined;
+  const questions = new Set(here.map(({ questionId }) => questionId));
+  return [...questions].filter((id): id is string => id !== null);
+};
+
 /** The cards of a room from all its texts, the newest first. */
 export const groupRecallCards = (entries: RecallEntry[], now: number): RecallCard[] => {
   const all = groupBy(entries, ({ shownOn }) => shownOn);
@@ -197,7 +213,7 @@ export const groupRecallCards = (entries: RecallEntry[], now: number): RecallCar
           texts.every((entry) => entry.kind === 'topic') &&
           now - Date.parse(createdAt) < BEING_WRITTEN_MS,
         createdAt,
-        size: new Set([id, ...all.get(id)!.map(({ cardId }) => cardId)]).size,
+        cardIds: [...new Set([id, ...all.get(id)!.map(({ cardId }) => cardId)])],
       };
     })
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id));

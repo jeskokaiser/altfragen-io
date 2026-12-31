@@ -55,6 +55,12 @@ describe('resolveRouteMeta', () => {
     expect(isProtectedRoute('/recall')).toBe(false);
   });
 
+  it('knows the page of a single question', () => {
+    expect(isProtectedRoute('/question/q1')).toBe(true);
+    expect(resolveRouteMeta('/question/q1').title).toBe('Frage – Altfragen.io');
+    expect(isProtectedRoute('/question')).toBe(false);
+  });
+
   it('returns 404 metadata with noindex, nofollow for unknown paths', () => {
     expect(resolveRouteMeta('/gibts-nicht')).toEqual(NOT_FOUND_META);
     expect(resolveRouteMeta('/training/unknown/subpath')).toEqual(NOT_FOUND_META);
