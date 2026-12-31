@@ -801,13 +801,14 @@ card: what the question was about, its wording, an answer, or its number.
 **Writing down an exam together: cards become questions.** Once an hour pg_cron calls
 `private.take_over_recall_cards`. It makes a shared question of the university of every card
 that is ready (`private.recall_card_as_question`), in the question set, semester and year of
-the room. Nobody has to approve it. What is not confirmed stays in the room.
+the room. Nobody has to approve it. A card whose wording nobody else has confirmed stays in the
+room.
 
 - Ready means: somebody else has confirmed the wording, there are at least two answers, and
   nobody has changed the card for a day. It takes a week with fewer than five answers or
   without one clear solution, because people can still fill the gap, and when cards have been
-  put together, because they can still take them apart. The answers and the solution need
-  nobody else behind them.
+  put together, because they can still take them apart. The answers, the solution and
+  the images need nobody else behind them.
 - With more than five answers, one is there in two wordings or belongs to another question.
   The card is ready if exactly five of them have two people behind them: two confirm it, two
   vote for it, or one confirms it and another one votes for it. Otherwise it waits until people
@@ -1051,11 +1052,13 @@ and not exists (select 1 from public.recall_entries as e where o.name = 'recall-
   again for up to an hour, even if it is hidden meanwhile. What `RecallHiddenTexts.tsx` lists can be an
   image then. Never send a file twice at the same moment, and offer to take back an image whose file
   does not load.
-- **When the card becomes a question** (migration `recall_images_on_questions`), it takes along at most
-  one image of each kind: the most confirmed one, if somebody else has confirmed it, as with the wording
-  (`private.recall_card_images`). A card with an image nobody else has confirmed waits a week instead of
-  a day; after that the image stays in the room, for good, because a card is taken over only once. An
-  image whose file is gone or has been replaced is left out as well.
+- **When the card becomes a question** (migrations `recall_images_on_questions` and
+  `recall_images_without_confirmation`), it takes along at most one image of each kind
+  (`private.recall_card_images`): the most confirmed one, and of those the one announced first. Nobody else has to
+  have confirmed it, as with the solution. So one person decides about an image, and an admin
+  who hides it before the card is taken over keeps it off the question. An image whose file is gone or
+  has been replaced is left out. If there is no other one of its kind, the card waits a week instead
+  of a day, because it is taken over only once.
 - For that a question has room for a second image, `solution_image_key`. It is never shown before the
   answer. A question with only one has it in `image_key`, as always, with `show_image_after_answer` true
   if it explains the answer. When somebody takes the first of two off, the app moves the second one there
@@ -1069,7 +1072,10 @@ and not exists (select 1 from public.recall_entries as e where o.name = 'recall-
   (`private.question_has_image`), and `delete_user_account` keeps a file that a card shows or an admin
   has hidden there. It takes the owner off no file called `recall-...`: one that has been replaced would
   be there to see again.
-- Once it is on a question, hiding the image on the card no longer hides it there, as with a text. Taken
+- Once it is on a question, taking the image back or hiding it on the card no longer reaches it there, as
+  with a text. So a room must not open before its page shows images and lets people take them back and
+  hide them: one person is enough to put one on a question. The privacy
+  policy has to say so by then as well. Taken
   off the question it can still be on a copy somebody has made, and no admin can delete the file. To
   remove one for good, delete it from `exam-images` in the dashboard and empty the field on every
   question that has it.
