@@ -16,8 +16,8 @@ export interface RecallDraft {
   image?: PickedRecallImage;
   isSaving?: boolean;
   error?: string;
-  /** For a new question: the card it was last sent as. */
-  sentAs?: { id: string; topic: string };
+  /** For a new question or a comment: what was last sent, and the id it was sent with. */
+  sentAs?: { id: string; text: string };
   /** For a new question: the card opened instead, by "Meinst du diese?". */
   openedFor?: { id: string; topic: string };
 }

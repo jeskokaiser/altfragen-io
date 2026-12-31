@@ -127,7 +127,13 @@ test('what another admin hides later does not take the focus away', async ({ pag
 
   await page.evaluate('document.activeElement.blur()');
   const other = tables.recall_entries.find((row) => row.id === 'a1')!;
-  tables.recall_hidden_texts.push({ entry_id: 'a1', body: other.body, recall_entries: other });
+  const { body } = other;
+  tables.recall_hidden_texts.push({
+    entry_id: 'a1',
+    body,
+    hidden_at: LONG_AGO,
+    recall_entries: other,
+  });
   other.body = null;
   // Coming back to the tab reads everything again, as the next poll would.
   await expect(async () => {

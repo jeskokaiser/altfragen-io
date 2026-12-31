@@ -10,8 +10,8 @@ import {
   useRecallWrite,
 } from '@/hooks/useRecallRoom';
 import { cn } from '@/lib/utils';
-import { hideRecallEntry } from '@/services/recallRooms';
-import type { HiddenRecallText, RecallEntry, RecallKind } from '@/types/RecallRoom';
+import { hideRecallComment, hideRecallEntry } from '@/services/recallRooms';
+import type { HiddenRecallText, RecallEntry } from '@/types/RecallRoom';
 import { cardTitle, isRecallImage } from '@/utils/recallCards';
 
 const KIND = {
@@ -21,7 +21,8 @@ const KIND = {
   number: 'Nummer',
   question_image: 'Bild',
   solution_image: 'Bild',
-} satisfies Record<RecallKind, string>;
+  comment: 'Kommentar',
+} satisfies Record<HiddenRecallText['kind'], string>;
 
 function HiddenText({
   roomId,
@@ -36,7 +37,7 @@ function HiddenText({
   onShown: () => void;
 }) {
   const show = useRecallWrite({ roomId, cardId: text.cardId, untilShown: true }, () =>
-    hideRecallEntry(text.entryId, false),
+    text.kind === 'comment' ? hideRecallComment(text.id, false) : hideRecallEntry(text.id, false),
   );
   const showAgain = async () => {
     if (show.isPending) return;
@@ -84,7 +85,7 @@ export function RecallHiddenTexts({
 
   // Once for each click, when the text has left the list. Not when a poll changes it.
   useEffect(() => {
-    if (!shown || texts?.some(({ entryId }) => entryId === shown)) return;
+    if (!shown || texts?.some(({ id }) => id === shown)) return;
     setShown(null);
     setMessage('Wieder eingeblendet.');
     // The button is gone, and the focus with it.
@@ -95,7 +96,9 @@ export function RecallHiddenTexts({
   if (!texts?.length && !hasFailed && !shown && !message) return null;
 
   const titleOf = (cardId: string) => {
-    const onCard = entries.filter((entry) => entry.shownOn === cardId);
+    // A comment knows only the card it was written on.
+    const shownOn = entries.find((entry) => entry.cardId === cardId)?.shownOn ?? cardId;
+    const onCard = entries.filter((entry) => entry.shownOn === shownOn);
     return onCard.length > 0 ? cardTitle(onCard) : null;
   };
 
@@ -121,14 +124,14 @@ export function RecallHiddenTexts({
           <ul className="divide-y">
             {texts.map((text) => (
               <HiddenText
-                key={text.entryId}
+                key={text.id}
                 roomId={roomId}
                 text={text}
                 title={titleOf(text.cardId)}
                 onShown={() => {
                   // Emptied first: the same words twice would not be read out again.
                   setMessage('');
-                  setShown(text.entryId);
+                  setShown(text.id);
                 }}
               />
             ))}

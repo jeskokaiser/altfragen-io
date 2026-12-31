@@ -1,13 +1,13 @@
 import { useEffect, useState, type RefObject } from 'react';
-import type { RecallEntry } from '@/types/RecallRoom';
 
 /**
- * Says so once an entry the user has deleted or hidden is really gone from the card, and
- * puts the focus on the title of its section, because it was on a button of the entry.
+ * Says so once a text the user has deleted or hidden is really gone from the card, and
+ * puts the focus on the title of its section, because it was on a button of the text.
  * `message` is for a `role="status"`.
  */
 export const useLeavingEntry = (
-  entries: (RecallEntry & { isConfirmed: boolean })[],
+  /** `isConfirmed`: whether the user still stands behind it, so that it was not read again yet. */
+  entries: { id: string; isConfirmed: boolean }[],
   headingRef: RefObject<HTMLHeadingElement>,
   hiddenMessage: string,
 ) => {
