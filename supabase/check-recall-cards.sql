@@ -56,6 +56,12 @@ begin
     (c_room, v_university_id, 'check take over', 'WS', '2026', now() - interval '60 days'),
     (c_closed, v_university_id, 'check take over closed', 'WS', '2026', now() + interval '1 day');
 
+  -- The files of the images below. One has been replaced: it has an owner again.
+  insert into storage.objects (bucket_id, name, version)
+  select 'exam-images', 'check-' || n, 'v1' from generate_series(1, 5) as n;
+  insert into storage.objects (bucket_id, name, owner, owner_id, version)
+  values ('exam-images', 'check-replaced', v_one, v_one::text, 'v1');
+
   -- One card each: how long ago the last change was, its texts as [kind, body, confirmed by,
   -- votes, the one who votes if it matters], and the question it becomes: wording, answers,
   -- the right ones, number. Without "becomes" it stays in the room.
@@ -114,6 +120,28 @@ begin
       "becomes": ["Q", ["a", "b"], ["a"], null]},
     {"name": "the wording is hidden", "age": "30 days", "texts": [["question", null, 5, 0], ["answer", "a", 1, 1], ["answer", "b", 1, 0]]},
     {"name": "refused by the table, which keeps no other", "age": "30 days", "texts": [["question", "refuse", 2, 0], ["answer", "a", 1, 1], ["answer", "b", 1, 0]]},
+    {"name": "one image of each kind, others stay behind", "age": "25 hours", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 1, 0], ["answer", "b", 1, 3], ["answer", "c", 1, 0], ["answer", "d", 1, 0], ["answer", "e", 1, 0],
+      ["question_image", "check-1", 1, 0], ["question_image", "check-2", 2, 0], ["question_image", "check-3", 2, 0], ["solution_image", "check-4", 2, 0], ["solution_image", "check-5", 3, 0]],
+      "becomes": ["Q", ["a", "b", "c", "d", "e"], ["b"], null], "images": ["check-2", false, "check-5"]},
+    {"name": "only an image for after the answer", "age": "25 hours", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 1, 0], ["answer", "b", 1, 3], ["answer", "c", 1, 0], ["answer", "d", 1, 0], ["answer", "e", 1, 0], ["solution_image", "check-1", 2, 0]],
+      "becomes": ["Q", ["a", "b", "c", "d", "e"], ["b"], null], "images": ["check-1", true, null]},
+    {"name": "only an image for the question", "age": "25 hours", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 1, 0], ["answer", "b", 1, 3], ["answer", "c", 1, 0], ["answer", "d", 1, 0], ["answer", "e", 1, 0], ["question_image", "check-1", 2, 0], ["solution_image", null, 0, 0]],
+      "becomes": ["Q", ["a", "b", "c", "d", "e"], ["b"], null], "images": ["check-1", false, null]},
+    {"name": "an image nobody else has confirmed, too early", "age": "6 days", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 1, 0], ["answer", "b", 1, 3], ["answer", "c", 1, 0], ["answer", "d", 1, 0], ["answer", "e", 1, 0], ["question_image", "check-1", 2, 0], ["solution_image", "check-2", 1, 0]]},
+    {"name": "the image of the question nobody else has confirmed, too early", "age": "6 days", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 1, 0], ["answer", "b", 1, 3], ["answer", "c", 1, 0], ["answer", "d", 1, 0], ["answer", "e", 1, 0], ["question_image", "check-1", 1, 0], ["solution_image", "check-2", 2, 0]]},
+    {"name": "an image nobody else has confirmed", "age": "8 days", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 1, 0], ["answer", "b", 1, 3], ["answer", "c", 1, 0], ["answer", "d", 1, 0], ["answer", "e", 1, 0], ["question_image", "check-1", 1, 0], ["solution_image", "check-2", 2, 0]],
+      "becomes": ["Q", ["a", "b", "c", "d", "e"], ["b"], null], "images": ["check-2", true, null]},
+    {"name": "images nobody can see: replaced, and without a file, too early", "age": "6 days", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 1, 0], ["answer", "b", 1, 3], ["answer", "c", 1, 0], ["answer", "d", 1, 0], ["answer", "e", 1, 0], ["question_image", "check-replaced", 3, 0], ["question_image", "check-1", 2, 0], ["solution_image", "check-gone", 2, 0]]},
+    {"name": "images nobody can see: replaced, and without a file", "age": "8 days", "texts": [["question", "Q", 2, 0],
+      ["answer", "a", 1, 0], ["answer", "b", 1, 3], ["answer", "c", 1, 0], ["answer", "d", 1, 0], ["answer", "e", 1, 0], ["question_image", "check-replaced", 3, 0], ["question_image", "check-1", 2, 0], ["solution_image", "check-gone", 2, 0]],
+      "becomes": ["Q", ["a", "b", "c", "d", "e"], ["b"], null], "images": ["check-1", false, null]},
     {"name": "in a closed room", "closed": true, "age": "30 days", "texts": [["question", "Q", 2, 0], ["answer", "a", 1, 1], ["answer", "b", 1, 0]]}
   ]$json$)
   loop
@@ -165,6 +193,10 @@ begin
         v_wrong := v_wrong || format('%s: became a question', v_card->>'name');
       end if;
       continue;
+    end if;
+    v_got := jsonb_build_array(v_question.image_key, v_question.show_image_after_answer, v_question.solution_image_key);
+    if v_got::jsonb is distinct from coalesce(v_card->'images', '[null, true, null]') then
+      v_wrong := v_wrong || format('%s: images %s', v_card->>'name', v_got);
     end if;
     -- The letters are drawn, so the answers are compared without their order.
     select jsonb_build_array(
@@ -315,7 +347,7 @@ begin
   end if;
   reset role;
   for v_got in select r.name || ' ' || f.name from unnest(array['anon', 'authenticated', 'service_role']) as r (name),
-    unnest(array['private.take_over_recall_cards()', 'private.recall_card_as_question(uuid)', 'private.recall_cards_together(uuid)']) as f (name)
+    unnest(array['private.take_over_recall_cards()', 'private.recall_card_as_question(uuid)', 'private.recall_card_images(uuid)', 'private.recall_cards_together(uuid)']) as f (name)
   loop
     v_checks := v_checks + 1;
     if has_function_privilege(split_part(v_got, ' ', 1), split_part(v_got, ' ', 2), 'execute') then
@@ -629,8 +661,20 @@ begin
   if v_expected <> 0 then
     v_wrong := v_wrong || format('%s files deleted, one of them on a question', v_expected);
   end if;
+  -- Nor as the second image, on a private question which the one who deletes cannot read.
   reset role;
-  delete from public.questions as q where q.image_key = 'recall-' || v_third_id;
+  v_checks := v_checks + 2;
+  update public.questions as q set image_key = null, solution_image_key = 'recall-' || v_third_id,
+    visibility = 'private', university_id = null, user_id = v_stranger
+  where q.image_key = 'recall-' || v_third_id;
+  set local role authenticated;
+  delete from storage.objects as o where o.bucket_id = 'exam-images';
+  get diagnostics v_expected = row_count;
+  if v_expected <> 0 or exists (select 1 from public.questions as q where q.solution_image_key = 'recall-' || v_third_id) then
+    v_wrong := v_wrong || format('%s files deleted, one of them on a question of somebody else', v_expected);
+  end if;
+  reset role;
+  delete from public.questions as q where q.solution_image_key = 'recall-' || v_third_id;
   set local role authenticated;
   delete from storage.objects as o where o.bucket_id = 'exam-images';
   get diagnostics v_expected = row_count;
@@ -639,14 +683,69 @@ begin
   end if;
   reset role;
 
+  -- Each of these is on a private question of this person as well: an image of a card, one that
+  -- an admin has hidden there, and one that a shared question has as its second. They stay. The
+  -- last one is on no other question, and goes. One of a card on a shared question that somebody
+  -- has replaced keeps its owner, or everybody would see it.
+  v_checks := v_checks + 2;
+  perform set_config('request.jwt.claims', '', true);
+  v_third_id := gen_random_uuid();
+  insert into public.recall_entries (id, room_id, card_id, shown_on, kind, confirmed_by)
+  values (v_third_id, c_room, v_card_id, v_card_id, 'question_image', 1);
+  insert into public.recall_hidden_texts (entry_id, body) values (v_third_id, 'recall-' || v_third_id);
+  insert into storage.objects (bucket_id, name, version)
+  select 'exam-images', n, 'v1' from unnest(array['recall-' || v_third_id, 'check-shared', 'check-private']) as n;
+  insert into storage.objects (bucket_id, name, owner, owner_id, version)
+  values ('exam-images', 'recall-check-replaced', v_two, v_two::text, 'v1'), ('exam-images', 'check-own', v_two, v_two::text, 'v1');
+  insert into public.questions (user_id, visibility, university_id, exam_name, question, option_a, option_b, option_c, option_d, option_e, subject, correct_answer, comment, filename, image_key, solution_image_key)
+  select o.user_id, o.visibility, o.university_id, 'check images', 'Q', 'a', 'b', '', '', '', '', 'A', '', 'check images', o.image, o.solution_image
+  from (values
+    (v_two, 'private', null, 'recall-' || v_ids[1], 'recall-' || v_third_id),
+    (v_two, 'private', null, 'check-shared', 'check-private'),
+    (null, 'university', v_university_id, 'recall-check-replaced', 'check-shared'),
+    (null, 'university', v_university_id, null, 'check-own')
+  ) as o (user_id, visibility, university_id, image, solution_image);
   -- With the account goes the file nobody else has seen. The other one stays, without a name.
-  select string_agg((d.object_name = 'recall-' || v_ids[2])::text, ',') into v_got from public.delete_user_account(v_two) as d;
-  if v_got is distinct from 'true' or not exists (
+  select string_agg(d.object_name, ' ' order by d.object_name = 'recall-' || v_ids[2], d.object_name) into v_got
+  from public.delete_user_account(v_two) as d;
+  if (select string_agg(o.owner_id, ' ' order by o.name) from storage.objects as o where o.name in ('recall-check-replaced', 'check-own'))
+    is distinct from v_two::text
+  then
+    v_wrong := v_wrong || 'the owner of images of a deleted account'::text;
+  end if;
+  if v_got is distinct from 'check-private recall-check-replaced recall-' || v_ids[2] or not exists (
     select 1 from public.recall_entries as e join storage.objects as o on e.body = o.name
     where e.id = v_ids[1] and e.confirmed_by = 1 and o.owner is null and o.owner_id is null
   ) then
     v_wrong := v_wrong || format('images of a deleted account: %s', v_got);
   end if;
+
+  -- Nobody can put an image on a question, as its first or its second, without seeing it on one.
+  perform set_config('storage.operation', 'storage.object.list', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_one, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_checks := v_checks + 3;
+  begin
+    insert into public.questions (user_id, visibility, exam_name, question, option_a, option_b, option_c, option_d, option_e, subject, correct_answer, comment, filename, solution_image_key)
+    values (v_one, 'private', 'check images', 'Q', 'a', 'b', '', '', '', '', 'A', '', 'check images', 'recall-' || v_ids[1]);
+    v_wrong := v_wrong || 'a new question takes the image of a card'::text;
+  exception when insufficient_privilege then null;
+  end;
+  insert into public.questions (user_id, visibility, exam_name, question, option_a, option_b, option_c, option_d, option_e, subject, correct_answer, comment, filename, solution_image_key)
+  values (v_one, 'private', 'check own', 'Q', 'a', 'b', '', '', '', '', 'A', '', 'check images', 'check-own');
+  begin
+    update public.questions as q set solution_image_key = 'recall-' || v_ids[1] where q.exam_name = 'check own';
+    v_wrong := v_wrong || 'a question takes the image of a card'::text;
+  exception when insufficient_privilege then null;
+  end;
+  -- Seen as the second image of a question of the university, and by nobody else.
+  v_got := (select count(*) from storage.objects as o where o.name in ('check-own', 'check-private'))::text;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_stranger, 'role', 'authenticated')::text, true);
+  v_got := v_got || (select count(*) from storage.objects as o where o.name in ('check-own', 'check-private'));
+  if v_got <> '10' then
+    v_wrong := v_wrong || format('who sees a second image: %s', v_got);
+  end if;
+  reset role;
 
   -- Otherwise Realtime leaves them out of long texts.
   v_checks := v_checks + 1;

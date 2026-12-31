@@ -177,9 +177,11 @@ visibility of that moment only, so the trigger also refuses to make a shared
 question private again. Only the service role and SQL can.
 
 **Question images** live in the private bucket `exam-images`. Its read policy
-asks `questions` through `image_key`, so a change to the read policy of
-`questions` changes who sees images too. A client may set `image_key` only to an image it can already
-read (trigger `guard_question_image_key`): upload first, then update the question. Files
+asks `questions` through `image_key` and `solution_image_key`, so a change to the read policy of
+`questions` changes who sees images too. A client may set either only to an image it can already
+read (trigger `guard_question_image_key`): upload first, then update the question.
+`solution_image_key` is a second image, never shown before the answer; an only image is in
+`image_key`, whenever it is shown. Files
 called `recall-...` belong to a card of an exam written down together, see below.
 
 **Uploads** will be jobs: `uploads` has one row per file, the private bucket `uploads` the
@@ -238,7 +240,7 @@ empty as well and moves to `recall_hidden_texts`, which only admins read.
 Two cards about the same question can be put together: a text is shown on `shown_on`, not on
 its `card_id`, and not at all when it has a `same_as`. `src/utils/recallCards.ts` does so for
 the page. An image is an entry too (`question_image`, `solution_image`), whose `body` names its
-file. No page knows images yet, see "Writing down an exam together: images" in
+file. No page of a room knows images yet, see "Writing down an exam together: images" in
 `docs/modernisation.md`.
 
 **AI commentary** is a batch pipeline, not a request/response call: questions

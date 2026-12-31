@@ -107,7 +107,7 @@ not start. They remove what they add, except for the questions they have shared 
 (step 3) and what no account may delete: the uploads of `uploads.spec.ts` (step 3) and
 the one file they have, rows in `user_preferences`, rows in
 `user_ai_comment_usage` and `user_private_ai_quota` dated 2000-01-01, and the
-image `e2e-rules.png`. A few `updated_at` times of the seed move as well.
+images `e2e-rules.png` and `e2e-access.png`. A few `updated_at` times of the seed move as well.
 Behind an HTTPS proxy Node also needs `NODE_USE_ENV_PROXY=1`, for Realtime as well.
 
 `access.spec.ts` and `every-rule.spec.ts` name rows of the seed. Whoever changes
