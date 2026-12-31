@@ -8,6 +8,7 @@ import type {
   RecallKind,
   RecallRoom,
   RecallTextKind,
+  TakenOverRecallCard,
 } from '@/types/RecallRoom';
 
 /**
@@ -166,6 +167,21 @@ export const loadRecallCard = async (
   // Not by its own texts: they can all have been taken back since.
   const other = await loadMergedInto(roomId, cardId);
   return other ? loadRecallCard(roomId, other, userId) : { shownOn: cardId, entries };
+};
+
+/** The cards of a room that have become questions, the oldest question first. */
+export const loadTakenOverCards = async (roomId: string): Promise<TakenOverRecallCard[]> => {
+  const { data, error } = await supabase
+    .from('recall_cards')
+    .select('id, question_id')
+    .eq('room_id', roomId)
+    .not('taken_over_at', 'is', null)
+    .order('taken_over_at')
+    .order('id')
+    .abortSignal(timeout());
+  if (error) throw error;
+
+  return data.map((row) => ({ id: row.id, questionId: row.question_id }));
 };
 
 /**

@@ -157,6 +157,12 @@ export function RecallRoomPanel() {
   const semesterOfTime = draft.opensAt ? semesterOf(new Date(draft.opensAt)) : draft;
   const isOtherSemester = semesterLabel(semesterOfTime) !== semesterLabel(draft);
 
+  const saved = rooms?.find((room) => room.id === draft.id);
+  const isClosing =
+    !!saved &&
+    Date.parse(saved.opensAt) <= Date.now() &&
+    new Date(draft.opensAt).getTime() > Date.now();
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const room = { ...draft, opensAt: new Date(draft.opensAt).toISOString() };
@@ -258,6 +264,13 @@ export function RecallRoomPanel() {
                 Dieser Zeitpunkt liegt im {semesterLabel(semesterOfTime)}, gewählt ist{' '}
                 {semesterLabel(draft)}. Der Raum erscheint nur bei Prüfungen mit einem Datum im
                 gewählten Semester.
+              </Callout>
+            )}
+            {isClosing && (
+              <Callout variant="warning">
+                Damit schließt du den Raum bis zu diesem Zeitpunkt. So lange kann niemand etwas
+                eintragen, und es kommt nichts daraus in den Fragensatz. Was schon dort ist, bleibt
+                dort.
               </Callout>
             )}
             {save.isError && <Callout variant="danger">{errorText(save.error)}</Callout>}

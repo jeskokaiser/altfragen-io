@@ -63,6 +63,7 @@ export function RecallSection({
   cardsHere,
   kind,
   entries,
+  mayBeQuestion,
   isOpen,
   isAdmin,
 }: {
@@ -73,6 +74,8 @@ export function RecallSection({
   kind: RecallTextKind;
   /** All texts of the card, oldest first. */
   entries: ShownRecallText[];
+  /** Whether there is a question made of the card, or the page does not know. */
+  mayBeQuestion: boolean;
   isOpen: boolean;
   isAdmin: boolean;
 }) {
@@ -85,7 +88,9 @@ export function RecallSection({
   const { message, setMessage, isLeaving, leave } = useLeavingEntry(
     entries,
     headingRef,
-    'Ausgeblendet. Unter „Alle Fragen“ ganz unten lässt sich der Text wieder einblenden.',
+    `Ausgeblendet. Unter „Alle Fragen“ ganz unten lässt sich der Text wieder einblenden.${
+      mayBeQuestion ? ' In einer Frage, die daraus schon geworden ist, kann er noch stehen.' : ''
+    }`,
   );
   const add = useRecallWrite({ roomId, cardId }, addRecallEntry);
   // The card the field writes on. Another one only if somebody goes on with what they had

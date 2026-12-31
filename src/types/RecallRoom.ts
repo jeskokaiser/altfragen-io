@@ -50,6 +50,13 @@ export interface HiddenRecallText {
   body: string;
 }
 
+/** A card that has become a question of the university. That happens once, by itself. */
+export interface TakenOverRecallCard {
+  id: string;
+  /** That question, or null if it has been deleted since. */
+  questionId: string | null;
+}
+
 /** An entry with what the user has done. Of others nobody learns that. */
 export interface OwnRecallEntry extends RecallEntry {
   isAuthor: boolean;

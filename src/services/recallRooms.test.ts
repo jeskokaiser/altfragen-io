@@ -15,6 +15,7 @@ import {
   loadRecallEntries,
   loadRecallRoom,
   loadRecallRooms,
+  loadTakenOverCards,
   mergeRecallCards,
   saveRecallRoom,
   splitRecallCard,
@@ -183,6 +184,30 @@ describe('reading texts', () => {
     queueResponse('recall_entries', { data: [] });
     queueResponse('recall_cards', { error: { message: 'boom' } });
     await expect(loadRecallCard('r1', 'c1', 'u1')).rejects.toEqual({ message: 'boom' });
+  });
+});
+
+describe('loadTakenOverCards', () => {
+  it('reads only the cards of a room that have become questions', async () => {
+    queueResponse('recall_cards', {
+      data: [
+        { id: 'c1', question_id: 'q1' },
+        { id: 'c2', question_id: null },
+      ],
+    });
+    expect(await loadTakenOverCards('r1')).toEqual([
+      { id: 'c1', questionId: 'q1' },
+      { id: 'c2', questionId: null },
+    ]);
+    expect(filtersOf('recall_cards')).toEqual([
+      ['room_id', 'r1'],
+      ['taken_over_at', 'is', null],
+    ]);
+  });
+
+  it('throws when the read fails, so that no card looks as if it were still open', async () => {
+    queueResponse('recall_cards', { error: { message: 'boom' } });
+    await expect(loadTakenOverCards('r1')).rejects.toEqual({ message: 'boom' });
   });
 });
 

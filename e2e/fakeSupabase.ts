@@ -399,7 +399,7 @@ const withPlace = (row: Row): Row => ({
  * Answers every Supabase request of the page from `tables`, and blocks every
  * other host, so a run needs no credentials and cannot touch live data.
  *
- * shortcut: only `column=eq.value` and `column=in.(...)` filters are applied and RLS is
+ * shortcut: only the filters `column=eq.value`, `column=in.(...)` and `column=not.is.null` are applied and RLS is
  * not modelled; a spec that depends on either needs a real database. Realtime is out of
  * reach, unless a spec asks for `fakeRealtime`.
  */
@@ -526,6 +526,7 @@ export const fakeSupabase = async (page: Page, tables: Tables) => {
           const row = isRecall ? withPlace(stored) : stored;
           // A filter on an embedded table narrows only what is embedded.
           if (column.includes('.')) return true;
+          if (filter === 'not.is.null') return row[column] != null;
           if (filter.startsWith('eq.')) return String(row[column]) === filter.slice(3);
           if (filter.startsWith('in.(')) {
             return filter.slice(4, -1).replaceAll('"', '').split(',').includes(String(row[column]));

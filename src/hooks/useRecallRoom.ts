@@ -10,6 +10,7 @@ import {
   loadRecallEntries,
   loadRecallRoom,
   loadRecallRooms,
+  loadTakenOverCards,
   saveRecallRoom,
   watchRecallEntries,
 } from '@/services/recallRooms';
@@ -137,6 +138,27 @@ export const useRecallEntries = (roomId: string, { isLive, sent }: RecallLive, r
   });
   const entries = useMemo(() => data && currentTexts(data, sent, (entry) => entry), [data, sent]);
   return { entries, dataUpdatedAt, isError, refetch };
+};
+
+/**
+ * Which cards have become questions, for `questionsOf`. Nobody is told when that happens,
+ * but it does only once an hour, so the page asks now and then.
+ */
+export const useTakenOverCards = (roomId: string, { isLive }: RecallLive) => {
+  const { user } = useAuth();
+  const {
+    data: takenOver,
+    isFetched,
+    failureCount,
+  } = useQuery({
+    queryKey: [...roomKey(user?.id, roomId), 'taken-over'],
+    queryFn: () => loadTakenOverCards(roomId),
+    enabled: !!user,
+    ...live(isLive ? LIVE_EVERY_MS : ROOM_EVERY_MS),
+  });
+  // Worth waiting for, or everything would move once it is there. But only for the very first
+  // try: the rest of the page can do without it. The count begins anew with every read.
+  return { takenOver, isWaiting: !isFetched && failureCount === 0 };
 };
 
 const writeKey = (cardId: string) => ['recall-write', cardId];

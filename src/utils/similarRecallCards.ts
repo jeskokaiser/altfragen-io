@@ -252,7 +252,9 @@ export const cardsWithDouble = (entries: RecallEntry[]): ReadonlySet<string> => 
 };
 
 /** A question that another one can be put together with. */
-export interface OtherRecallCard extends Pick<RecallCard, 'id' | 'title' | 'number' | 'size'> {
+export interface OtherRecallCard extends Pick<RecallCard, 'id' | 'title' | 'number'> {
+  /** How many cards have been put together there. */
+  size: number;
   question?: string;
   answers: string[];
   isMaybeDouble: boolean;
@@ -269,14 +271,14 @@ export const otherRecallCards = (entries: RecallEntry[], cardId: string): OtherR
   return cards
     .filter(({ id }) => id !== cardId)
     .sort((a, b) => place(a.id) - place(b.id))
-    .map(({ id, title, number, size }) => {
+    .map(({ id, title, number, cardIds }) => {
       const onCard = texts.get(id) ?? [];
       const question = mostConfirmed(onCard, 'question')[0]?.body;
       return {
         id,
         title,
         number,
-        size,
+        size: cardIds.length,
         question: question === title ? undefined : question,
         answers: onCard.filter(({ kind }) => kind === 'answer').map(({ body }) => body),
         isMaybeDouble: doubles.includes(id),

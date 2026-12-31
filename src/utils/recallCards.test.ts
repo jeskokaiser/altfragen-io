@@ -8,6 +8,7 @@ import {
   hasMoved,
   mostConfirmed,
   ownTexts,
+  questionsOf,
   textsOnCard,
   type SentRecallEntry,
 } from './recallCards';
@@ -203,10 +204,33 @@ describe('a card that is put to another one', () => {
       later,
     );
     expect(cards).toMatchObject([
-      { id: 'c', size: 1 },
-      { id: 'a', size: 2, title: 'Herztöne' },
+      { id: 'c', cardIds: ['c'] },
+      { id: 'a', cardIds: ['a', 'b'], title: 'Herztöne' },
     ]);
     expect(cards[1].gaps).toContain('2 von 5 Antworten');
+  });
+});
+
+describe('questionsOf', () => {
+  const takenOver = [
+    { id: 'c1', questionId: 'q1' },
+    { id: 'c2', questionId: 'q1' },
+    { id: 'c3', questionId: 'q3' },
+    { id: 'c4', questionId: null },
+  ];
+
+  it('knows none of a card that can still become one, and while it is not known', () => {
+    expect(questionsOf(['c5'], takenOver)).toBeUndefined();
+    expect(questionsOf(['c1'])).toBeUndefined();
+  });
+
+  it('says that the question has been deleted', () => {
+    expect(questionsOf(['c4'], takenOver)).toEqual([]);
+  });
+
+  it('finds that of any card shown there, one question once and two apart', () => {
+    expect(questionsOf(['c5', 'c1'], takenOver)).toEqual(['q1']);
+    expect(questionsOf(['c1', 'c2', 'c3', 'c4'], takenOver)).toEqual(['q1', 'q3']);
   });
 });
 

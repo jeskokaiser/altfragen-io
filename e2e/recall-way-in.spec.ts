@@ -281,3 +281,26 @@ test.describe('on a phone', () => {
     await fits();
   });
 });
+
+test('an admin who closes an open room learns that no questions come from it meanwhile', async ({
+  page,
+}) => {
+  const open = room('r1', 'E3');
+  await login(page, seed({ recall_rooms: [open, room('r2', 'F3', { opens_at: ago(-HOUR) })] }));
+  await page.goto('/ai-commentary');
+  await page.getByRole('tab', { name: 'Protokolle' }).click();
+  const hint = page.getByText('es kommt nichts daraus in den Fragensatz');
+  const opensAt = page.getByLabel('Ende des letzten Durchgangs');
+
+  await page.getByRole('button', { name: /^Ändern: E3/ }).click();
+  await expect(hint).toHaveCount(0);
+  await opensAt.fill(forField(new Date(now.getTime() + 48 * HOUR)));
+  await expect(hint).toBeVisible();
+  await opensAt.fill(forField(new Date(now.getTime() - 2 * HOUR)));
+  await expect(hint).toHaveCount(0);
+
+  // This one is closed already.
+  await page.getByRole('button', { name: /^Ändern: F3/ }).click();
+  await opensAt.fill(forField(new Date(now.getTime() + 48 * HOUR)));
+  await expect(hint).toHaveCount(0);
+});

@@ -24,6 +24,7 @@ import TrainingSessionOneOffPage from '@/pages/TrainingSessionOneOff';
 import ExamAnalyticsPage from '@/pages/ExamAnalytics';
 import TrainingSessionAnalyticsPage from '@/pages/TrainingSessionAnalytics';
 import QuestionSearchPage from '@/pages/QuestionSearch';
+import QuestionPage from '@/pages/Question';
 import RecallRoomPage from '@/pages/RecallRoom';
 import NotFoundPage from '@/pages/NotFound';
 import PublicHeader from '@/components/layout/PublicHeader';
@@ -41,8 +42,12 @@ const MainLayout: React.FC = () => {
   useAnswerOutbox(user?.id);
 
   useEffect(() => {
-    // Not in between when somebody follows the link of an exam room: it waits for the next page.
-    const mayInterrupt = location.pathname !== '/tutorial' && !isRoomPath(location.pathname);
+    // Not in between when somebody follows the link of an exam room, or from there that of a
+    // question: it waits for the next page.
+    const mayInterrupt =
+      location.pathname !== '/tutorial' &&
+      !isRoomPath(location.pathname) &&
+      !location.pathname.startsWith('/question/');
     if (protectedPath && isAuthenticated && user && mayInterrupt) {
       const hasSeenTutorialKey = `hasSeenTutorial_${user.id}`;
       const hasSeenTutorial = localStorage.getItem(hasSeenTutorialKey);
@@ -101,6 +106,7 @@ const MainLayout: React.FC = () => {
             <Route path="/ai-commentary" element={<AICommentaryAdminPage />} />
             <Route path="/tutorial" element={<TutorialPage />} />
             <Route path="/search" element={<QuestionSearchPage />} />
+            <Route path="/question/:questionId" element={<QuestionPage />} />
             <Route path="/recall/:roomId/:cardId?" element={<RecallRoomPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
