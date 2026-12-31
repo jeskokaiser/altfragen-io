@@ -838,7 +838,10 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
             {questionActions}
           </div>
 
-          {shouldShowImage && <QuestionImage imageKey={currentQuestion.image_key} />}
+          {/* By their key, or a slow image of the question left would take the place of this one. */}
+          {shouldShowImage && (
+            <QuestionImage key={currentQuestion.image_key} imageKey={currentQuestion.image_key} />
+          )}
 
           {/* Hint when image is hidden due to settings */}
           {currentQuestion.image_key && !shouldShowImage && (
@@ -846,6 +849,13 @@ const QuestionDisplayWithAI: React.FC<QuestionDisplayWithAIProps> = ({
               Ein Bild ist verfügbar, wird aber erst nach der Beantwortung angezeigt. Diese
               Einstellung kann in „Bearbeiten“ geändert werden.
             </Callout>
+          )}
+          {showFeedback && (
+            <QuestionImage
+              key={currentQuestion.solution_image_key}
+              imageKey={currentQuestion.solution_image_key}
+              alt="Abbildung zur Lösung"
+            />
           )}
 
           <article className="mb-2">

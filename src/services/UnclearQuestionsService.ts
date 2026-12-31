@@ -33,6 +33,7 @@ const JOINED_QUESTION_COLUMNS = `
   exam_year,
   image_key,
   show_image_after_answer,
+  solution_image_key,
   exam_name,
   question_case,
   case_text

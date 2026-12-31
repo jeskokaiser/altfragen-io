@@ -234,7 +234,7 @@ that for good, at the cost of a grant for every function the client calls.
   bucket takes PNG, JPEG, GIF and WebP up to 10 MB — that limit holds for the
   parser as well, which still saves the question when an image is refused. Since `image_key` now decides who reads an image, the trigger
   `guard_question_image_key` lets a client set it only to an image it can
-  already read. The images of a card people write down together after an exam are in
+  already read. The same holds for `solution_image_key`, the second image of a question. The images of a card people write down together after an exam are in
   the same bucket, with rules of their own, see "Writing down an exam together: images".
 - **Uploaded PDFs.** The `questions` bucket is private and empty. OCR hands PDFs
   on by a short-lived signed URL and deletes them afterwards.
@@ -1001,7 +1001,8 @@ a card for the same question. `api.merge_recall_cards` puts one to the other, an
 
 **Writing down an exam together: images.** People can add images to a card. Of each they say
 whether it belongs to the question (`question_image`) or explains the right answer and is for
-after it (`solution_image`). This is the database only: no page shows or sends one yet.
+after it (`solution_image`). No page of a room shows or sends one yet; what becomes of them on a
+question is there, see the end of this list.
 
 - An image is an entry like any text, and its `body` names the file. So it is confirmed, taken
   back, hidden, put together with its card and sent to a live view by what was there already.
@@ -1036,7 +1037,7 @@ after it (`solution_image`). This is the database only: no page shows or sends o
 - Files nobody needs any more are left when the page does not get to delete them. To find them:
   `select o.name from storage.objects as o where o.bucket_id = 'exam-images' and o.name like 'recall-%'
 and o.created_at < now() - interval '1 day'
-and not exists (select 1 from public.questions as q where q.image_key = o.name)
+and not exists (select 1 from public.questions as q where o.name in (q.image_key, q.solution_image_key))
 and not exists (select 1 from public.recall_entries as e where o.name = 'recall-' || e.id and e.confirmed_by > 0)`.
 - To switch it off without a `DROP`:
   `revoke execute on function api.add_recall_image(uuid, uuid, text) from authenticated` and
@@ -1050,15 +1051,31 @@ and not exists (select 1 from public.recall_entries as e where o.name = 'recall-
   again for up to an hour, even if it is hidden meanwhile. What `RecallHiddenTexts.tsx` lists can be an
   image then. Never send a file twice at the same moment, and offer to take back an image whose file
   does not load.
-- For the step after that: `private.take_over_recall_cards` leaves images out, and it takes a card over
-  only once. So before the first room opens it has to set `image_key` and
-  `show_image_after_answer`. A question has room for one image, a card can have both kinds. Once a
-  shared question has such an image, members can copy its key to a question of their own. So in that
-  step `delete_user_account` has to keep a file that a card shows, and must not take the owner off a
-  file called `recall-...`: one that has been replaced would be there to see again. And the delete rule
-  has to ask for all questions, not only those its caller may read.
-- Two small corrections of `private.add_recall_image` are left for the next migration, before the first
-  room opens.
+- **When the card becomes a question** (migration `recall_images_on_questions`), it takes along at most
+  one image of each kind: the most confirmed one, if somebody else has confirmed it, as with the wording
+  (`private.recall_card_images`). A card with an image nobody else has confirmed waits a week instead of
+  a day; after that the image stays in the room, for good, because a card is taken over only once. An
+  image whose file is gone or has been replaced is left out as well.
+- For that a question has room for a second image, `solution_image_key`. It is never shown before the
+  answer. A question with only one has it in `image_key`, as always, with `show_image_after_answer` true
+  if it explains the answer. When somebody takes the first of two off, the app moves the second one there
+  (`withoutImages`). So the filter for questions with an image, which knows only `image_key`, stays
+  right. The admin editor shows the first one only; the second can be taken off in the training screen.
+- The rules that ask which question has an image ask for both fields: who may read a file, what a
+  question may take (`guard_question_image_key`), what may be deleted. The AI pipeline does not: it sees
+  no images, and a new second one must not have a question commented on again.
+- Once a shared question has such an image, members can copy its key to a question of their own. So
+  whoever is about to delete a file asks for all questions, not only for those the caller may read
+  (`private.question_has_image`), and `delete_user_account` keeps a file that a card shows or an admin
+  has hidden there. It takes the owner off no file called `recall-...`: one that has been replaced would
+  be there to see again.
+- Once it is on a question, hiding the image on the card no longer hides it there, as with a text. Taken
+  off the question it can still be on a copy somebody has made, and no admin can delete the file. To
+  remove one for good, delete it from `exam-images` in the dashboard and empty the field on every
+  question that has it.
+- An id sent for two cards at the same moment belongs to the card that was first, and an image cannot
+  be shown any more once the account of its author is deleted. Both were tried by hand with two
+  connections, as was that the first one goes wrong without the check.
 - Putting cards together can bring more than 10 images on one. What bounds that are the 100 texts.
 - The rules name operations of the storage. If one is called differently one day, images of a card stop
   loading, those of questions do not. So run the spec below after a change of the storage.

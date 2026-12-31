@@ -8,6 +8,7 @@ import {
   questionId,
   questionNumber,
   sessionId,
+  SPECIAL,
   UNI_A,
   UNI_B,
   type Client,
@@ -102,8 +103,11 @@ for (const name of NAMES) {
     ];
     const { data, error } = await db.storage.from('exam-images').list();
     expect(error).toBeNull();
-    // Without the images of a card, which have rules of their own: recall-images.spec.ts.
-    const ofQuestions = data?.map((image) => image.name).filter((key) => !/^recall-/.test(key));
+    // Without the images of a card, which have rules of their own (recall-images.spec.ts), and
+    // without the second image of a question, which is below.
+    const ofQuestions = data
+      ?.map((image) => image.name)
+      .filter((key) => !/^(recall-|e2e-)/.test(key));
     expect(ofQuestions?.sort()).toEqual(
       images
         .filter(({ question }) => me.questions.includes(question))
@@ -352,19 +356,57 @@ test('a shared question stays shared, and its owner cannot delete it', async () 
   expect(await read(change({ difficulty: 2 }))).toHaveLength(1);
 });
 
-test('a question only takes an image its editor can read', async () => {
-  const ben = await as('ben');
-  const question = { ...newQuestion(ACCOUNTS.ben.id), visibility: 'private' };
-  const withImage = (image_key: string) =>
-    ben
+for (const column of ['image_key', 'solution_image_key'] as const) {
+  test(`a question only takes an image its editor can read: ${column}`, async () => {
+    const ben = await as('ben');
+    const question = { ...newQuestion(ACCOUNTS.ben.id), visibility: 'private' };
+    const withImage = (image: string) =>
+      ben
+        .from('questions')
+        .insert({ ...question, [column]: image })
+        .select('id');
+    await expectRefused(withImage('testbild-anna.png'));
+    const [{ id }] = await read(withImage('testbild-uni-a.png'));
+    await expectRefused(
+      ben
+        .from('questions')
+        .update({ [column]: 'testbild-anna.png' })
+        .eq('id', id)
+        .select('id'),
+    );
+  });
+}
+
+test('who reads a question sees its second image, and nobody else', async () => {
+  // Uploaded by an admin, once and for all: nobody may delete it.
+  const image = `${MARK}.png`;
+  const dora = await as('dora');
+  const { error } = await dora.storage
+    .from('exam-images')
+    .upload(image, new Blob(['e2e'], { type: 'image/png' }));
+  if (error) expect(error).toMatchObject({ statusCode: '409' });
+  await read(
+    dora
       .from('questions')
-      .insert({ ...question, image_key })
-      .select('id');
-  await expectRefused(withImage('testbild-anna.png'));
-  const [{ id }] = await read(withImage('testbild-uni-a.png'));
-  await expectRefused(
-    ben.from('questions').update({ image_key: 'testbild-anna.png' }).eq('id', id).select('id'),
+      .insert({
+        ...newQuestion(SPECIAL.dora.id),
+        visibility: 'university',
+        university_id: UNI_A,
+        solution_image_key: image,
+      })
+      .select('id'),
   );
+  for (const [account, sees] of [
+    ['anna', true],
+    ['cleo', false],
+  ] as const) {
+    const { data } = await (
+      await as(account)
+    ).storage
+      .from('exam-images')
+      .createSignedUrl(image, 60);
+    expect(!!data, account).toBe(sees);
+  }
 });
 
 test('nobody writes answers or sessions for somebody else', async () => {

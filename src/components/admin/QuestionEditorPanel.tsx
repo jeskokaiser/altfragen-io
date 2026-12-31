@@ -13,6 +13,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { fetchQuestionsByExamName, updateQuestion } from '@/services/DatabaseService';
+import { withoutImages } from '@/utils/questionImages';
 import { listQuestionExamNames } from '@/services/QuestionSearchService';
 import { Question } from '@/types/Question';
 import { supabase } from '@/integrations/supabase/client';
@@ -225,16 +226,17 @@ const QuestionEditorPanel: React.FC = () => {
     if (!editingQuestion?.image_key) return;
 
     try {
-      // Delete from storage
-      await supabase.storage.from('exam-images').remove([editingQuestion.image_key]);
-
       // Update question
-      const updatedQuestion = await updateQuestion(editingQuestion.id, {
-        image_key: null,
-      });
+      const updatedQuestion = await updateQuestion(
+        editingQuestion.id,
+        withoutImages(editingQuestion, { image: true }),
+      );
 
       setEditingQuestion(updatedQuestion);
       setImageToRemove(false);
+
+      // Delete from storage, which refuses while a question has the image
+      await supabase.storage.from('exam-images').remove([editingQuestion.image_key]);
       toast.success('Bild erfolgreich entfernt');
     } catch (error: any) {
       console.error('Error removing image:', error);

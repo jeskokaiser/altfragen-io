@@ -34,6 +34,7 @@ describe('updateQuestion', () => {
       difficulty: 2,
       show_image_after_answer: true,
       image_key: null,
+      solution_image_key: null,
     });
 
     const [query] = queriesFor('questions');
@@ -44,6 +45,7 @@ describe('updateQuestion', () => {
       difficulty: 2,
       show_image_after_answer: true,
       image_key: null,
+      solution_image_key: null,
     });
     expect(query.ops).toContainEqual({ method: 'eq', args: ['id', 'q1'] });
   });

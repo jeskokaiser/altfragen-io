@@ -48,6 +48,18 @@ describe('loadSessionQuestions', () => {
     expect(entry.answer).toBeUndefined();
   });
 
+  it('maps the second image of a question, which most do not have', async () => {
+    const question = {
+      id: 'q5',
+      question: 'Text',
+      image_key: 'a.png',
+      solution_image_key: 'b.png',
+    };
+    const [both, one] = await load(row(5, { question }), row(6));
+    expect(both.question).toMatchObject({ image_key: 'a.png', solution_image_key: 'b.png' });
+    expect(one.question?.solution_image_key).toBeNull();
+  });
+
   it('keeps the place of a question that is gone', async () => {
     const [gone] = await load({ position: 5, question_id: 'q5', question: null });
     expect(gone).toMatchObject({ position: 5, question: null, comments: [], isIgnored: false });

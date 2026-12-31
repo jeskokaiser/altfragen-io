@@ -20,30 +20,20 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui/alert-dialog';
 import { Question } from '@/types/Question';
 import { supabase } from '@/integrations/supabase/client';
 import { updateQuestion } from '@/services/DatabaseService';
+import { withoutImages } from '@/utils/questionImages';
 import { toast } from 'sonner';
 import { FormData } from './types/FormData';
 import { QuestionField } from './edit-question/QuestionField';
 import { OptionsFields } from './edit-question/OptionsFields';
 import { SubjectField } from './edit-question/SubjectField';
 import { DifficultyField } from './edit-question/DifficultyField';
+import { RemovableImage } from './edit-question/RemovableImage';
 import { useAuth } from '@/contexts/AuthContext';
 
-import { GraduationCap, Lock, Globe, Image, Trash2 } from 'lucide-react';
-import QuestionImage from '@/components/questions/QuestionImage';
+import { GraduationCap, Lock, Globe, Image } from 'lucide-react';
 
 interface EditQuestionModalProps {
   question: Question;
@@ -75,6 +65,7 @@ const EditQuestionModal: React.FC<EditQuestionModalProps> = ({
     question.show_image_after_answer || false,
   );
   const [imageToRemove, setImageToRemove] = useState<boolean>(false);
+  const [solutionImageToRemove, setSolutionImageToRemove] = useState<boolean>(false);
   const { user, universityId } = useAuth();
 
   useEffect(() => {
@@ -94,6 +85,7 @@ const EditQuestionModal: React.FC<EditQuestionModalProps> = ({
       setVisibility((question.visibility as 'private' | 'university' | 'public') || 'private');
       setShowImageAfterAnswer(question.show_image_after_answer || false);
       setImageToRemove(false);
+      setSolutionImageToRemove(false);
     }
   }, [question, reset]);
 
@@ -123,15 +115,23 @@ const EditQuestionModal: React.FC<EditQuestionModalProps> = ({
         ...(visibility !== question.visibility && { visibility }),
       };
 
-      // Handle image removal
-      if (imageToRemove && question.image_key) {
-        updates.image_key = null;
+      const removedImages = [
+        imageToRemove && question.image_key,
+        solutionImageToRemove && question.solution_image_key,
+      ].filter((image): image is string => !!image);
+      Object.assign(
+        updates,
+        withoutImages(question, { image: imageToRemove, solutionImage: solutionImageToRemove }),
+      );
 
-        // Optionally delete the image from storage
+      const updatedQuestion = await updateQuestion(question.id, updates, universityId);
+
+      // After the update: the storage refuses to delete an image a question still has.
+      if (removedImages.length > 0) {
         try {
           const { error: deleteError } = await supabase.storage
             .from('exam-images')
-            .remove([question.image_key]);
+            .remove(removedImages);
 
           if (deleteError) {
             console.warn('Warning: Could not delete image from storage:', deleteError);
@@ -142,7 +142,6 @@ const EditQuestionModal: React.FC<EditQuestionModalProps> = ({
         }
       }
 
-      const updatedQuestion = await updateQuestion(question.id, updates, universityId);
       onQuestionUpdated(updatedQuestion);
       toast.info('Frage erfolgreich aktualisiert');
       onClose();
@@ -156,14 +155,6 @@ const EditQuestionModal: React.FC<EditQuestionModalProps> = ({
     const currentComment = watch('comment') || '';
     setValue('comment', `${correctAnswer}\n${currentComment}`);
     setValue('correctAnswer', '');
-  };
-
-  const handleRemoveImage = () => {
-    setImageToRemove(true);
-  };
-
-  const handleCancelRemoveImage = () => {
-    setImageToRemove(false);
   };
 
   const canChangeVisibility =
@@ -212,8 +203,15 @@ const EditQuestionModal: React.FC<EditQuestionModalProps> = ({
               onValueChange={(value) => setValue('subject', value)}
             />
 
-            {question.image_key && !imageToRemove && (
-              <div className="space-y-4">
+            {question.image_key && (
+              <RemovableImage
+                {...(question.solution_image_key
+                  ? { name: 'Bild zur Frage' }
+                  : { name: 'Bild', heading: 'Aktuelles Bild' })}
+                imageKey={question.image_key}
+                isRemoved={imageToRemove}
+                onRemovedChange={setImageToRemove}
+              >
                 <div className="flex items-center justify-between space-x-2">
                   <div className="flex items-center space-x-2">
                     <Image className="h-4 w-4 text-primary" />
@@ -232,59 +230,16 @@ const EditQuestionModal: React.FC<EditQuestionModalProps> = ({
                       : 'Bild wird sofort angezeigt'}
                   </span>
                 </div>
-
-                <div className="space-y-2">
-                  <Label>Aktuelles Bild</Label>
-                  <QuestionImage imageKey={question.image_key} />
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex items-center gap-2 text-danger hover:text-danger-strong hover:bg-danger-subtle"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                        Bild entfernen
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Bild entfernen</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          Bist du sicher, dass du das Bild von dieser Frage entfernen möchtest?
-                          Diese Aktion kann nicht rückgängig gemacht werden.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Abbrechen</AlertDialogCancel>
-                        <AlertDialogAction
-                          onClick={handleRemoveImage}
-                          className="bg-danger hover:bg-danger/90"
-                        >
-                          Bild entfernen
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                </div>
-              </div>
+              </RemovableImage>
             )}
 
-            {imageToRemove && (
-              <div className="p-4 bg-danger-subtle border border-danger-border rounded-lg">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <Trash2 className="h-4 w-4 text-danger" />
-                    <span className="text-sm font-medium text-danger">Bild wird entfernt</span>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={handleCancelRemoveImage}>
-                    Rückgängig
-                  </Button>
-                </div>
-                <p className="text-xs text-danger mt-1">
-                  Das Bild wird beim Speichern der Frage entfernt.
-                </p>
-              </div>
+            {question.solution_image_key && (
+              <RemovableImage
+                name="Bild zur Lösung"
+                imageKey={question.solution_image_key}
+                isRemoved={solutionImageToRemove}
+                onRemovedChange={setSolutionImageToRemove}
+              />
             )}
 
             <div>

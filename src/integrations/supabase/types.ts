@@ -1226,6 +1226,7 @@ export type Database = {
           question_case: number | null
           question_exam_number: number | null
           show_image_after_answer: boolean | null
+          solution_image_key: string | null
           subject: string
           university_id: string | null
           updated_at: string
@@ -1262,6 +1263,7 @@ export type Database = {
           question_case?: number | null
           question_exam_number?: number | null
           show_image_after_answer?: boolean | null
+          solution_image_key?: string | null
           subject: string
           university_id?: string | null
           updated_at?: string
@@ -1297,6 +1299,7 @@ export type Database = {
           question_case?: number | null
           question_exam_number?: number | null
           show_image_after_answer?: boolean | null
+          solution_image_key?: string | null
           subject?: string
           university_id?: string | null
           updated_at?: string

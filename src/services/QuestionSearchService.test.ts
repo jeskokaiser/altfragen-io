@@ -37,6 +37,22 @@ describe('searchQuestions', () => {
       ],
     ]);
   });
+
+  it('brings both images of a question, for the dialog that edits it', async () => {
+    const images = {
+      image_key: 'frage.png',
+      show_image_after_answer: false,
+      solution_image_key: 'loesung.png',
+    };
+    queueResponse('questions', { data: [{ id: 'q1', ...images }], count: 1 });
+
+    const { questions } = await searchQuestions({ userId: 'user-1', universityId: null });
+
+    expect(questions).toEqual([expect.objectContaining({ id: 'q1', ...images })]);
+    const [{ ops }] = queriesFor('questions');
+    const columns = String(ops.find(({ method }) => method === 'select')?.args[0]);
+    expect(columns.split(/[\s,]+/)).toEqual(expect.arrayContaining(Object.keys(images)));
+  });
 });
 
 describe('listQuestionSubjects', () => {
