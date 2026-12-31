@@ -46,6 +46,7 @@ const UnclearQuestions = () => {
       queryClient.invalidateQueries({ queryKey: ['unclear-questions'] });
       queryClient.invalidateQueries({ queryKey: ['questions'] });
       queryClient.invalidateQueries({ queryKey: ['ignored-questions-count'] });
+      queryClient.invalidateQueries({ queryKey: ['question-ignored'] });
     } catch (error) {
       console.error('Error removing unclear status:', error);
       toast.error('Fehler beim Entfernen der Frage');

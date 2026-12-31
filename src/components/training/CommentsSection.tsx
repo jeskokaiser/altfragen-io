@@ -10,13 +10,20 @@ import CommentForm from './CommentForm';
 import { getCommentsForQuestion, createComment, updateComment } from '@/services/CommentService';
 import { CommentWithReplies } from '@/types/Comment';
 import { useAuth } from '@/contexts/AuthContext';
+import { commentsKey } from '@/lib/questionQueryKeys';
 
 interface CommentsSectionProps {
   questionId: string;
   questionVisibility: 'private' | 'university' | 'public' | null;
+  /** How long loaded comments count as fresh, if not the app's usual five minutes. */
+  staleTime?: number;
 }
 
-const CommentsSection: React.FC<CommentsSectionProps> = ({ questionId, questionVisibility }) => {
+const CommentsSection: React.FC<CommentsSectionProps> = ({
+  questionId,
+  questionVisibility,
+  staleTime,
+}) => {
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
@@ -29,13 +36,15 @@ const CommentsSection: React.FC<CommentsSectionProps> = ({ questionId, questionV
     isLoading,
     error,
   } = useQuery({
-    queryKey: ['question-comments', questionId, user?.id],
+    queryKey: commentsKey(questionId, user?.id),
     queryFn: () => getCommentsForQuestion(questionId),
     enabled: !!questionId && !!user?.id,
+    // Left out, not undefined, which would count as 0.
+    ...(staleTime !== undefined && { staleTime }),
   });
 
   const handleCommentsUpdate = () => {
-    queryClient.invalidateQueries({ queryKey: ['question-comments', questionId, user?.id] });
+    queryClient.invalidateQueries({ queryKey: commentsKey(questionId, user?.id) });
   };
 
   // Separate private notes and public comments

@@ -203,7 +203,9 @@ question has both (`ProgressPreference`, see `docs/modernisation.md`).
 Older answers are copied, and triggers mirror what still goes into the old tables.
 A session saves its answers through `saveSessionAnswer`
 (`src/services/answerOutbox.ts`), which sends them to `api.save_answer` until they
-are stored; that function keeps the old row right as well. Everything still reads
+are stored; that function keeps the old row right as well. It loads its questions
+five at a time through `useSessionQuestions`, with everything the screen shows for
+them; a query the screen makes per question belongs in there. Everything still reads
 the old tables: do not read the new ones yet, see "Answers move to one table" in
 `docs/modernisation.md`.
 
