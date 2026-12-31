@@ -1,9 +1,9 @@
 -- Checks private.take_over_recall_cards(): which cards become a question, and what it looks
 -- like. No page and no API call reaches that function, and it waits for days, so the browser
 -- tests cannot do it. Also how taking cards apart counts for the pace of a person, how many
--- cards can be put together and how many images there can be, which would take the tests too
--- long, who may delete the file of an image, and what is left of images when an account is
--- deleted. Run it as `postgres` on a local database or the test project, after every change to
+-- cards can be put together and how many images and comments there can be, which would take the
+-- tests too long, who may delete the file of an image, and what is left of images and comments
+-- when an account is deleted. Run it as `postgres` on a local database or the test project, after every change to
 -- one of them. It always ends with an error, which takes back everything it did:
 -- "ROLLED BACK. <n> checks, wrong: none".
 do $check$
@@ -576,6 +576,70 @@ begin
   end;
   reset role;
 
+  -- A comment written just now does not keep a card from becoming a question.
+  v_card_id := gen_random_uuid();
+  update private.recall_pace as p set paid_until = now() where p.user_id = v_two;
+  insert into public.recall_cards (id, room_id) values (v_card_id, c_room);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_two, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  perform api.add_recall_comment(gen_random_uuid(), v_card_id, 'Eben erst geschrieben');
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.recall_entries (room_id, card_id, shown_on, kind, body, text_key, confirmed_by, votes, updated_at)
+  select c_room, v_card_id, v_card_id, t.kind, t.body, md5(t.body), 2, t.votes, now() - interval '25 hours'
+  from (values ('question', 'Q', 0), ('answer', 'a', 1), ('answer', 'b', 0), ('answer', 'c', 0), ('answer', 'd', 0), ('answer', 'e', 0)) as t (kind, body, votes);
+  v_checks := v_checks + 1;
+  if private.take_over_recall_cards() <> 1 then
+    v_wrong := v_wrong || 'a card with a new comment does not become a question'::text;
+  end if;
+  -- Comments of one person: 24 at once, 20 on a card and 300 in a room, those included that
+  -- have been taken back. Each refused call takes back all of its block.
+  v_ids := array(select gen_random_uuid() from generate_series(1, 3));
+  insert into public.recall_cards (id, room_id) select id, c_room from unnest(v_ids) as id;
+  update private.recall_pace as p set paid_until = now() where p.user_id = v_two;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_two, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_checks := v_checks + 4;
+  v_expected := 0;
+  begin
+    for v_expected in 1..25 loop
+      perform api.add_recall_comment(gen_random_uuid(), v_ids[1 + v_expected / 13], 'Schnell');
+    end loop;
+    v_wrong := v_wrong || '25 comments at once'::text;
+  exception when sqlstate 'PT429' then null;
+  end;
+  perform api.add_recall_comment(gen_random_uuid(), id, 'Schnell') from unnest(v_ids[1:2]) as id, generate_series(1, 12);
+  reset role;
+  with taken_back as (
+    insert into public.recall_comments (id, room_id, card_id)
+    select gen_random_uuid(), c_room, v_ids[2] from generate_series(1, 7) returning id
+  )
+  insert into public.recall_comment_authors (comment_id, user_id) select t.id, v_two from taken_back as t;
+  update private.recall_pace as p set paid_until = now() where p.user_id = v_two;
+  set local role authenticated;
+  perform api.add_recall_comment(gen_random_uuid(), v_ids[2], 'Der zwanzigste');
+  begin
+    perform api.add_recall_comment(gen_random_uuid(), v_ids[2], 'Zu viel');
+    v_wrong := v_wrong || '21 comments on a card'::text;
+  exception when sqlstate '22023' then null;
+  end;
+  reset role;
+  -- One above, 24 and 8 here, and 266 make 299.
+  with taken_back as (
+    insert into public.recall_comments (id, room_id, card_id)
+    select gen_random_uuid(), c_room, v_ids[3] from generate_series(1, 266) returning id
+  )
+  insert into public.recall_comment_authors (comment_id, user_id) select t.id, v_two from taken_back as t;
+  set local role authenticated;
+  perform api.add_recall_comment(gen_random_uuid(), v_ids[1], 'Der dreihundertste');
+  begin
+    perform api.add_recall_comment(gen_random_uuid(), v_ids[1], 'Zu viel');
+    v_wrong := v_wrong || '301 comments in a room'::text;
+  exception when sqlstate '22023' then null;
+  end;
+  reset role;
+  select count(*) into v_before from public.recall_comments as k where k.body is not null;
+
   -- Ten images on a card, and sixty of one person, those included that are not shown.
   v_card_id := gen_random_uuid();
   v_other_id := gen_random_uuid();
@@ -728,6 +792,14 @@ begin
     v_wrong := v_wrong || format('images of a deleted account: %s', v_got);
   end if;
 
+  -- Nor do comments go with the account, but who wrote them does.
+  v_checks := v_checks + 1;
+  if (select count(*) from public.recall_comments as k where k.body is not null) <> v_before
+    or exists (select 1 from public.recall_comment_authors as a where a.user_id = v_two)
+  then
+    v_wrong := v_wrong || 'comments of a deleted account'::text;
+  end if;
+
   -- Nobody can put an image on a question, as its first or its second, without seeing it on one.
   perform set_config('storage.operation', 'storage.object.list', true);
   perform set_config('request.jwt.claims', json_build_object('sub', v_one, 'role', 'authenticated')::text, true);
@@ -754,6 +826,16 @@ begin
     v_wrong := v_wrong || format('who sees a second image: %s', v_got);
   end if;
   reset role;
+
+  -- Nothing about persons outside the rows themselves, see docs/modernisation.md.
+  v_checks := v_checks + 1;
+  if (
+    select count(*) from pg_catalog.pg_attribute as a
+    where a.attrelid in ('public.recall_comment_authors'::regclass, 'public.recall_confirmations'::regclass, 'public.recall_votes'::regclass)
+      and a.attname = 'user_id' and a.attstattarget = 0
+  ) <> 3 then
+    v_wrong := v_wrong || 'statistics about persons'::text;
+  end if;
 
   -- Otherwise Realtime leaves them out of long texts.
   v_checks := v_checks + 1;

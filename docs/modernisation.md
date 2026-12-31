@@ -754,10 +754,11 @@ card: what the question was about, its wording, an answer, or its number.
 - A text keeps no characters that turn the direction of writing: with them it could look
   like another one than is stored.
 - Rooms, cards and entries say nothing about who wrote them. Persons are only in
-  confirmations and votes, where everybody reads no rows but their own.
+  confirmations and votes, and those who write comments in a table of their own (see
+  "comments" below). Everybody reads no rows there but their own.
 - Realtime sends every change of `recall_entries` to those in the room, and asks its read
-  policy for each of them (`supabase_realtime`, "Postgres Changes"). It is the only table
-  published: a page needs no other. Never publish confirmations, votes or hidden texts.
+  policy for each of them (`supabase_realtime`, "Postgres Changes"). Apart from it only
+  `recall_comments` is published. Never publish confirmations, votes, hidden texts, or who wrote a comment.
   Realtime ignores column lists and row filters of a publication.
 - One person can add, confirm and vote 120 times at once, then every two seconds
   (`private.pace_recall_changes`, a trigger on `recall_entries`). Otherwise confirming and
@@ -1101,6 +1102,62 @@ and not exists (select 1 from public.recall_entries as e where o.name = 'recall-
   deleting and what is left of a deleted account in `supabase/check-recall-cards.sql`. By hand, on a local
   database: a file that is deleted at the very moment its image is shown, and the time a list of the
   bucket takes with 3,000 of these files.
+
+**Writing down an exam together: comments.** People can comment on a card, to discuss which
+answer is right (migration `recall_comments`). This is the database for it. No page shows
+comments yet, and training does not either.
+
+- A comment is not a kind of entry, as an image is. There the same text again is a confirmation, so
+  "B!" as a reply to "B?" would vanish, and an author could not take a text back that somebody else
+  has confirmed. A long discussion would also keep cards from being put together.
+- Nobody learns who wrote a comment, neither on the card nor later in training.
+  `recall_comments` goes to everybody in the room and says nothing about it. The author is in
+  `recall_comment_authors`, where everybody reads only their own rows, an admin as well. Never publish
+  that table or `recall_hidden_comments`, and never add a person to the first one: Realtime ignores
+  column lists.
+- `user_id` has `set statistics 0` in `recall_comment_authors`, `recall_confirmations` and `recall_votes`, so
+  that nothing about a person is kept outside the rows themselves. A new table that names persons in a
+  room needs the same from the start.
+- The client makes the id (`api.add_recall_comment`), so a comment sent twice is there once. Sent again
+  after it was taken back or hidden, it stays that way.
+- Its author takes a comment back at any time (`api.take_back_recall_comment`), also in a closed room
+  and while it is hidden. That empties the text and leaves the row, for the reason given above for texts.
+- An admin of the university hides a comment and shows it again (`api.hide_recall_comment`). Unlike with a
+  text, the same words can be written again.
+- When cards are put together nothing moves: a comment stays with the card it was written on, and
+  `api.load_recall_comments` brings those of all cards that belong together, whichever of them is asked
+  for. It runs with the rights of the caller. Comments therefore do not count for how many texts two cards
+  may have, and a card that only has comments tells nobody when it is put to another one: others see
+  them with the next read.
+- A comment does not make a card wait anew before it becomes a question, or one a day would keep it in
+  the room for good. A discussion that changes minds changes votes, and those do. Comments are still
+  possible after that, as long as the room is open.
+- A comment has up to 1,000 characters and at least one letter or digit: "?!" or only an emoji is refused
+  (`22023`), which the page has to say. One person writes up to 20 on a card and 300 in a room, those
+  taken back included, 24 at once and then one every ten seconds. It is the same account as for texts
+  (`private.recall_pace`).
+- An account that is deleted leaves its comments, without the person. Then only an admin can hide them.
+- One person can write as if they were several, and an admin can hide a comment but not see or stop
+  who writes. That is the price of the decision that nobody learns who it was.
+- To switch comments off without a `DROP`:
+  `revoke execute on function api.add_recall_comment(uuid, uuid, text) from authenticated` stops writing, and
+  `alter policy recall_comments_select on public.recall_comments using (false)` stops reading and the live
+  messages. Taking back goes on. Not with the publication: that would switch off the live view of the texts.
+- For the page: a card shows no letters, and those of the question are drawn when it is made. So "B is
+  right" would point to the wrong answer in training. The page has to ask people to name the answer in
+  words. The privacy policy has to name comments before the first room opens, section 3 and 9: they can
+  be read in training later, admins still read what they have hidden, who wrote one is stored until the
+  account is deleted, and the comment stays after that. Keep the card a comment was written
+  on with the draft: sent again for another card, after two have been put together, the same id is refused
+  (`23505`). `body` can be null, which the generated types do not say. A table that has just been published
+  can take a moment until Realtime sends from it, so read anew when the channel stands and once a minute,
+  as for texts.
+- For training: join `recall_cards.question_id` to `recall_comments`, and do not copy them. So what is
+  taken back or hidden is gone there as well. Show them only after the answer. A card that was put to one that
+  is a question already has no `question_id` of its own. One that was taken off after it had become a
+  question together with the other keeps its `question_id`, so decide then whether its comments belong there.
+- Tested in `e2e/testproject/recall-comments.spec.ts` with the real Realtime, the brake, the limits and
+  a card that becomes a question in `supabase/check-recall-cards.sql`.
 
 **Question sets and subjects get tables: the structure.** A question set is free text in
 `questions.exam_name`, a subject free text in `questions.subject`, and an exam names its

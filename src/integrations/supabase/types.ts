@@ -24,6 +24,10 @@ export type Database = {
         Args: { p_id: string; p_room_id: string; p_topic: string }
         Returns: undefined
       }
+      add_recall_comment: {
+        Args: { p_body: string; p_card_id: string; p_id: string }
+        Returns: undefined
+      }
       add_recall_entry: {
         Args: { p_body: string; p_card_id: string; p_kind: string }
         Returns: string
@@ -60,9 +64,24 @@ export type Database = {
         }
         Returns: string
       }
+      hide_recall_comment: {
+        Args: { p_comment_id: string; p_hide: boolean }
+        Returns: undefined
+      }
       hide_recall_entry: {
         Args: { p_entry_id: string; p_hide: boolean }
         Returns: undefined
+      }
+      load_recall_comments: {
+        Args: { p_card_id: string }
+        Returns: {
+          body: string
+          card_id: string
+          created_at: string
+          id: string
+          is_own: boolean
+          updated_at: string
+        }[]
       }
       load_session_choices: {
         Args: { p_exam_names?: string[] }
@@ -130,6 +149,10 @@ export type Database = {
         Returns: undefined
       }
       split_recall_card: { Args: { p_card_id: string }; Returns: undefined }
+      take_back_recall_comment: {
+        Args: { p_comment_id: string }
+        Returns: undefined
+      }
       vote_recall_entry: {
         Args: { p_entry_id: string; p_vote: boolean }
         Returns: undefined
@@ -1366,6 +1389,73 @@ export type Database = {
           },
         ]
       }
+      recall_comment_authors: {
+        Row: {
+          comment_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          comment_id: string
+          user_id: string
+        }
+        Update: {
+          comment_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recall_comment_authors_comment_id_fkey"
+            columns: ["comment_id"]
+            isOneToOne: true
+            referencedRelation: "recall_comments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recall_comment_authors_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recall_comments: {
+        Row: {
+          body: string | null
+          card_id: string
+          created_at: string
+          id: string
+          room_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string | null
+          card_id: string
+          created_at?: string
+          id: string
+          room_id: string
+          updated_at?: string
+        }
+        Update: {
+          body?: string | null
+          card_id?: string
+          created_at?: string
+          id?: string
+          room_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recall_comments_card_fkey"
+            columns: ["room_id", "card_id"]
+            isOneToOne: false
+            referencedRelation: "recall_cards"
+            referencedColumns: ["room_id", "id"]
+          },
+        ]
+      }
       recall_confirmations: {
         Row: {
           confirmed: boolean
@@ -1460,6 +1550,33 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "recall_cards"
             referencedColumns: ["room_id", "id"]
+          },
+        ]
+      }
+      recall_hidden_comments: {
+        Row: {
+          body: string
+          comment_id: string
+          hidden_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          comment_id: string
+          hidden_at?: string
+        }
+        Update: {
+          body?: string
+          comment_id?: string
+          hidden_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recall_hidden_comments_comment_id_fkey"
+            columns: ["comment_id"]
+            isOneToOne: true
+            referencedRelation: "recall_comments"
+            referencedColumns: ["id"]
           },
         ]
       }
