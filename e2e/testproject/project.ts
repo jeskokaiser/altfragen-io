@@ -75,9 +75,29 @@ export const questionNumber = (id: string) =>
 export const sessionId = (account: Account, n: 1 | 2 | 3) =>
   `00000000-0000-4000-d000-${String((NAMES.indexOf(account) + 1) * 10 + n).padStart(12, '0')}`;
 
+/**
+ * Whoever writes too fast in the rooms of `recall-*.spec.ts` is refused, and the few accounts
+ * share that limit between files that run side by side. What is refused has changed nothing,
+ * so the clients wait and send it again. Not in the test that is about being refused.
+ */
+export const pace = { isWaitedFor: true };
+const patientFetch: typeof fetch = async (input, init) => {
+  const started = Date.now();
+  for (;;) {
+    const response = await fetch(input, init);
+    if (response.status !== 429 || !pace.isWaitedFor || Date.now() - started > 15_000) {
+      return response;
+    }
+    // Any other 429 is not ours to try again.
+    if (!(await response.clone().text()).includes('PT429')) return response;
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+};
+
 export type Client = SupabaseClient<Database>;
 const options = {
   auth: { persistSession: false, autoRefreshToken: false },
+  global: { fetch: patientFetch },
   // Node's own, which knows the way through a proxy.
   realtime: { transport: globalThis.WebSocket },
 };

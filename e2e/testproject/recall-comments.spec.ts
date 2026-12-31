@@ -6,8 +6,8 @@ import { ACCOUNTS, SPECIAL, anonymous, as, range, type Login } from './project';
 // Writing down an exam together: comments on a card. As in recall-rooms.spec.ts nobody may
 // delete a room, so all runs share these, and the SQL in supabase/README.md removes them.
 // Every comment counts five times as much for the pace of its author as a click, and Anna and
-// Ben write nearly as much as they may in the other recall specs, right after this one: so
-// Dora writes here wherever it does not matter who it is, and some tests share a comment. The
+// Ben write nearly as much as they may in the other recall specs: so Dora writes here wherever
+// it does not matter who it is, some tests share a comment, and see `pace` in project.ts. The
 // brake and the limits are in supabase/check-recall-cards.sql.
 const ROOM = '00000000-0000-4000-e000-000000000031';
 const CLOSING = '00000000-0000-4000-e000-000000000032';

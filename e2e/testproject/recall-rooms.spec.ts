@@ -6,6 +6,7 @@ import {
   anonymous,
   as,
   login as logIn,
+  pace,
   range,
   SPECIAL,
   UNI_A,
@@ -778,11 +779,17 @@ test('in the app: what one writes the other one sees at once', async ({ page: an
   expect(problems.flat()).toEqual([]);
 });
 
+test.afterAll(() => {
+  // The next test is the last one here, but another file can follow in the same process.
+  pace.isWaitedFor = true;
+});
+
 // The last one, because Dora has to wait after it. See supabase/README.md.
 test('whoever writes too fast has to wait, but takes back at any time, and nobody else waits', async () => {
   test.setTimeout(90_000);
   const card = await newCard('ben');
   const entry = await ok(add('ben', card, 'answer', 'Rechter Vorhof'));
+  pace.isWaitedFor = false;
   let code: string | undefined;
   let confirmed = 0;
   const start = Date.now();
