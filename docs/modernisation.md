@@ -1196,12 +1196,12 @@ on the page. Training does not show them yet.
 - Tested in `e2e/testproject/recall-comments.spec.ts` with the real Realtime, the brake, the limits and
   a card that becomes a question in `supabase/check-recall-cards.sql`.
 
-**Question sets and subjects get tables: the structure.** A question set is free text in
+**Question sets and subjects get tables.** A question set is free text in
 `questions.exam_name`, a subject free text in `questions.subject`, and an exam names its
 sets with commas between them (`upcoming_exams.exam_name`). So one set ended up under
 several names, and the list of subjects is typed in anew for every job. `question_sets`
 has one row per set of a university, `question_set_subjects` one per subject of a set.
-Both are empty, and nothing reads or writes them yet: the text columns stay what counts.
+Nothing reads them yet: the text columns stay what counts.
 
 - Only for questions shared with a university. Private ones keep their free names, and
   public ones belong to no university.
@@ -1214,8 +1214,20 @@ Both are empty, and nothing reads or writes them yet: the text columns stay what
 - The tables refuse only what can never be right, because loosening a constraint later
   takes a `DROP`. What else a name must not have belongs into the function that will save
   it: a comma above all, as long as exams list their sets with commas, and line breaks.
-- Still to come, each a step of its own: filling the lists, linking the questions, choosing
-  instead of typing in the upload, the subject worker reading the list, exams linked by id.
+- Done: the lists of Hamburg (`fill_question_sets`), the owner's own plus a few subjects that
+  were missing although many questions of the set have them.
+- A subject has the same name in every set, because the subject filter goes across sets and
+  compares names exactly. Left apart, as in the owner's lists: "Mikrobiologie/Virologie/Hygiene"
+  in C1 and "Mikrobiologie" in C2 and C3, which someone filtering by one of them misses.
+- So many questions still have a name that is not in the list of their set ("Patho", "Mikrobio",
+  in D3 "Kinderheilkunde" for "Kinder- und Jugendmedizin"). Linking them needs a mapping of old
+  names to new ones first; what fits none goes to the model.
+- No subject has a comma in its name: the subject worker hands the list to the model with commas
+  in between.
+- A list is data, not schema: changing one is a migration with an `INSERT` or `UPDATE`. Once
+  questions are linked, taking a subject out of a list means deciding where its questions go.
+- Still to come, each a step of its own: linking the questions, choosing instead of typing in
+  the upload, the subject worker reading the list, exams linked by id.
 - For linking the questions: every member of a university may change its shared questions,
   so a new column on `questions` is open to the API at once. Composite foreign keys
   (university and set, set and subject) keep a link from pointing to another university or
