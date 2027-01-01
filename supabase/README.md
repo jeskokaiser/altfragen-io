@@ -8,6 +8,7 @@
 | `schema-fingerprint.sql` | Read-only query that shows whether two databases have the same schema.                     |
 | `compare-answers.sql`    | Read-only query that shows whether the old and the new answer tables agree.                |
 | `check-recall-cards.sql` | Checks how a card written down after an exam becomes a question, and more. Rolls back.     |
+| `check-uploads.sql`      | Checks what the services do with uploads as jobs. Rolls back.                              |
 | `functions/`             | Edge Functions (Deno). They deploy one by one, see `docs/architecture.md`.                 |
 | `config.toml`            | `verify_jwt` per function, and the Postgres version for a local database.                  |
 

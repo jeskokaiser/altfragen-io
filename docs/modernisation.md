@@ -683,7 +683,16 @@ database can do it; the app and the services do not use it yet.
   The next `claim_upload` closes such an upload, so the services have to be running for that.
 - One upload at a time per person and reader, and the next turn goes to whoever has had none
   yet, then to whoever had one the longest ago: nobody stands behind a hundred files of
-  somebody else. Two calls of `claim_upload` at the same moment can still give one person two.
+  somebody else. Calls of `claim_upload` for the same reader wait for each other, so two at the
+  same moment do not give one person two. An upload whose reader was not heard of in time goes
+  before those of the same person that wait: that reader may still come back.
+- `claim_upload` may be asked every few seconds: with 3,000 files waiting it takes about 10 ms,
+  where it took more than 2 seconds before. Each of its two queries reads the names of the
+  files once. Asked for each upload whether its file is there, the planner went through all
+  files every time, as long as it had no statistics about the new bucket. Nor does it wait for
+  a locked row, which could be a deadlock with an account that is being deleted.
+- The questions of an upload get a `created_at` in the order of the document, a microsecond
+  apart, the last one that of the saving. A list with the newest first shows them from the end.
 - Users read their own rows and write through `api.create_upload` only. It asks for the
   same as the insert policy on `questions` (a university and a confirmed address for sharing)
   and for premium for `ocr`. 300 uploads a day bound what one person can put into storage.
@@ -695,38 +704,41 @@ database can do it; the app and the services do not use it yet.
   removal, as they belong to the user. A result that comes in at the same moment is lost.
 - What the services have to do beyond calling the functions:
   - Check premium again and count the pages of the day before spending money (OCR).
-  - Report from beside the work, not after it, or the upload is handed out a second time,
-    and name the pages every time: without them the progress is empty again.
+  - Report from beside the work, not after it, or the upload is handed out a second time. A
+    report that does not name the pages keeps the progress.
   - Clean the questions before they send them (no `\u0000`, numbers that fit an `integer`)
     and put what is unusable into `skipped`. One bad question refuses the whole list, and it
     would do so three times.
   - Give the questions of an upload the same ids in every attempt, because the images are
     stored under them. If `finish_upload` answers `23505`, ask once more: the first call was
-    still on its way. `PT409` means the same as `false`, somebody else has it now.
+    still on its way. `PT409` means the same as `false`, somebody else has it now. So does
+    `23503`: the account has just been deleted.
+  - Take an error of `claim_upload` for "nothing now" and ask again. If one call hangs, the
+    others for the same reader fail after 8 seconds, the `statement_timeout` of the API
+    (`57014`).
   - Be done within two hours. After that `report_upload` says `false`.
   - Delete the file after the end, and now and then what `list_upload_leftovers` names, also
-    when nothing is uploaded: a file can still arrive late. SQL cannot delete files.
+    when nothing is uploaded: a file can still arrive late. SQL cannot delete files. It also
+    keeps `claim_upload` quick, which reads the names of all files that are there.
   - Never use `filename` as a path. It is what the user's file is called.
 - What the app has to do: set the type of a DOCX, which browsers do not always know, or the
   bucket refuses the file; take "already exists" for a success; use a new id after a failed
-  upload; show the questions in the order of `question_ids`, as they all have the same
-  `created_at`; and say so when a file is there already, because details typed anew count
-  only as long as it waits. The privacy policy has to name what is kept (`Privacy.tsx`).
-- To do before the first use, in one small migration: a report without pages keeps the
-  progress; the questions of an upload get a `created_at` in their order; `claim_upload`
-  stays quick with thousands waiting and gives one person one upload also when called twice
-  at once.
+  upload; show the questions in the order of `question_ids`; and say so when a file is there
+  already, because details typed anew count only as long as it waits. The privacy policy has
+  to name what is kept (`Privacy.tsx`).
 - Rows stay until the account is deleted, with the name of the file and how the skipped
   questions began. A way to remove one, or a time limit, comes with the list in the app.
 - Still to come, each a step of its own: the services read uploads, next to the old routes;
   the app sends its files this way and shows the list of uploads; the old routes and the Edge
   Functions `process-pdf` and `check-pdf-status` go. The contract for it is C7 in
   `docs/cross-repo-plan.md`.
-- Tested in `e2e/testproject/uploads.spec.ts`, with the real storage: what users may do. By
-  hand, on a local database: the functions of the readers under every role; what a user gets
-  for the same file while it is read, when it is done and with `p_again`; that the bucket
-  refuses a file once a reader has taken the upload; the limit per day; eight readers at once,
-  the same call twice at the same moment, and an account deleted meanwhile.
+- Tested in `e2e/testproject/uploads.spec.ts`, with the real storage: what users may do. In
+  `supabase/check-uploads.sql`: the functions of the readers, that nobody but the services may
+  call them, and 3,000 files waiting. By hand, on a local database: what a user gets for the
+  same file while it is read, when it is done and with `p_again`; that the bucket refuses a
+  file once a reader has taken the upload; the limit per day; 24 calls of `claim_upload` at
+  the same moment; 12 readers at work while files are announced and accounts deleted; a
+  result that comes twice at the same moment (`23505`) or too late (`PT409`).
 
 **Writing down an exam together: the database.** After an exam, everybody who sat it
 writes down together what they remember. This is the first step of a new feature: six
