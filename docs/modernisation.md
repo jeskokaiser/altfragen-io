@@ -1234,9 +1234,12 @@ Nothing reads them yet: the text columns stay what counts.
   compares names exactly. The fields of internal medicine start with "Innere - ", with a plain
   hyphen: a model that answers with a dash or the long name has to be matched to it. "Innere
   Medizin" stays beside them in E3 and alone in B3, and Geriatrie (G3) is not counted among them.
-- So many questions still have a name that is not in the list of their set. Linking them needs a
-  mapping of old names to new ones first; what fits none goes to the model. Abbreviations such as
-  "Patho" and "Mikrobio" are clear, these are decided:
+- Done: a question whose subject was only called differently has the name from the list of its set
+  (`rename_subjects_to_lists`, 4,044 questions). Clear without asking were abbreviations ("Patho"),
+  typing errors ("Psychatrie"), other names for the same subject ("Anästhesie", "Pädiatrie"), and
+  "Psychologie" in B2, whose list has only Medizinische Psychologie.
+- The owner decided the following, which holds for new uploads as well. No question of B2 had
+  "Pneumologie" or "Gefäßmedizin":
   - B2: "Kardiologie" is "Innere - Kardio", "Pulmonologie" and "Pneumologie" are "Innere - Pneumo",
     "Gefäßmedizin" is "Gefäßchirurgie". "Innere Medizin" can be either of the first two, so the
     model decides question by question.
@@ -1247,6 +1250,19 @@ Nothing reads them yet: the text columns stay what counts.
   - E2 and E3: "Endokrinologie" is "Innere - Endo", "Gastroenterologie" is "Innere - Gastro",
     "Onkologie" is "Innere - Onko" and "Pneumologie" is "Innere - Pneumo".
   - F2: "Strahlenmedizin" is "Strahlentherapie".
+- `C2 MC`, `WS24 D2 Klausur` and `G3 WS 25/26` become part of a module only later, but have the names
+  of its list already: exams name them together with the module, and the filter compares names.
+  In the other set of G3, `G3 WS25/26` without the space, every subject is "G3", so nothing changed
+  there, although the comment in the migration counts it in.
+- A new subject costs no AI commentary as long as no question is `pending`, and none of these was: see
+  the clear cases of question sets below.
+- What is left goes to the model: questions without a subject, and about a hundred whose subject
+  could be several of the list ("KuJ" in D2), is not in it ("Orthopädie" in E2) or is none ("G3"). Private
+  questions keep their names.
+- Going back works from `backup.question_subjects_20270101`: put `old_subject` back where the
+  question still has `new_subject`. The copy can go once the questions are linked.
+- Subjects are still free text, so an upload, a job of the subject worker or somebody's edit can
+  bring an old name again. Whoever links the questions counts first.
 - No subject has a comma in its name: the subject worker hands the list to the model with commas
   in between.
 - A list is data, not schema: changing one is a migration with an `INSERT`, `UPDATE` or `DELETE`. Once
