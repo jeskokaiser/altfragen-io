@@ -1227,13 +1227,20 @@ Nothing reads them yet: the text columns stay what counts.
   takes a `DROP`. What else a name must not have belongs into the function that will save
   it: a comma above all, as long as exams list their sets with commas, and line breaks.
 - Done: the lists of Hamburg (`fill_question_sets`), the owner's own plus a few subjects that
-  were missing although many questions of the set have them.
+  were missing although many questions of the set have them. The owner then put several of them
+  together (`change_question_set_subjects`).
 - A subject has the same name in every set, because the subject filter goes across sets and
-  compares names exactly. Left apart, as in the owner's lists: "Mikrobiologie/Virologie/Hygiene"
-  in C1 and "Mikrobiologie" in C2 and C3, which someone filtering by one of them misses.
-- So many questions still have a name that is not in the list of their set ("Patho", "Mikrobio",
-  in D3 "Kinderheilkunde" for "Kinder- und Jugendmedizin"). Linking them needs a mapping of old
-  names to new ones first; what fits none goes to the model.
+  compares names exactly. One exception, as the owner wants it: B2 has "Innere - Kardio" and
+  "Innere - Pneumo", while E2 and E3 have "Pneumologie" and B3 and E3 "Innere Medizin".
+- So many questions still have a name that is not in the list of their set. Linking them needs a
+  mapping of old names to new ones first; what fits none goes to the model. Abbreviations such as
+  "Patho" and "Mikrobio" are clear, these are decided:
+  - B2: "Kardiologie" is "Innere - Kardio", "Pulmonologie" is "Innere - Pneumo". "Innere Medizin"
+    can be either, so the model decides question by question.
+  - C1: "Mikrobiologie/Virologie/Hygiene" is "Mikrobiologie".
+  - D3: "Kinderheilkunde" is "Kinder- und Jugendmedizin", "Klinische Pharmakologie" is
+    "Pharmakologie".
+  - F2: "Strahlenmedizin" is "Strahlentherapie".
 - No subject has a comma in its name: the subject worker hands the list to the model with commas
   in between.
 - A list is data, not schema: changing one is a migration with an `INSERT` or `UPDATE`. Once
