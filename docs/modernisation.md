@@ -1231,19 +1231,21 @@ Nothing reads them yet: the text columns stay what counts.
   together (`change_question_set_subjects`).
 - A subject has the same name in every set, because the subject filter goes across sets and
   compares names exactly. One exception, as the owner wants it: B2 has "Innere - Kardio" and
-  "Innere - Pneumo", while E2 and E3 have "Pneumologie" and B3 and E3 "Innere Medizin".
+  "Innere - Pneumo", while E2 and E3 have "Pneumologie" and B3 and E3 "Innere Medizin". Whoever
+  filters by one of those misses B2.
 - So many questions still have a name that is not in the list of their set. Linking them needs a
   mapping of old names to new ones first; what fits none goes to the model. Abbreviations such as
   "Patho" and "Mikrobio" are clear, these are decided:
-  - B2: "Kardiologie" is "Innere - Kardio", "Pulmonologie" is "Innere - Pneumo". "Innere Medizin"
-    can be either, so the model decides question by question.
+  - B2: "Kardiologie" is "Innere - Kardio", "Pulmonologie" and "Pneumologie" are "Innere - Pneumo",
+    "Gefäßmedizin" is "Gefäßchirurgie". "Innere Medizin" can be either of the first two, so the
+    model decides question by question.
   - C1: "Mikrobiologie/Virologie/Hygiene" is "Mikrobiologie".
   - D3: "Kinderheilkunde" is "Kinder- und Jugendmedizin", "Klinische Pharmakologie" is
     "Pharmakologie".
   - F2: "Strahlenmedizin" is "Strahlentherapie".
 - No subject has a comma in its name: the subject worker hands the list to the model with commas
   in between.
-- A list is data, not schema: changing one is a migration with an `INSERT` or `UPDATE`. Once
+- A list is data, not schema: changing one is a migration with an `INSERT`, `UPDATE` or `DELETE`. Once
   questions are linked, taking a subject out of a list means deciding where its questions go.
 - Still to come, each a step of its own: linking the questions, choosing instead of typing in
   the upload, the subject worker reading the list, exams linked by id.
