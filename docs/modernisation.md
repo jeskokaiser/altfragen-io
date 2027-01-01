@@ -1227,17 +1227,32 @@ Nothing reads them yet: the text columns stay what counts.
   takes a `DROP`. What else a name must not have belongs into the function that will save
   it: a comma above all, as long as exams list their sets with commas, and line breaks.
 - Done: the lists of Hamburg (`fill_question_sets`), the owner's own plus a few subjects that
-  were missing although many questions of the set have them.
+  were missing although many questions of the set have them. The owner then put several of them
+  together (`change_question_set_subjects`) and had the fields of internal medicine named alike
+  (`name_fields_of_internal_medicine`).
 - A subject has the same name in every set, because the subject filter goes across sets and
-  compares names exactly. Left apart, as in the owner's lists: "Mikrobiologie/Virologie/Hygiene"
-  in C1 and "Mikrobiologie" in C2 and C3, which someone filtering by one of them misses.
-- So many questions still have a name that is not in the list of their set ("Patho", "Mikrobio",
-  in D3 "Kinderheilkunde" for "Kinder- und Jugendmedizin"). Linking them needs a mapping of old
-  names to new ones first; what fits none goes to the model.
+  compares names exactly. The fields of internal medicine start with "Innere - ", with a plain
+  hyphen: a model that answers with a dash or the long name has to be matched to it. "Innere
+  Medizin" stays beside them in E3 and alone in B3, and Geriatrie (G3) is not counted among them.
+- So many questions still have a name that is not in the list of their set. Linking them needs a
+  mapping of old names to new ones first; what fits none goes to the model. Abbreviations such as
+  "Patho" and "Mikrobio" are clear, these are decided:
+  - B2: "Kardiologie" is "Innere - Kardio", "Pulmonologie" and "Pneumologie" are "Innere - Pneumo",
+    "Gefäßmedizin" is "Gefäßchirurgie". "Innere Medizin" can be either of the first two, so the
+    model decides question by question.
+  - C1: "Mikrobiologie/Virologie/Hygiene" is "Mikrobiologie".
+  - C3: "Hämatologie" is "Innere - Hämato", "Infektiologie" is "Innere - Infektio".
+  - D3: "Kinderheilkunde" is "Kinder- und Jugendmedizin", "Klinische Pharmakologie" is
+    "Pharmakologie".
+  - E2 and E3: "Endokrinologie" is "Innere - Endo", "Gastroenterologie" is "Innere - Gastro",
+    "Onkologie" is "Innere - Onko" and "Pneumologie" is "Innere - Pneumo".
+  - F2: "Strahlenmedizin" is "Strahlentherapie".
 - No subject has a comma in its name: the subject worker hands the list to the model with commas
   in between.
-- A list is data, not schema: changing one is a migration with an `INSERT` or `UPDATE`. Once
+- A list is data, not schema: changing one is a migration with an `INSERT`, `UPDATE` or `DELETE`. Once
   questions are linked, taking a subject out of a list means deciding where its questions go.
+  The names before the two changes are in `backup.question_set_subjects_20270101`, which can go
+  once the questions are linked.
 - Still to come, each a step of its own: linking the questions, choosing instead of typing in
   the upload, the subject worker reading the list, exams linked by id.
 - For linking the questions: every member of a university may change its shared questions,
