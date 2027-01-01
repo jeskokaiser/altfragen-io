@@ -1196,7 +1196,7 @@ on the page. Training does not show them yet.
 - Tested in `e2e/testproject/recall-comments.spec.ts` with the real Realtime, the brake, the limits and
   a card that becomes a question in `supabase/check-recall-cards.sql`.
 
-**Question sets and subjects get tables: the structure.** A question set is free text in
+**Question sets and subjects get tables.** A question set is free text in
 `questions.exam_name`, a subject free text in `questions.subject`, and an exam names its
 sets with commas between them (`upcoming_exams.exam_name`). So one set ended up under
 several names, and the list of subjects is typed in anew for every job. `question_sets`
@@ -1216,9 +1216,12 @@ Nothing reads them yet: the text columns stay what counts.
   it: a comma above all, as long as exams list their sets with commas, and line breaks.
 - Done: the lists of Hamburg (`fill_question_sets`), the owner's own plus a few subjects that
   were missing although many questions of the set have them.
-- A subject has the same name in every set, because the subject filter goes across sets. So
-  many questions still have a name that is not in the list of their set ("Patho", "Mikrobio").
-  Linking them needs a mapping of old names to new ones first; what fits none goes to the model.
+- A subject has the same name in every set, because the subject filter goes across sets and
+  compares names exactly. Left apart, as in the owner's lists: "Mikrobiologie/Virologie/Hygiene"
+  in C1 and "Mikrobiologie" in C2 and C3, which someone filtering by one of them misses.
+- So many questions still have a name that is not in the list of their set ("Patho", "Mikrobio",
+  in D3 "Kinderheilkunde" for "Kinder- und Jugendmedizin"). Linking them needs a mapping of old
+  names to new ones first; what fits none goes to the model.
 - No subject has a comma in its name: the subject worker hands the list to the model with commas
   in between.
 - A list is data, not schema: changing one is a migration with an `INSERT` or `UPDATE`. Once
