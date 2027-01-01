@@ -1233,7 +1233,7 @@ Nothing reads them yet: the text columns stay what counts.
 - A subject has the same name in every set, because the subject filter goes across sets and
   compares names exactly. The fields of internal medicine start with "Innere - ", with a plain
   hyphen: a model that answers with a dash or the long name has to be matched to it. "Innere
-  Medizin" stays beside them in E3 and alone in B3.
+  Medizin" stays beside them in E3 and alone in B3, and Geriatrie (G3) is not counted among them.
 - So many questions still have a name that is not in the list of their set. Linking them needs a
   mapping of old names to new ones first; what fits none goes to the model. Abbreviations such as
   "Patho" and "Mikrobio" are clear, these are decided:
@@ -1251,6 +1251,8 @@ Nothing reads them yet: the text columns stay what counts.
   in between.
 - A list is data, not schema: changing one is a migration with an `INSERT`, `UPDATE` or `DELETE`. Once
   questions are linked, taking a subject out of a list means deciding where its questions go.
+  The names before the two changes are in `backup.question_set_subjects_20270101`, which can go
+  once the questions are linked.
 - Still to come, each a step of its own: linking the questions, choosing instead of typing in
   the upload, the subject worker reading the list, exams linked by id.
 - For linking the questions: every member of a university may change its shared questions,
