@@ -203,8 +203,9 @@ such a question out.
 
 **Question sets** ("Fragensatz") and subjects are free text on the question so far:
 `exam_name` and `subject`. `question_sets` and `question_set_subjects` will hold them per
-university. Nothing uses the two yet: do not read or fill them before the steps in
-`docs/modernisation.md` ("Question sets and subjects get tables").
+university. The lists of Hamburg are in there, but nothing uses the two yet: do not read or
+change them before the steps in `docs/modernisation.md` ("Question sets and subjects get
+tables").
 
 **Training sessions** (`training_sessions`, `session_question_progress`) back
 the `/training/session/*` routes via `TrainingSessionService`. A one-off run
