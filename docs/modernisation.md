@@ -1194,9 +1194,9 @@ on the page. Training does not show them yet.
   `revoke execute on function api.add_recall_comment(uuid, uuid, text) from authenticated` stops writing, and
   `alter policy recall_comments_select on public.recall_comments using (false)` stops reading and the live
   messages. Taking back goes on. Not with the publication: that would switch off the live view of the texts.
-- **To do before the first room opens:** the privacy policy has to name comments, section 3 and 9: they
-  can be read in training later, admins still read what they have hidden, who wrote one is stored until the
-  account is deleted, and the comment stays after that. The owner decides on the wording.
+- The privacy policy names comments in section 3 and 9, in the owner's wording: they can be read in
+  training later, admins still read what they have hidden, who wrote one is stored until the account is
+  deleted, and the comment stays after that. It has to be live before the first room opens.
 - A comment is tied to its card: sent again for another one, the same id is refused (`23505`). `body` can
   be null, which the generated types do not say. A table that has just been published can take a moment
   until Realtime sends from it, so the page reads anew when the channel stands and once a minute, as for

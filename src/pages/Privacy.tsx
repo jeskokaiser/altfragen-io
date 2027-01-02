@@ -77,7 +77,13 @@ const Privacy = () => {
                   werden. Die Antworten und Bilder dazu gehen mit, auch wenn sie sonst niemand
                   bestätigt hat. Blendet ein Admin Ihrer Universität einen Text oder ein Bild aus,
                   können das nur noch Admins sehen. Wir löschen es, sobald es niemand mehr bestätigt
-                  und niemand mehr dafür stimmt.
+                  und niemand mehr dafür stimmt. Auch Kommentare, die Sie dort zu einer Frage
+                  schreiben, sehen diese Nutzer, ohne dass wir ihnen anzeigen, von wem sie stammen.
+                  Wird aus den Einträgen eine Frage im gemeinsamen Fragenbestand, können die
+                  Kommentare auch beim Training an dieser Frage zu lesen sein. Blendet ein Admin
+                  einen Kommentar aus, können ihn nur noch Admins sehen. Wir speichern, welche
+                  Kommentare von Ihnen stammen, damit Sie sie löschen können und um Missbrauch zu
+                  begrenzen.
                 </li>
                 <li>
                   <strong>Nutzungsdaten:</strong> Trainings-Sessions, Ihre Antworten, Ihre
@@ -295,16 +301,19 @@ const Privacy = () => {
                   (Nutzungsbedingungen, Abschnitt 6.3).
                 </li>
                 <li>
-                  Dasselbe gilt für Ihre Texte, Bilder, Bestätigungen und Stimmen in gemeinsamen
-                  Gedächtnisprotokollen: Nach der Kontolöschung bleiben sie ohne Zuordnung zu Ihnen
-                  erhalten.
+                  Dasselbe gilt für Ihre Texte, Bilder, Kommentare, Bestätigungen und Stimmen in
+                  gemeinsamen Gedächtnisprotokollen: Nach der Kontolöschung bleiben sie ohne
+                  Zuordnung zu Ihnen erhalten.
                 </li>
                 <li>
                   Nehmen Sie in einem Gedächtnisprotokoll einen Text oder ein Bild zurück, löschen
                   wir es, sobald es niemand mehr bestätigt und niemand mehr dafür stimmt. Ist daraus
                   schon eine Frage geworden, bleibt es dort erhalten. Dass Sie dort etwas
                   eingetragen oder bestätigt hatten, speichern wir bis zur Löschung Ihres Kontos, um
-                  Missbrauch zu begrenzen. Zurückgenommene Stimmen löschen wir sofort.
+                  Missbrauch zu begrenzen. Zurückgenommene Stimmen löschen wir sofort. Löschen Sie
+                  einen Kommentar, löschen wir seinen Text sofort. Dass Sie dort einen Kommentar
+                  geschrieben hatten, speichern wir bis zur Löschung Ihres Kontos, um Missbrauch zu
+                  begrenzen.
                 </li>
                 <li>
                   Laufende Abonnements werden mit der Kontolöschung beendet (AGB § 5). Ihr
